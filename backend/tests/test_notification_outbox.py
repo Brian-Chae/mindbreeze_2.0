@@ -223,3 +223,52 @@ def test_cleanup_notifications_보관정책(client):
         assert "recent_created" in titles    # 전체 89일 → 유지
     finally:
         db.close()
+
+
+def test_cleanup_notifications_outbox_FK_연결_알림도_삭제(client):
+    """outbox(sent) 가 연결된 만료 알림은 outbox 먼저 지우고 삭제, pending 연결 알림은 유지"""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.notification import Notification
+    from app.models.notification_outbox import NotificationOutbox
+    from app.tasks.outbox import cleanup_notifications
+
+    u = _register(client, "cleanup-fk@test.com")
+    uid = uuid.UUID(u["id"])
+    db = _db()
+    try:
+        now = datetime.now(timezone.utc)
+        sent_n = Notification(
+            user_id=uid, type="system", title="fk_sent", body="",
+            is_read=True, read_at=now - timedelta(days=31),
+        )
+        pend_n = Notification(
+            user_id=uid, type="system", title="fk_pending", body="",
+            is_read=True, read_at=now - timedelta(days=31),
+        )
+        db.add_all([sent_n, pend_n])
+        db.flush()
+        db.add_all([
+            NotificationOutbox(
+                notification_id=sent_n.id, user_id=uid, channel="ws",
+                payload={}, status="sent", created_at=now - timedelta(days=5),
+            ),
+            NotificationOutbox(
+                notification_id=pend_n.id, user_id=uid, channel="ws",
+                payload={}, status="pending",
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    result = cleanup_notifications()
+    assert result["deleted_read"] == 1
+
+    db = _db()
+    try:
+        titles = {n.title for n in db.query(Notification).filter(Notification.user_id == uid).all()}
+        assert "fk_sent" not in titles
+        assert "fk_pending" in titles
+    finally:
+        db.close()
