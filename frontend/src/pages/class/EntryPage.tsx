@@ -3,7 +3,7 @@
 import { currentEntryAuth } from '../../hooks/use-biosignal-expected-reporter';
 import { reportNoBandFinal } from '../../lib/biosignal/no-band-final';
 import { isNativeMeasurementAvailable } from '../../lib/native-measurement';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Key } from 'lucide-react';
 import { FlowStateScreen } from '../../components/class/flow/shared/FlowStateScreen';
@@ -50,6 +50,8 @@ import { buildMemberReadiness, type BandSnapshot } from '../../lib/class/flow/me
 import type { FlowBandMode } from '../../lib/class/flow/types';
 import { useAuthStore } from '../../stores/authStore';
 import { GuestSignupPrompt } from '../../components/auth/GuestSignupPrompt';
+// SDD-337: 임시 회원 종료 선택 — 운영 번들에서는 import 가 제거된다.
+const TempEndContainer = import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true' ? lazy(() => import('../../components/temp-member/TempEndContainer').then((m) => ({ default: m.TempEndContainer }))) : null;
 
 /** Android 첫 수업 입장 시 1회 — 제조사 절전 기능이 백그라운드 서비스를 멈출 수 있어 설정 안내를 한다(SDD-222 R4). */
 function BatteryGuideDialog({ onClose }: { onClose: () => void }) {
@@ -490,6 +492,17 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   if (machine.phase === 'end') {
     const reportMode = !serverState?.report_included ? 'excluded' : entry.isGuest ? 'guest' : 'member';
     const minutes = durationMinutes(serverState?.started_at ?? info.startedAt, serverState?.ended_at ?? null);
+    if (TempEndContainer && user?.is_temp_member && !entry.isGuest) {
+      return (
+        <Suspense fallback={<p role="status">잠시만 기다려 주세요.</p>}>
+          <TempEndContainer sessionId={sessionId} className={title} onHome={() => {
+            clearEntry(sessionId);
+            // 가입·합치기를 마친 계정은 홈으로, 그대로 임시 계정이면 이 기기에서 로그아웃하고 로그인 화면으로(공용 기기 보호).
+            if (useAuthStore.getState().user?.is_temp_member) { void useAuthStore.getState().logout().finally(() => navigate('/login', { replace: true })); } else navigate('/app', { replace: true });
+          }} />
+        </Suspense>
+      );
+    }
     return (
       <EndContainer
         sessionId={sessionId} credential={entry.credential} participantId={entry.participantId} place={place} title={title}

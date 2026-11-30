@@ -4,10 +4,10 @@ import AppShell from '../../components/layout/AppShell';
 import { fieldClass as uiFieldClass } from '../../components/ui';
 import InviteModal from '../../components/clients/InviteModal';
 import { useAuthStore } from '../../stores/authStore';
-import { listClients, type ClientClassRef, type ClientCounselorRef, type ClientListItem, type MemberType } from '../../lib/api/clients';
+import { listClients, type ClientClassRef, type ClientCounselorRef, type ClientListItem, type MemberKindFilter, type MemberType } from '../../lib/api/clients';
 import { ApiError } from '../../lib/api/client';
 import MemberTypeBadge from '../../components/clients/MemberTypeBadge';
-import { MEMBER_TYPE_HELP } from '../../lib/clients/member-type';
+import { MEMBER_TYPE_HELP, TEMP_MEMBER_LABEL, retentionLabel } from '../../lib/clients/member-type';
 import {
   ACTIVE_WITHIN_OPTIONS,
   ageLabel,
@@ -21,6 +21,14 @@ import {
   type GroupMode,
   type ViewMode,
 } from '../../lib/clients/overview';
+
+// SDD-337: 임시 회원 구분·필터·보관기간은 빌드 플래그가 켜진 dev 빌드에서만 보인다(운영 화면 불변).
+const TEMP_UI = import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true';
+
+function TempBadge({ c }: { c: ClientListItem }) {
+  if (!TEMP_UI || c.member_kind !== 'temp') return null;
+  return <span className="inline-flex w-fit items-center rounded-full bg-[#FFF3D6] px-2 py-0.5 text-[12px] font-semibold text-[#8A5A00]" data-testid="member-kind-badge">{TEMP_MEMBER_LABEL}</span>;
+}
 
 const PAGE_SIZE = 20;
 // 클래스별 그룹핑은 한 번에 더 많은 회원을 묶어 보여 준다(서버 상한 100).
@@ -75,6 +83,7 @@ function ClientTable({ clients, showCounselor }: { clients: ClientListItem[]; sh
             <th scope="col" className="px-4 py-3 font-semibold">최근 활동</th>
             <th scope="col" className="px-4 py-3 font-semibold">소속 클래스</th>
             {showCounselor && <th scope="col" className="px-4 py-3 font-semibold">담당 코치</th>}
+            {TEMP_UI && showCounselor && <th scope="col" className="px-4 py-3 font-semibold">기록 보관</th>}
           </tr>
         </thead>
         <tbody>
@@ -88,7 +97,7 @@ function ClientTable({ clients, showCounselor }: { clients: ClientListItem[]; sh
                   {c.name}
                   <span className="text-[12px] font-normal text-[#6F6F6F]">{c.email}</span>
                 </Link>
-                {showCounselor && <div><MemberTypeBadge type={c.member_type} /></div>}
+                {showCounselor && <div><MemberTypeBadge type={c.member_type} /><TempBadge c={c} /></div>}
               </th>
               <td className="px-4 py-3 text-[#1F1F1F]">{genderLabel(c.gender)}</td>
               <td className="px-4 py-3 text-[#1F1F1F]">{ageLabel(c.age)}</td>
@@ -96,6 +105,7 @@ function ClientTable({ clients, showCounselor }: { clients: ClientListItem[]; sh
               <td className="px-4 py-3"><ActivityCell c={c} /></td>
               <td className="px-4 py-3"><ClassChips classes={c.classes} /></td>
               {showCounselor && <td className="px-4 py-3"><CounselorCell counselors={c.counselors} /></td>}
+              {TEMP_UI && showCounselor && <td className="px-4 py-3 text-[#1F1F1F]">{retentionLabel(c.member_kind, c.temp_expires_at)}</td>}
             </tr>
           ))}
         </tbody>
@@ -118,7 +128,7 @@ function ClientCards({ clients, showCounselor }: { clients: ClientListItem[]; sh
                 {c.name}
                 <span className="truncate text-[12px] font-normal text-[#6F6F6F]">{c.email}</span>
               </Link>
-              {showCounselor && <div><MemberTypeBadge type={c.member_type} /></div>}
+              {showCounselor && <div><MemberTypeBadge type={c.member_type} /><TempBadge c={c} /></div>}
               <p className="text-[13px] text-[#6F6F6F]">
                 {genderLabel(c.gender)} · {ageLabel(c.age)} · <span className="font-mono">{c.phone_masked ?? '미입력'}</span>
               </p>
@@ -127,6 +137,7 @@ function ClientCards({ clients, showCounselor }: { clients: ClientListItem[]; sh
               {showCounselor && (
                 <p className="mt-2 text-[13px] text-[#6F6F6F]">담당 코치 · <CounselorCell counselors={c.counselors} /></p>
               )}
+              {TEMP_UI && showCounselor && c.member_kind === 'temp' && <p className="mt-1 text-[13px] text-[#6F6F6F]">기록 보관 · {retentionLabel(c.member_kind, c.temp_expires_at)}</p>}
             </div>
           </div>
         </li>
@@ -148,6 +159,8 @@ export default function ClientListPage() {
   const counselorId = params.get('counselor') ?? '';
   const memberTypeParam = params.get('member_type');
   const memberType: MemberType | '' = memberTypeParam === 'member' || memberTypeParam === 'non_member' ? memberTypeParam : '';
+  const memberKindParam = params.get('member_kind');
+  const memberKind: MemberKindFilter = TEMP_UI && (memberKindParam === 'regular' || memberKindParam === 'temp') ? memberKindParam : 'all';
   const days = params.get('days') ? Number(params.get('days')) : null;
   const group: GroupMode = params.get('group') === 'class' ? 'class' : 'none';
   const page = Math.max(1, Number(params.get('page')) || 1);
@@ -196,6 +209,7 @@ export default function ClientListPage() {
       active_within_days: days ?? undefined,
       counselor_id: isOrgAdmin && counselorId ? counselorId : undefined,
       member_type: isOrgAdmin && memberType ? memberType : undefined,
+      member_kind: TEMP_UI && isOrgAdmin ? memberKind : undefined,
     })
       .then((res) => {
         if (cancelled) return;
@@ -214,7 +228,7 @@ export default function ClientListPage() {
     return () => {
       cancelled = true;
     };
-  }, [searchTerm, classId, counselorId, memberType, days, page, size, reloadKey, isAuthenticated, user?.role, isOrgAdmin]);
+  }, [searchTerm, classId, counselorId, memberType, memberKind, days, page, size, reloadKey, isAuthenticated, user?.role, isOrgAdmin]);
 
   // 로그아웃 시 메모리 캐시 폐기
   useEffect(() => {
@@ -225,7 +239,7 @@ export default function ClientListPage() {
   }, [isAuthenticated]);
 
   const groups = useMemo(() => groupClients(clients, group), [clients, group]);
-  const hasFilter = Boolean(searchTerm || classId || counselorId || memberType || days || group !== 'none');
+  const hasFilter = Boolean(searchTerm || classId || counselorId || memberType || memberKind !== 'all' || days || group !== 'none');
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -333,6 +347,16 @@ export default function ClientListPage() {
                   <option value="">전체</option>
                   <option value="member">회원</option>
                   <option value="non_member">비회원</option>
+                </select>
+              </label>
+            )}
+            {TEMP_UI && isOrgAdmin && (
+              <label className="grid min-w-[145px] flex-1 gap-1.5 text-[12px] text-[#6F6F6F]">
+                가입 구분
+                <select className={fieldClass} value={memberKind} onChange={(e) => patchParams({ member_kind: e.target.value === 'all' ? null : e.target.value })} data-testid="member-kind-filter">
+                  <option value="all">전체</option>
+                  <option value="regular">정식 회원</option>
+                  <option value="temp">{TEMP_MEMBER_LABEL}</option>
                 </select>
               </label>
             )}

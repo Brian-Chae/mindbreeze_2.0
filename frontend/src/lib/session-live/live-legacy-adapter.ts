@@ -64,6 +64,7 @@ export function toSessionLiveMetrics(state: LiveState, opts: LegacyAdapterOption
       participant_id: row.participantId,
       display_name: row.displayName,
       is_guest: row.isGuest,
+      ...(row.isTempMember ? { is_temp_member: true } : {}),
       band_connected: row.freshness !== 'none',
       device_status: status,
       band_battery: row.batteryPct,
