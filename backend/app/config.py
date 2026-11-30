@@ -42,6 +42,13 @@ class Settings(BaseSettings):
             self.data_center_enabled = True
         return self
 
+    # SDD-337: 코드로 바로 입장(임시 회원) 서버 스위치. 기본 비활성 — dev(.env.dev)에서만 true.
+    #   꺼져 있으면 /temp-members/* 는 404, 이전 비회원 입장 경로 동작은 100% 기존 그대로다.
+    #   켜져 있을 때만 신규 비회원 참가자 생성(/sessions/enter 비로그인·guest-memberships)을 차단한다.
+    temp_member_entry_enabled: bool = False
+    # 임시 계정 보관 일수 — 최초 생성일 기준, 재입장·메일 수신으로 연장하지 않는다.
+    temp_member_retention_days: int = 30
+
     # SDD-216: 두 차례 출시. 팀 본문은 개정 고지 UI 검증 후 활성화한다.
     class_scheduling_enabled: bool = False
     class_rolling_enabled: bool = False
