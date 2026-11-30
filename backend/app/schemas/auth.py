@@ -1,7 +1,7 @@
 """Auth Schemas — Pydantic Models for Request/Response"""
 
 import re
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, field_serializer, field_validator, model_validator
@@ -153,8 +153,17 @@ class UserResponse(BaseModel):
     counselor_code: str | None = None
     # SDD-321: 기관관리자 본인 기관 코드(읽기 전용). 그 외 역할은 None.
     org_code: str | None = None
+    # SDD-337: 임시 회원 표시. 임시 계정의 이메일은 자리표시이므로 응답에서 비운다.
+    is_temp_member: bool = False
+    temp_expires_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="after")
+    def _hide_temp_email(self) -> "UserResponse":
+        if self.is_temp_member:
+            self.email = ""
+        return self
 
     @field_serializer("id")
     def serialize_id(self, v: UUID) -> str:

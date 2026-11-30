@@ -30,6 +30,9 @@ class ClientSummary(BaseModel):
     member_type: str | None = None
     last_activity_at: str | None = None
     last_activity_source: str | None = None
+    # SDD-337: 임시 회원 구분(regular/temp)과 만료일. 이메일은 자리표시이므로 temp 면 비운다.
+    member_kind: str = "regular"
+    temp_expires_at: str | None = None
 
     model_config = {"from_attributes": True}
 
