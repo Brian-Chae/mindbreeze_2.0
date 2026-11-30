@@ -129,6 +129,9 @@ def _revoke(db, cls, member, now, *, participants=True):
 
 def join_guest(db, class_id, command, now=None):
     now = _now(now)
+    if settings.temp_member_entry_enabled:
+        # SDD-337: 임시 회원 입장이 켜져 있으면 신규 비회원 가입 차단. 스위치 off 는 기존 동작 그대로.
+        raise HTTPException(403, detail={'code': 'USE_APP_TEMP_ENTRY'})
     from pydantic import ValidationError
     from app.schemas.class_guests import GuestJoin
     try:

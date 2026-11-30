@@ -49,7 +49,7 @@ async def initiate_reset(email: str, db: Session, redis: Redis) -> None:
         return
 
     user = db.query(User).filter(func.lower(User.email) == email).first()
-    if user is None:
+    if user is None or user.is_temp_member:  # SDD-337: 임시 회원에게는 재설정 메일을 보내지 않는다
         # 사용자 존재 노출 방지 — 조용히 통과
         return
 
@@ -120,7 +120,7 @@ async def complete_reset(
         )
 
     user = db.query(User).filter(func.lower(User.email) == email).first()
-    if user is None:
+    if user is None or user.is_temp_member:  # SDD-337
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="사용자를 찾을 수 없습니다",

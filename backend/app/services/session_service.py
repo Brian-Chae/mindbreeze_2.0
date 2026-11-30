@@ -136,6 +136,14 @@ def resolve_location_address(
     return agent_policy.counselor_address(host, db)
 
 
+def _temp_member_ids(db: DBSession | None, user_ids) -> set:
+    """SDD-337: 주어진 user id 중 임시 회원인 id 집합(한 번의 쿼리). 라이브 참가자 payload 의 is_temp_member 용."""
+    ids = {uid for uid in user_ids if uid}
+    if not ids or db is None:
+        return set()
+    return {r[0] for r in db.query(User.id).filter(User.id.in_(ids), User.is_temp_member.is_(True)).all()}
+
+
 def _load_user_directory(db: DBSession | None, user_ids) -> dict:
     """회원 id → {name, email} 를 한 번의 쿼리로 가져온다(직렬화 N+1 방지)."""
     ids = {uid for uid in user_ids if uid}
@@ -1619,6 +1627,7 @@ def _notify_participant_changed(s: Session, db: DBSession | None = None, *, ligh
                     names[u.id] = u.name
 
         recent = _recent_feature_participants(db, s.id, [p.id for p in active], _now()) if db is not None else set()
+        temp_ids = _temp_member_ids(db, [p.user_id for p in active if p.user_id])
         participants = []
         for p in active:
             if p.user_id:
@@ -1634,6 +1643,7 @@ def _notify_participant_changed(s: Session, db: DBSession | None = None, *, ligh
                     "user_id": str(p.user_id) if p.user_id else None,
                     "display_name": display_name,
                     "is_guest": p.user_id is None,
+                    "is_temp_member": p.user_id in temp_ids,  # SDD-337
                     "band_connected": _effective_band_connected(p, recent),
                     "device_status": None,
                     "band_battery": p.band_battery,
@@ -2355,6 +2365,19 @@ def _enter_resolved(
         return _enter_response(s, participant, db, is_guest=False)
 
     # ── 비회원: 개인정보 필수 ──
+    # SDD-337: 임시 회원 입장이 켜져 있으면 신규 비회원 참가자 생성을 막는다. 스위치 off 는 기존 동작 그대로.
+    #   기존 입장 자격으로 같은 참가자에게 되돌아오는 복귀는 신규 생성이 아니므로 허용한다(과거 기록 유지).
+    if settings.temp_member_entry_enabled:
+        returning = None
+        if entry_credential:
+            try:
+                returning = entry_credential_service.resolve_participant(
+                    db, entry_credential, s.id, include_cancelled=True
+                )
+            except HTTPException:
+                returning = None
+        if returning is None:
+            raise HTTPException(status_code=403, detail={"code": "USE_APP_TEMP_ENTRY"})
     clean_name = (name or "").strip()
     if not (clean_name and gender and birth_date and email):
         raise HTTPException(
@@ -3181,6 +3204,7 @@ def get_live_metrics(session_id: str, host_id: str, db: DBSession) -> dict:
             for profile in db.query(ClientProfile).filter(ClientProfile.user_id.in_(user_ids)).all()
         }
 
+    temp_ids = _temp_member_ids(db, user_ids)
     log_state = _participant_log_state(s.status)
     # 참가자별 EEG feature 집계(최신 윈도우 + 평균 두뇌휴식도)
     stats = _aggregate_window_stats(s.id, [p.id for p in active], db)
@@ -3258,6 +3282,7 @@ def get_live_metrics(session_id: str, host_id: str, db: DBSession) -> dict:
                 "participant_id": str(p.id),
                 "user_id": str(p.user_id) if p.user_id else None,
                 "is_guest": p.user_id is None,
+                "is_temp_member": p.user_id in temp_ids,  # SDD-337
                 "display_name": display_name or "익명",
                 "gender": gender,
                 # REST와 호스트 소켓 스냅샷 모두 JSON으로 전달한다.

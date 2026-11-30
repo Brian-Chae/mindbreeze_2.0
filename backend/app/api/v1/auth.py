@@ -244,6 +244,9 @@ async def login(
     # MB2-AUTH-02: 이메일 대소문자 정규화 — 'John@x.com' 과 'john@x.com' 을 같은 계정으로 취급.
     email_norm = req.email.strip().lower()
     user = db.query(User).filter(func.lower(User.email) == email_norm).first()
+    # SDD-337: 임시 회원은 이메일·비밀번호 로그인 대상이 아니다(자리표시 이메일+무작위 해시, 이중 방어).
+    if user is not None and user.is_temp_member:
+        user = None
     if not user or not verify_password(req.password, user.password_hash):
         await login_attempt_service.record_failed_attempt(req.email, redis, client_ip)
         raise HTTPException(

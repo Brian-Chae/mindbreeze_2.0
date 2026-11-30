@@ -299,7 +299,9 @@ def _universe_user_ids(db: DBSession, context: ResolvedContext):
     sess_ids = scoped_sessions(db, context).with_entities(Session.id).statement
     participants = select(SessionParticipant.user_id).where(
         SessionParticipant.session_id.in_(sess_ids), SessionParticipant.user_id.isnot(None),
-        SessionParticipant.removed_at.is_(None))
+        SessionParticipant.removed_at.is_(None),
+        # SDD-337: 임시 회원은 연구·집계 대상 사용자에서 제외한다.
+        ~SessionParticipant.user_id.in_(select(User.id).where(User.is_temp_member.is_(True))))
     hosts = scoped_sessions(db, context).with_entities(Session.host_id).statement
     members = select(UserOrgMembership.user_id).where(UserOrgMembership.org_id == context.scope_org_id,
                                                       UserOrgMembership.status == 'active')
