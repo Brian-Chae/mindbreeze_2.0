@@ -102,16 +102,36 @@ def cleanup_notifications() -> dict:
         created_cutoff = now - timedelta(days=90)
         outbox_cutoff = now - timedelta(days=30)
 
-        deleted_read = (
-            db.query(Notification)
-            .filter(Notification.read_at.is_not(None), Notification.read_at < read_cutoff)
-            .delete(synchronize_session=False)
+        # FK(notification_outbox.notification_id → notifications.id)에 ON DELETE 가 없어
+        # outbox 행이 남은 알림을 지우면 IntegrityError 가 난다.
+        # → 삭제 대상 알림 중 pending outbox 가 걸린 것은 이번 회차에서 제외하고,
+        #   나머지는 연결된 outbox(sent/failed) 를 먼저 지운 뒤 알림을 삭제한다.
+        pending_ids = db.query(NotificationOutbox.notification_id).filter(
+            NotificationOutbox.status == "pending",
+            NotificationOutbox.notification_id.is_not(None),
         )
-        deleted_created = (
-            db.query(Notification)
-            .filter(Notification.created_at < created_cutoff)
-            .delete(synchronize_session=False)
+
+        def _purge(condition) -> int:
+            ids = [
+                row[0]
+                for row in db.query(Notification.id)
+                .filter(condition, Notification.id.not_in(pending_ids))
+                .all()
+            ]
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                db.query(NotificationOutbox).filter(
+                    NotificationOutbox.notification_id.in_(chunk)
+                ).delete(synchronize_session=False)
+                db.query(Notification).filter(Notification.id.in_(chunk)).delete(
+                    synchronize_session=False
+                )
+            return len(ids)
+
+        deleted_read = _purge(
+            (Notification.read_at.is_not(None)) & (Notification.read_at < read_cutoff)
         )
+        deleted_created = _purge(Notification.created_at < created_cutoff)
         deleted_outbox = (
             db.query(NotificationOutbox)
             .filter(
