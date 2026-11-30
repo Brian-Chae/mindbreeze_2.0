@@ -24,4 +24,4 @@
 - 기관 회원 목록 API 항목에 `member_kind: "regular"|"temp"`, `temp_expires_at?`, 쿼리 `member_kind=all|regular|temp`.
 - 스위치 on 일 때만: `/sessions/enter` 비회원(로그인 없음) 신규 참가자 생성 → 403 `{code:"USE_APP_TEMP_ENTRY"}`, `/classes/{id}/guest-memberships` 신규 → 403 동일 코드. (기존 자격 refresh/exchange/기록 열람은 유지, 회원 로그인 입장 불변)
 - 코치 라이브 참가자 payload 에 `is_temp_member: bool`.
-- 설정 노출: `GET /api/v1/config/public`(또는 기존 공개 설정이 있으면 거기)에 `temp_member_entry_enabled`.
+- 입구 노출은 프론트 빌드 플래그(`VITE_TEMP_MEMBER_ENTRY_ENABLED`)로만 제어한다(공개 설정 API 없음). 서버 스위치 off 이면 enter 가 404 → 앱은 "지금은 사용할 수 없어요" 안내.
