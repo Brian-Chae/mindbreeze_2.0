@@ -144,6 +144,8 @@ const UiV2OptionalProfilePage = lazy(() => import.meta.env.VITE_UI_V2 === 'true'
 const CounselingListPage = lazy(() => import('./pages/counseling/counseling-list-page').then((module) => ({ default: module.CounselingListPage })));
 const CounselingDetailPage = lazy(() => import('./pages/counseling/counseling-detail-page').then((module) => ({ default: module.CounselingDetailPage })));
 const CodeEntryPage = lazy(() => import('./pages/class/CodeEntryPage'));
+// SDD-337: 임시 회원 입구 — 빌드 상수가 꺼진 운영 번들에서는 import 와 라우트가 통째로 제거된다.
+const TempEntryPage = import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true' ? lazy(() => import('./pages/temp-member/TempEntryPage')) : null;
 const ClassEntryPage = lazy(() => import('./pages/class/EntryPage'));
 const OrgPublicPage = lazy(() => import('./pages/OrgPublicPage'));
 const OrgDashboardPage = lazy(() => import.meta.env.VITE_UI_V2 === 'true'
@@ -256,6 +258,7 @@ const router = createBrowserRouter(
     <Route element={<RootLayout />}>
         <Route path="/" element={<EntryRoute />} />
         <Route path="/join" element={<CodeEntryPage />} />
+        {TempEntryPage && <Route path="/join/app" element={<TempEntryPage />} />}
         <Route path="/class/:sessionId/enter" element={<ClassEntryPage />} />
         <Route path="/o/:org_code" element={<OrgPublicPage />} />
         <Route path="/privacy" element={<PrivacyPolicyPage />} />

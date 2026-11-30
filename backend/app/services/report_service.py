@@ -156,7 +156,15 @@ def _effective_report_email(participant: SessionParticipant | None, db: DBSessio
         return participant.report_email
     if participant.user_id is None:
         return None
-    return db.query(User.email).filter(User.id == participant.user_id).scalar()
+    return _account_report_address(db, participant.user_id)
+
+
+def _account_report_address(db: DBSession, user_id) -> str | None:
+    """계정의 리포트 수신 주소. SDD-337: 임시 회원은 자리표시 이메일 대신 분리 저장한 수신 주소만 쓴다(없으면 None)."""
+    row = db.query(User.email, User.is_temp_member, User.temp_report_email).filter(User.id == user_id).first()
+    if row is None:
+        return None
+    return row.temp_report_email if row.is_temp_member else row.email
 
 
 def fill_member_report_email(participant: SessionParticipant | None, db: DBSession) -> str | None:
@@ -167,7 +175,7 @@ def fill_member_report_email(participant: SessionParticipant | None, db: DBSessi
     if participant is None or participant.pii_scrubbed_at is not None:
         return None
     if not participant.report_email and participant.user_id is not None:
-        email = db.query(User.email).filter(User.id == participant.user_id).scalar()
+        email = _account_report_address(db, participant.user_id)
         if email:
             participant.report_email = email.strip().lower()
     return participant.report_email

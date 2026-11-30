@@ -178,6 +178,10 @@ def set_own_consent(
     # 기관·학교 여부를 추정하지 않고 모든 비회원을 제외한다. 이전 동의의 철회는 허용한다.
     if p.user_id is None and consented:
         raise HTTPException(status_code=403, detail="비회원 참여는 연구 활용 대상이 아닙니다")
+    if consented and p.user_id is not None and db.query(User.id).filter(
+        User.id == p.user_id, User.is_temp_member.is_(True)
+    ).first():  # SDD-337: 임시 회원의 연구 동의는 받지 않는다(승격 전 동의를 연구 동의로 전환하지 않는다)
+        raise HTTPException(status_code=403, detail="임시 회원 참여는 연구 활용 대상이 아닙니다")
 
     if s.class_id:
         p.research_consent_override = True

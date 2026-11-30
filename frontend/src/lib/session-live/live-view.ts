@@ -58,12 +58,14 @@ const UNITS: Record<MetricKey, string> = {
 };
 
 /** legacy 객체에서 읽어도 되는 신원 필드. 측정·손·장치 필드는 절대 가져오지 않는다. */
-const LEGACY_IDENTITY_FIELDS = ['display_name', 'is_guest', 'member_id', 'canonical_member_id', 'user_id'] as const;
+const LEGACY_IDENTITY_FIELDS = ['display_name', 'is_guest', 'is_temp_member', 'member_id', 'canonical_member_id', 'user_id'] as const;
 
 export interface MemberRow {
   participantId: string;
   displayName: string;
   isGuest: boolean;
+  /** SDD-337: 임시 회원(코드로 바로 입장) */
+  isTempMember?: boolean;
   attendance: string | null;
   connected: boolean;
   handRaised: boolean;
@@ -124,6 +126,7 @@ export function buildMemberRows(state: LiveState, opts: RowOptions): MemberRow[]
       participantId: id,
       displayName: typeof ident.display_name === 'string' ? ident.display_name : '참가자',
       isGuest: ident.is_guest === true,
+      ...(ident.is_temp_member === true ? { isTempMember: true } : {}),
       attendance: part?.attendance ?? null,
       connected: part?.connected ?? false,
       handRaised,

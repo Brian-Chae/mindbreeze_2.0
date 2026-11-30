@@ -112,6 +112,7 @@ export function toHostParticipant(row: SessionLiveMetric, { extra, entry, nowMs 
   return {
     id: row.participant_id,
     name: row.display_name || (row.is_guest ? '게스트' : '참가자'),
+    ...(row.is_temp_member ? { isTemp: true } : {}),
     band,
     values: band === 'on' ? hostMetricValues(row, extra, nowMs) : EMPTY_HOST_VALUES,
     lowBattery: (band === 'on' || band === 'leadoff') && isLowBattery(row.band_battery),

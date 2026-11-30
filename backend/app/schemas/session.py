@@ -541,6 +541,7 @@ class SessionLiveMetric(BaseModel):
     participant_id: str
     user_id: str | None = None
     is_guest: bool = False
+    is_temp_member: bool = False  # SDD-337
     display_name: str
     gender: str | None = None
     birth_date: date | None = None

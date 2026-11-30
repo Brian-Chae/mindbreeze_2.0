@@ -144,6 +144,15 @@ class User(Base):
     # SDD-220: 본인 탈퇴 — 즉시 접근 차단(deleted_at)과 영구 삭제 시각(purge_after = deleted_at + 유예일)을 분리해 기록한다.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, deferred=True, server_default=text("NULL"))
     purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True, deferred=True, server_default=text("NULL"))
+    # SDD-337: 코드로 바로 입장한 임시 회원. email/password_hash 는 NOT NULL 유지를 위해
+    #   temp-<uuid>@temp.invalid 자리표시 + 무작위 해시로 채운다(로그인 불가). 가입(승격)하면 is_temp_member=False.
+    is_temp_member: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), deferred=True)
+    temp_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, deferred=True, server_default=text("NULL"))
+    temp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, deferred=True, server_default=text("NULL"))
+    # 리포트 수신 전용 주소 — 로그인 ID 가 아니다.
+    temp_report_email: Mapped[str | None] = mapped_column(String(320), nullable=True, deferred=True, server_default=text("NULL"))
+    # 기기 보관 토큰의 SHA-256 해시(원문은 저장하지 않는다). 유일 — 같은 토큰은 같은 계정만 가리킨다.
+    temp_device_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True, deferred=True, server_default=text("NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

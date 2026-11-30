@@ -630,7 +630,10 @@ def list_clients_overview(
     member_type: str | None = None,
     summary_filter: str | None = None,
     now: datetime | None = None,
+    member_kind: str | None = None,
 ) -> dict:
+    if member_kind not in (None, "all", "regular", "temp"):
+        raise HTTPException(status_code=422, detail="알 수 없는 회원 구분입니다")
     if summary_filter is not None and summary_filter not in SUMMARY_FILTERS:
         raise HTTPException(status_code=422, detail="알 수 없는 필터입니다")
     me = _uuid(counselor_id)
@@ -642,6 +645,9 @@ def list_clients_overview(
     population = User.id.in_(own_ids)
     if org_ids_set:
         population = or_(population, User.id.in_(org_ids_set))
+    if orgs:
+        # SDD-337: 기관 소속 임시 회원은 클래스 멤버가 아니어도(일회성 회차) 기관 회원 목록에 보인다.
+        population = or_(population, (User.is_temp_member.is_(True)) & (User.org_id.in_(orgs)))
     query = (
         db.query(User, ClientProfile)
         .outerjoin(ClientProfile, ClientProfile.user_id == User.id)
@@ -650,6 +656,10 @@ def list_clients_overview(
     if q:
         like = f"%{q}%"
         query = query.filter((User.name.ilike(like)) | (User.email.ilike(like)))
+    if member_kind == "temp":
+        query = query.filter(User.is_temp_member.is_(True))
+    elif member_kind == "regular":
+        query = query.filter(User.is_temp_member.is_(False))
     rows = query.order_by(User.name, User.id).all()
     if orgs and member_type in ("member", "non_member"):
         rows = [(u, p) for u, p in rows if member_type_of(u.id, org_members) == member_type]
@@ -716,7 +726,10 @@ def list_clients_overview(
         clients.append({
             "id": str(user.id),
             "name": user.name,
-            "email": user.email,
+            # SDD-337: 임시 회원의 이메일은 자리표시라 노출하지 않는다.
+            "email": "" if user.is_temp_member else user.email,
+            "member_kind": "temp" if user.is_temp_member else "regular",
+            "temp_expires_at": _iso(user.temp_expires_at) if user.is_temp_member else None,
             "concerns": profile.concerns if profile else [],
             "gender": profile.gender if profile else None,
             "age": calc_age(profile.birth_date, today) if profile else None,

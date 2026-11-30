@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -138,6 +139,7 @@ def queue_session(session_id: uuid.UUID, db: DBSession) -> int:
         .filter(
             # 기관 정보 유무·구 동의 true와 무관하게 비회원 전부 제외한다.
             SessionParticipant.user_id.isnot(None),
+            ~SessionParticipant.user_id.in_(_temp_user_ids()),  # SDD-337: 임시 회원은 연구 대상이 아니다
             ResearchConsent.session_id == session_id,
             ResearchConsent.consented.is_(True),
             ResearchConsent.withdrawn_at.is_(None),
@@ -409,6 +411,13 @@ def _participant_data(db: DBSession, consent: ResearchConsent, pseudo_p: str, ps
                               c.channel_count, c.unit, c.schema_version) for c in chunks]}
 
 
+def _temp_user_ids():
+    """SDD-337: 임시 회원(is_temp_member) user id 서브쿼리 — 연구 내보내기·집계에서 제외한다."""
+    from sqlalchemy import select as _select
+
+    return _select(User.id).where(User.is_temp_member.is_(True))
+
+
 def _pending_consents(db: DBSession, session_id: uuid.UUID) -> list[ResearchConsent]:
     rows = (
         db.query(ResearchConsent)
@@ -417,6 +426,7 @@ def _pending_consents(db: DBSession, session_id: uuid.UUID) -> list[ResearchCons
         .filter(
             # 기관 정보 유무·구 동의 true와 무관하게 비회원 전부 제외한다.
             SessionParticipant.user_id.isnot(None),
+            ~SessionParticipant.user_id.in_(_temp_user_ids()),  # SDD-337: 임시 회원은 연구 대상이 아니다
             ResearchConsent.session_id == session_id,
             ResearchConsent.consented.is_(True),
             ResearchConsent.withdrawn_at.is_(None),
@@ -789,7 +799,8 @@ def run_export(db: DBSession, *, session_ids: list[uuid.UUID] | None = None, for
             sid for (sid,) in db.query(ResearchConsent.session_id)
             .join(SessionParticipant, SessionParticipant.id == ResearchConsent.participant_id)
             .execution_options(include_removed=True)
-            .filter(SessionParticipant.user_id.isnot(None), ResearchConsent.export_state == STATE_PENDING, ResearchConsent.consented.is_(True))
+            .filter(SessionParticipant.user_id.isnot(None), ~SessionParticipant.user_id.in_(_temp_user_ids()),
+                    ResearchConsent.export_state == STATE_PENDING, ResearchConsent.consented.is_(True))
             .distinct().all()
         ]
     results = [export_session(db, sid) for sid in session_ids]
@@ -813,7 +824,8 @@ def _batch_has_guest(db: DBSession, batch_id: uuid.UUID) -> bool:
     ).outerjoin(
         SessionParticipant, SessionParticipant.id == ResearchConsent.participant_id
     ).filter(
-        ResearchExportItem.batch_id == batch_id, SessionParticipant.user_id.is_(None)
+        ResearchExportItem.batch_id == batch_id,
+        or_(SessionParticipant.user_id.is_(None), SessionParticipant.user_id.in_(_temp_user_ids()))
     ).execution_options(include_removed=True).first() is not None
 
 

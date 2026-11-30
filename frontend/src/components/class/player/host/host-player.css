@@ -548,3 +548,6 @@
 .hp-entry__btn[aria-pressed="true"], .hp-entry__all[aria-pressed="true"] { background: rgba(255, 255, 255, 0.16); }
 .hp-entry__btn[data-alert="true"] b { color: var(--mb-coral, #ff8a7a); }
 .hp-entry__all { font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+/* SDD-337: 임시 회원 칩 — 이름 옆 작은 pill */
+.hp-temp { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; line-height: 18px; vertical-align: middle; background: rgba(179, 115, 239, 0.22); color: var(--mb-pale, #d2aefc); }

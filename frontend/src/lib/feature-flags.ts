@@ -45,3 +45,12 @@ export function isGuestEntryEnabled(): boolean {
 export function isUiV2Enabled(): boolean {
   return import.meta.env.VITE_UI_V2 === 'true';
 }
+
+/**
+ * SDD-337 — 앱의 「코드로 바로 입장」 임시 회원 입구. VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true' 일 때만(기본 숨김).
+ * 운영 빌드는 vite.config.ts 가 'false' 로 고정하고, dev 는 deploy-dev.yml 이 'true' 를 주입한다.
+ * 번들에서 입구 코드를 빼려면 호출부는 이 함수 대신 `import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true'` 를 직접 비교한다(빌드 상수 접힘).
+ */
+export function isTempMemberEntryEnabled(): boolean {
+  return import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true';
+}

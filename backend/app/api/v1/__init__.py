@@ -43,6 +43,8 @@ router.include_router(upload_status.router)
 router.include_router(band_devices.router)
 router.include_router(class_membership.router)
 router.include_router(class_guests.router)
+from app.api.v1 import temp_members  # SDD-337: 스위치(TEMP_MEMBER_ENTRY_ENABLED) off 이면 전 경로 404
+router.include_router(temp_members.router)
 router.include_router(class_reports.router)
 router.include_router(counseling.router)
 router.include_router(chat.router)

@@ -206,7 +206,11 @@ export default function LoginPage() {
   const divider = dividerWith('또는');
   const isClient = !isAdmin && loginRole === 'client';
   // SDD-286: 비회원 코드 입장 버튼은 플래그가 켜진 빌드(dev)에서만 보인다.
-  const guestEntry = isGuestEntryEnabled();
+  // SDD-337: 임시 회원 입구가 켜진 빌드에서는 이전 비회원 입구를 숨겨 두 입구가 겹치지 않게 한다(스위치 on 이면 서버도 신규 비회원 입장을 막는다).
+  const tempEntry = import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true';
+  const guestEntry = isGuestEntryEnabled() && !tempEntry;
+  const codeEntry = guestEntry || tempEntry;
+  const codeEntryPath = tempEntry ? '/join/app' : '/join';
   const inputClass = 'h-[52px] w-full rounded-full border border-[#DDDEE7] bg-white px-5 text-[15px] text-[#1F1F1F] outline-none focus:ring-2 focus:ring-[#5F0080] disabled:opacity-50';
   const rememberMeField = (
     <div className="flex flex-col gap-1">
@@ -255,7 +259,7 @@ export default function LoginPage() {
           </div>}
         </header>
         <div className="mx-auto w-full max-w-[520px] px-4 sm:px-6 pb-10 pt-[26px]">
-          <section role={isAdmin ? undefined : 'tabpanel'} id={`login-panel-${loginRole}`} aria-labelledby={isAdmin ? undefined : `login-tab-${loginRole}`} aria-busy={busy} className={`flex flex-col gap-4 ${isClient && guestEntry ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]' : ''}`}>
+          <section role={isAdmin ? undefined : 'tabpanel'} id={`login-panel-${loginRole}`} aria-labelledby={isAdmin ? undefined : `login-tab-${loginRole}`} aria-busy={busy} className={`flex flex-col gap-4 ${isClient && codeEntry ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]' : ''}`}>
             <h1 className="text-center text-[22px] font-bold tracking-[-0.02em] text-white">{isAdmin ? '플랫폼 관리자 로그인' : '로그인'}</h1>
             {/* SDD-227: 회원 탭은 이메일 로그인을 위에, 간편 로그인(Google·Apple)을 아래에 둔다. */}
             {isClient && <>{emailForm}
@@ -290,18 +294,18 @@ export default function LoginPage() {
         </div>
       </div>
       {/* SDD-227: 회원 탭 전용 — 로그인 없이 코드로 클래스 입장(앱은 랜딩이 없어 유일한 진입점). 코드는 URL에 싣지 않는다. */}
-      {isClient && guestEntry && !typing && (
+      {isClient && codeEntry && !typing && (
         <div className="fixed inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#14001E]/85 from-60% to-transparent px-4 pt-7 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <Link to="/join" data-testid="login-code-entry"
+          <Link to={codeEntryPath} data-testid={tempEntry ? 'temp-entry-login-button' : 'login-code-entry'}
             className="guest-code-entry mx-auto flex w-full max-w-[400px] items-center gap-3 rounded-[20px] bg-white/95 p-4 text-[#1F1F1F] shadow-[0_10px_28px_rgba(0,0,0,0.35)] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
             <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-xl bg-[#F3E9F8]">
               <KeyRound size={22} color="#5F0080" aria-hidden="true" />
             </span>
             <span className="min-w-0">
               <span className="block text-[15px] font-extrabold">입장 코드가 있나요?</span>
-              <span className="mt-0.5 block text-xs text-[#666]">로그인 없이 바로 들어가요</span>
+              <span className="mt-0.5 block text-xs text-[#666]">{tempEntry ? '가입 없이 클래스에 참여할 수 있어요' : '로그인 없이 바로 들어가요'}</span>
             </span>
-            <span className="ml-auto flex h-9 shrink-0 items-center whitespace-nowrap rounded-full bg-[#5F0080] px-3.5 text-[13px] font-bold text-white">코드로 입장</span>
+            <span className="ml-auto flex h-9 shrink-0 items-center whitespace-nowrap rounded-full bg-[#5F0080] px-3.5 text-[13px] font-bold text-white">{tempEntry ? '코드로 바로 입장' : '코드로 입장'}</span>
           </Link>
         </div>
       )}

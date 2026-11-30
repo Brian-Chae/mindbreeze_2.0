@@ -70,6 +70,8 @@ interface AuthState {
   loginApple: (payload: Omit<AppleLoginPayload, 'remember_me'>, rememberMe?: boolean) => Promise<User>;
   devLogin: (userId: string) => Promise<User>;
   registerClient: (data: ClientRegisterPayload, rememberMe?: boolean) => Promise<User>;
+  /** SDD-337: 이미 받은 로그인 응답(임시 회원 입장·승격·합치기 후 기존 계정)을 로그인 상태로 채택한다. */
+  adoptLogin: (res: LoginResponse) => User;
   refreshAuth: () => Promise<boolean>;
   logout: () => Promise<void>;
   setUser: (user: User) => void;
@@ -216,6 +218,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   registerClient: async (data, rememberMe = true): Promise<User> => {
     const res = await apiRegisterClient(data, rememberMe);
+    const user = applyLogin(res);
+    set({ user, accessToken: res.access_token, isAuthenticated: true, isInitialized: true, sessionError: null });
+    return user;
+  },
+
+  adoptLogin: (res): User => {
     const user = applyLogin(res);
     set({ user, accessToken: res.access_token, isAuthenticated: true, isInitialized: true, sessionError: null });
     return user;

@@ -23,6 +23,9 @@ export interface User {
   gender?: string | null;
   birth_date?: string | null;
   phone?: string | null;
+  /** SDD-337: 코드로 바로 입장한 임시 회원(가입 전). 서버가 내려줄 때만 true */
+  is_temp_member?: boolean;
+  temp_expires_at?: string | null;
 }
 
 export interface TokenResponse {
