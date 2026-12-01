@@ -1,9 +1,4 @@
 /* SDD-337 — 임시 회원 입구 전용 보조 스타일. 색·간격은 member-flow 토큰(--sheet-border 등)을 그대로 쓴다. */
-.pz-root .tm-choice { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 20px; text-align: left; border-radius: var(--r-card); background: rgba(255, 255, 255, 0.08); border: 1px solid var(--sheet-border); color: var(--tx-hi); }
-.pz-root .tm-choice[data-accent="true"] { background: rgba(179, 115, 239, 0.18); border-color: rgba(210, 174, 252, 0.55); }
-.pz-root .tm-choice h2 { margin: 0; font-size: var(--fs-17, 17px); line-height: 26px; font-weight: 800; }
-.pz-root .tm-choice p { margin: 0; font-size: var(--fs-13); line-height: 20px; color: var(--tx-mid); }
-.pz-root .tm-choice b { margin-top: 4px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-14, 14px); color: var(--mb-pale); }
 .pz-root .tm-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 8px 0; }
 .pz-root .tm-qr img { width: 168px; height: 168px; padding: 10px; border-radius: 12px; background: #fff; }
 .pz-root .tm-qr small { color: var(--tx-lo); font-size: var(--fs-13); }
@@ -15,3 +10,26 @@
   .pz-root .tm-guide { --col-w: 880px; }
   .pz-root .tm-guide-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: center; }
 }
+
+/* 종료 흐름 전용. 사진 위의 카드·보조 버튼은 플레이어 시트의 불투명 바탕을 쓴다. */
+.pz-root:has(.tm-end) {
+  --col-w: 480px;
+  --pz-col: 480px;
+  --sheet-bg-strong: #180c24;
+  --scrim-top: rgba(18, 8, 28, .72);
+}
+.pz-root:has(.tm-end) .pz-backdrop__scrim { background: linear-gradient(var(--scrim-top), var(--scrim-bottom)); }
+.pz-root:has(.tm-end) .fl-btn[data-kind="soft"] { background: var(--sheet-bg-strong); color: var(--tx-hi); }
+.pz-root:has(.tm-end) .fl-note { color: var(--tx-mid); }
+.pz-root .tm-end .fl-col { overflow-wrap: anywhere; word-break: keep-all; }
+.pz-root .tm-end .fm-who__id .fm-ft { margin-top: var(--sp-1); font-size: var(--fs-13); line-height: 1.5; }
+.pz-root .tm-end .tm-stack { gap: var(--sp-2); }
+.pz-root .tm-end .tm-checks {
+  --mb-bg: var(--sheet-bg-strong);
+  --mb-bg-soft: #241b2e;
+  --mb-border: var(--sheet-border);
+  --mb-fg: var(--tx-hi);
+  --mb-fg-muted: var(--tx-mid);
+  --mb-danger: var(--warn);
+}
+.pz-root .tm-end input[autocomplete="one-time-code"] { background: var(--sheet-bg-strong); border-color: var(--sheet-border); color: var(--tx-hi); }

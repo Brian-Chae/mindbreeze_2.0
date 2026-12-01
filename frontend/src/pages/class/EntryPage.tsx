@@ -99,6 +99,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
     const stored = loadEntry(sessionId);
     return stored?.sessionId === sessionId && stored.credential ? stored : null;
   });
+  const [tempEndCompleted, setTempEndCompleted] = useState(false);
   const [entryChecked, setEntryChecked] = useState(entry !== null);
   const [invitationError, setInvitationError] = useState<FlowStateKind | null>(null);
   const [invitationAttempt, setInvitationAttempt] = useState(0);
@@ -492,10 +493,10 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   if (machine.phase === 'end') {
     const reportMode = !serverState?.report_included ? 'excluded' : entry.isGuest ? 'guest' : 'member';
     const minutes = durationMinutes(serverState?.started_at ?? info.startedAt, serverState?.ended_at ?? null);
-    if (TempEndContainer && user?.is_temp_member && !entry.isGuest) {
+    if (TempEndContainer && (user?.is_temp_member || tempEndCompleted) && !entry.isGuest) {
       return (
         <Suspense fallback={<p role="status">잠시만 기다려 주세요.</p>}>
-          <TempEndContainer sessionId={sessionId} className={title} onHome={() => {
+          <TempEndContainer sessionId={sessionId} className={title} onCompleted={() => setTempEndCompleted(true)} onHome={() => {
             clearEntry(sessionId);
             // 가입·합치기를 마친 계정은 홈으로, 그대로 임시 계정이면 이 기기에서 로그아웃하고 로그인 화면으로(공용 기기 보호).
             if (useAuthStore.getState().user?.is_temp_member) { void useAuthStore.getState().logout().finally(() => navigate('/login', { replace: true })); } else navigate('/app', { replace: true });

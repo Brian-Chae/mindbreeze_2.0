@@ -1,7 +1,8 @@
 // SDD-337 — 임시 회원(코드로 바로 입장) API. 계약: specs/sdd-337-guest-temp-member/api-contract.md
 // 서버 스위치가 꺼져 있으면 /temp-members/* 는 404 다. 이 파일은 입구 플래그가 켜진 빌드에서만 번들에 들어간다.
-import { apiClient } from '../api/client';
+import { apiClient, tokenStorage } from '../api/client';
 import type { ConsentPayload, LoginResponse, User } from '../api/auth';
+import type { SocialCredential } from '../../stores/social-signup-store';
 import type { EnterResult, EntryGender } from '../api/class-flow';
 
 export interface TempEnterPayload {
@@ -73,3 +74,14 @@ export const mergeTempMember = (existingAccessToken: string, tempAccessToken: st
     { temp_access_token: tempAccessToken, ...(sessionId ? { session_id: sessionId } : {}) },
     { skipAuth: true, headers: { Authorization: `Bearer ${existingAccessToken}` } },
   );
+
+
+/** 공급자 인증 오류(401)는 임시 세션의 만료가 아니므로 전역 refresh·로그인 이동을 건너뛴다. */
+export function promoteTempSocial(credential: SocialCredential, consents?: ConsentPayload): Promise<LoginResponse> {
+  const token = tokenStorage.getAccess();
+  const options = { skipAuth: true, headers: token ? { Authorization: `Bearer ${token}` } : undefined };
+  const payload = credential.provider === 'google'
+    ? { [credential.tokenKind]: credential.token }
+    : { id_token: credential.idToken, nonce: credential.nonce, authorization_code: credential.authorizationCode, name: credential.name };
+  return apiClient.post<LoginResponse>(`/temp-members/promote/${credential.provider}`, { ...payload, role: 'client', consents, remember_me: true }, options);
+}

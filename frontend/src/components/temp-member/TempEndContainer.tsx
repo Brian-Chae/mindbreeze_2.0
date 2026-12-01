@@ -5,9 +5,10 @@ import { apiErrorCode, login as apiLogin, requestOtp, verifyOtp, type User } fro
 import { ApiError, tokenStorage } from '../../lib/api/client';
 import { hasRequiredConsents, toConsentPayload } from '../../lib/auth/consents';
 import { useCooldown } from '../../hooks/useCooldown';
-import { mergeTempMember, promoteTempMember, sendTempReportEmail, type TempReportEmailResponse } from '../../lib/temp-member/api';
+import { mergeTempMember, promoteTempMember, promoteTempSocial, sendTempReportEmail, type TempReportEmailResponse } from '../../lib/temp-member/api';
 import { clearTempDevice } from '../../lib/temp-member/device';
 import { EMAIL_PATTERN, PASSWORD_PATTERN, isEmailExists } from '../../lib/temp-member/logic';
+import type { SocialCredential } from '../../stores/social-signup-store';
 import { useAuthStore } from '../../stores/authStore';
 import type { Consents } from '../auth/ConsentCheckList';
 import {
@@ -20,9 +21,10 @@ interface TempEndContainerProps {
   className: string;
   /** 종료 선택을 마치고 홈으로 */
   onHome: () => void;
+  onCompleted: () => void;
 }
 
-export function TempEndContainer({ sessionId, className, onHome }: TempEndContainerProps) {
+export function TempEndContainer({ sessionId, className, onHome, onCompleted }: TempEndContainerProps) {
   const adoptLogin = useAuthStore((s) => s.adoptLogin);
   const tempToken = useRef<string | null>(tokenStorage.getAccess());
   const [stage, setStage] = useState<TempEndStage>('choice');
@@ -37,6 +39,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [consents, setConsents] = useState<Consents>({ tos: false, privacy: false, sensitive: false });
+  const [pendingSocial, setPendingSocial] = useState<SocialCredential | null>(null);
   const cooldown = useCooldown();
   // 기존 계정 합치기
   const [existingPassword, setExistingPassword] = useState('');
@@ -98,6 +101,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
     setWorking(true); setError(null);
     try {
       const res = await promoteTempMember({ email: email.trim(), password, email_verify_token: verifyToken, consents: toConsentPayload(consents) });
+      onCompleted();
       adoptLogin(res); // 같은 user id 로 정식 회원 전환 — 새 토큰으로 교체
       clearTempDevice();
       setStage('done');
@@ -106,6 +110,28 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
       else if (err instanceof ApiError && apiErrorCode(err) === 'ACCOUNT_DELETION_PENDING') setError('탈퇴 처리 중인 이메일이에요');
       else setError('가입하지 못했어요. 잠시 후 다시 시도해 주세요');
     } finally { setWorking(false); }
+  };
+
+  const submitSocial = async (credential: SocialCredential, consentGiven = false): Promise<void> => {
+    setWorking(true);
+    setError(null);
+    try {
+      const result = await promoteTempSocial(credential, consentGiven ? toConsentPayload(consents) : undefined);
+      onCompleted();
+      adoptLogin(result);
+      clearTempDevice();
+      setPendingSocial(null);
+      setStage('done');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422 && apiErrorCode(err) === 'CONSENT_REQUIRED') {
+        setPendingSocial(credential);
+      } else {
+        if (err instanceof ApiError && err.status === 401) setPendingSocial(null);
+        setError(err instanceof ApiError ? err.message : '인증을 마치지 못했어요. 다시 시도해 주세요.');
+      }
+    } finally {
+      setWorking(false);
+    }
   };
 
   const loginExisting = async (): Promise<void> => {
@@ -124,6 +150,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
     setWorking(true); setError(null);
     try {
       await mergeTempMember(existing.token, tempToken.current, sessionId);
+      onCompleted();
       adoptLogin({ access_token: existing.token, token_type: 'bearer', user: existing.user });
       clearTempDevice();
       setStage('done');
@@ -132,7 +159,16 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
     } finally { setWorking(false); }
   };
 
-  const resetSignup = (): void => { setOtpSent(false); setOtp(''); setVerifyToken(null); cooldown.reset(); };
+  const resetSignup = (): void => {
+    setPendingSocial(null);
+    setConsents({ tos: false, privacy: false, sensitive: false });
+    setPassword('');
+    setPasswordConfirm('');
+    setOtpSent(false);
+    setOtp('');
+    setVerifyToken(null);
+    cooldown.reset();
+  };
 
   switch (stage) {
     case 'email':
@@ -141,9 +177,11 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
       return <TempSentView email={email.trim()} status={reportResult!.status} message={reportResult!.message} onSignup={() => go('signup')} onDone={onHome} />;
     case 'signup':
       return <TempSignupView email={email} otpSent={otpSent} otp={otp} verified={verifyToken !== null} password={password} passwordConfirm={passwordConfirm}
-        consents={consents} cooldown={cooldown.remaining} error={error} working={working} canSubmit={signupReady}
+        consents={consents} cooldown={cooldown.remaining} error={error} working={working} canSubmit={pendingSocial ? hasRequiredConsents(consents) : signupReady}
+        socialProvider={pendingSocial?.provider} onSocial={submitSocial} onSocialError={setError}
         onEmail={setEmail} onRequestOtp={() => void requestCode()} onOtp={setOtp} onVerifyOtp={() => void verifyCode()} onChangeEmail={() => { resetSignup(); setError(null); }}
-        onPassword={setPassword} onPasswordConfirm={setPasswordConfirm} onConsents={setConsents} onSubmit={() => void promote()} onBack={() => go('choice')} />;
+        onPassword={setPassword} onPasswordConfirm={setPasswordConfirm} onConsents={setConsents} onSubmit={() => void (pendingSocial ? submitSocial(pendingSocial, true) : promote())}
+        onBack={() => { resetSignup(); go(pendingSocial ? 'signup' : 'choice'); }} />;
     case 'exists':
       return <TempExistsView email={email.trim()} onLogin={() => go('login')} onOther={() => { resetSignup(); go('signup'); }} />;
     case 'login':
