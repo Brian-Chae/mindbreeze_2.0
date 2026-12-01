@@ -715,8 +715,9 @@ def test_transfer_stream_owner_after_merge(client, switch_on, duplicate):
         assert str(stream.participant_id) == pid
         assert str(stream.owner_actor_id) == target['id']
 
+
 def test_withdrawn_subject_not_retained(client, switch_on, monkeypatch):
-    from app.config import settings
+    from app.services import temp_member_expiry_service as expiry
     from app.models.eeg_feature import EEGFeatureWindow
     from tests.test_sdd209_b11_research_consent import _admin
     monkeypatch.setattr(settings, 'research_id_key_v1', 'local-review-test')

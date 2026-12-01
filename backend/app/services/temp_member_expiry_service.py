@@ -15,14 +15,15 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from sqlalchemy import exists
 from sqlalchemy.orm import Session as DBSession
 
 from app.config import settings
-from app.models.research import ResearchConsent
+from app.models.research import ResearchConsent, ResearchWithdrawalRequest
 from app.models.session import SessionParticipant
 from app.models.user import User
 from app.services import account_deletion_sweep_service as sweep
-from app.services.research_consent_service import TEMP_NOTICE_VERSION
+from app.services.research_consent_service import STATE_BLOCKED_WITHDRAWN, TEMP_NOTICE_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,10 @@ def _research_participants(db: DBSession, uid: uuid.UUID) -> tuple[uuid.UUID, ..
     return tuple(row[0] for row in db.query(ResearchConsent.participant_id)
                  .join(SessionParticipant, SessionParticipant.id == ResearchConsent.participant_id)
                  .filter(SessionParticipant.user_id == uid, ResearchConsent.consented.is_(True),
-                         ResearchConsent.withdrawn_at.is_(None), ResearchConsent.notice_version == TEMP_NOTICE_VERSION)
+                         ResearchConsent.withdrawn_at.is_(None), ResearchConsent.notice_version == TEMP_NOTICE_VERSION,
+                         ResearchConsent.export_state != STATE_BLOCKED_WITHDRAWN,
+                         ~exists().where(ResearchWithdrawalRequest.research_subject_id == ResearchConsent.research_subject_id,
+                                         ResearchWithdrawalRequest.key_version == ResearchConsent.key_version))
                  .execution_options(include_removed=True)
                  .all())
 
