@@ -30,6 +30,7 @@ from app.core.database import Base
 from app.core.security import hash_password
 from app.models.class_program import Class, ClassMember
 from app.models.client_profile import ClientProfile
+from app.models.live_state import CaptureStream
 from app.models.session import Session, SessionParticipant
 from app.models.user import User
 from app.schemas.temp_member import TempEnterRequest
@@ -335,6 +336,9 @@ def merge(db: DBSession, target_user_id: str, temp_access_token: str, session_id
         if session_id is not None:
             query = query.filter(SessionParticipant.session_id == session_id)
         for p in query.all():
+            db.execute(sa.update(CaptureStream).where(
+                CaptureStream.participant_id == p.id, CaptureStream.owner_actor_id == temp.id,
+            ).values(owner_actor_id=target.id))
             keep = (
                 db.query(SessionParticipant)
                 .filter(SessionParticipant.session_id == p.session_id, SessionParticipant.user_id == target.id)

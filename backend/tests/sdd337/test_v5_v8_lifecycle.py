@@ -685,3 +685,53 @@ def test_duplicate_merge_preserves_source_measurement_consent_scope(client, swit
     with db() as session:
         feature = session.query(EEGFeatureWindow).one()
         assert str(feature.participant_id) == temp["enter"]["participant_id"]
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_transfer_stream_owner_after_merge(client, switch_on, duplicate):
+    from app.models.live_state import CaptureStream
+    from app.services import temp_member_expiry_service as expiry
+
+    _, cls = open_class(client)
+    temp = _enter(client, cls['access_code'])
+    target = _register(client, 'test-stream-owner@example.com', role='client')
+    pid = temp['enter']['participant_id']
+    if duplicate:
+        target_entry = client.post('/api/v1/sessions/enter', json={'code': cls['access_code']}, headers=target['h'])
+        assert target_entry.status_code == 200
+        pid = target_entry.json()['participant_id']
+    now = datetime.now(timezone.utc)
+    with db() as session:
+        stream = CaptureStream(session_id=cls['id'], participant_id=temp['enter']['participant_id'], owner_actor_id=temp['user']['id'],
+                               generation=1, status='closed', device_profile='test', algorithm_version='test', model_version='test', opened_at=now)
+        session.add(stream)
+        session.commit()
+        stream_id = stream.id
+    result = client.post('/api/v1/temp-members/merge', headers=target['h'], json={'temp_access_token':temp['access_token']})
+    assert result.status_code == 200
+    with db() as session:
+        assert expiry.run(session, now=now+timedelta(days=31), execute=True, deleter=Mock())['purged'] == 1
+        stream = session.get(CaptureStream, stream_id)
+        assert str(stream.participant_id) == pid
+        assert str(stream.owner_actor_id) == target['id']
+
+def test_withdrawn_subject_not_retained(client, switch_on, monkeypatch):
+    from app.config import settings
+    from app.models.eeg_feature import EEGFeatureWindow
+    from tests.test_sdd209_b11_research_consent import _admin
+    monkeypatch.setattr(settings, 'research_id_key_v1', 'local-review-test')
+    admin = _admin(client, 'review-admin@example.com')
+    withdrawal = client.post('/api/v1/admin/research-consents/withdraw', headers=admin['h'],
+                             json={'name':'임시참여', 'birth_date':'1990-05-01', 'reason':'테스트'})
+    assert withdrawal.status_code == 200
+    _, cls = open_class(client)
+    me = _enter(client, cls['access_code'])
+    response = client.put(f"/api/v1/sessions/{cls['id']}/research-consent",
+                          headers={'X-Entry-Credential':me['enter']['entry_credential']},
+                          json={'consented':True, 'notice_version':'r5-2-temp-1'})
+    assert response.status_code == 200 and response.json()['export_state'] == 'blocked_withdrawn'
+    with db() as session:
+        session.add(EEGFeatureWindow(session_id=cls['id'], participant_id=me['enter']['participant_id'], user_id=me['user']['id'], window_index=1))
+        session.commit()
+        assert expiry.run(session, now=datetime.now(timezone.utc)+timedelta(days=31), execute=True, deleter=Mock())['purged'] == 1
+        assert session.query(EEGFeatureWindow).count() == 0, '연구 철회로 차단된 회원 자료 보존'
