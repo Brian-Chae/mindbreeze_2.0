@@ -77,8 +77,8 @@ describe('API 계약', () => {
   });
   it('report-email·promote 계약 필드', async () => {
     const api = await import('../src/lib/temp-member/api');
-    await api.sendTempReportEmail('s1', 'a@b.co');
-    expect(post).toHaveBeenLastCalledWith('/temp-members/report-email', { session_id: 's1', email: 'a@b.co' });
+    await api.sendTempReportEmail('s1', 'a@b.co', 'verified-email');
+    expect(post).toHaveBeenLastCalledWith('/temp-members/report-email', { session_id: 's1', email: 'a@b.co', email_verify_token: 'verified-email' });
     await api.promoteTempMember({ email: 'a@b.co', password: 'pw', email_verify_token: 't', consents: { tos: true, privacy: true, sensitive: true } });
     expect(post.mock.calls.at(-1)?.[0]).toBe('/temp-members/promote');
   });
