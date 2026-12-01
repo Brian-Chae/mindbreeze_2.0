@@ -478,6 +478,40 @@ def test_temp_consent_choices_and_research_export(client, switch_on, monkeypatch
         assert session.query(ResearchConsentEvent).count() == 3
 
 
+def test_detached_temp_consent_remains_available_to_export(client, switch_on, monkeypatch):
+    from app.models.research import ResearchConsent
+    from app.models.research_export import ResearchExportBatch, ResearchExportItem
+    from app.services import research_export_service as export, temp_member_expiry_service as expiry
+
+    monkeypatch.setattr(settings, "research_id_key_v1", "local-test-key")
+    _, cls = open_class(client)
+    me = _enter(client, cls["access_code"])
+    response = client.put(f"/api/v1/sessions/{cls['id']}/research-consent", headers=_auth(me["access_token"]),
+                          json={"consented": True, "notice_version": "r5-2-temp-1"})
+    assert response.status_code == 200
+    with db() as session:
+        row = session.query(ResearchConsent).one()
+        batch = ResearchExportBatch(session_id=row.session_id, status="uploaded", prefix="test/")
+        session.add(batch)
+        session.flush()
+        session.add(ResearchExportItem(batch_id=batch.id, consent_id=row.id, research_subject_id=row.research_subject_id,
+                                       content_sha256="1" * 64))
+        session.commit()
+        when = datetime.now(timezone.utc) + timedelta(days=31)
+        assert expiry.run(session, now=when, execute=True, deleter=Mock())["purged"] == 1
+        session.expire_all()
+        assert session.get(SessionParticipant, row.participant_id).user_id is None
+        assert export._pending_consents(session, row.session_id) == [row]
+        assert export.signal_consent_status(session, row, "eeg", "raw") == "consented"
+        assert [item["batch_id"] for item in export.list_uploaded_batches(session)] == [str(batch.id)]
+        # 기존 익명 게스트의 과거 동의는 임시 회원의 만료 고지 증빙이 없다.
+        row.notice_version = "r5-2"
+        session.commit()
+        assert not export._pending_consents(session, row.session_id)
+        assert export.signal_consent_status(session, row, "eeg", "raw") == "not_consented"
+        assert export.list_uploaded_batches(session) == []
+
+
 def test_v10_user_response_hides_placeholder_email_and_flags_temp(client, switch_on):
     _, cls = open_class(client)
     me = _enter(client, cls["access_code"])

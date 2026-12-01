@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import HTTPException
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -128,10 +128,12 @@ def _pseudo(kind: str, value: uuid.UUID, key_version: int) -> str:
 
 def _eligible_participant():
     # 만료 시 개인 연결을 끊은 연구 동의 행은 임시 회원 전용 고지로 확인한다.
-    return or_(SessionParticipant.user_id.isnot(None), and_(
-        SessionParticipant.pii_scrubbed_at.isnot(None),
-        ResearchConsent.notice_version.is_not_distinct_from(research_consent_service.TEMP_NOTICE_VERSION),
+    temp_notice = ResearchConsent.notice_version.is_not_distinct_from(research_consent_service.TEMP_NOTICE_VERSION)
+    regular_owner = and_(SessionParticipant.user_id.isnot(None), ~exists().where(
+        User.id == SessionParticipant.user_id, User.is_temp_member.is_(True)
     ))
+    temp_owner_or_scrubbed = or_(SessionParticipant.user_id.isnot(None), SessionParticipant.pii_scrubbed_at.isnot(None))
+    return or_(regular_owner, and_(temp_notice, temp_owner_or_scrubbed))
 
 
 def queue_session(session_id: uuid.UUID, db: DBSession) -> int:
@@ -896,10 +898,11 @@ def signal_consent_status(db: DBSession, consent: ResearchConsent | None, signal
         return 'unknown'
     if research_consent_service._withdrawn_subject(consent.research_subject_id,consent.key_version or research_consent_service.current_key_version(),db):
         return 'withdrawn'
-    participant = db.query(SessionParticipant).filter_by(id=consent.participant_id).execution_options(include_removed=True).first()
-    if participant is None or (participant.user_id is None and not (
-        participant.pii_scrubbed_at is not None and consent.notice_version == research_consent_service.TEMP_NOTICE_VERSION
-    )):
+    eligible = (db.query(SessionParticipant.id)
+                .join(ResearchConsent, ResearchConsent.participant_id == SessionParticipant.id)
+                .execution_options(include_removed=True)
+                .filter(ResearchConsent.id == consent.id, _eligible_participant()).first())
+    if eligible is None:
         return 'not_consented'
     if signal != 'eeg' or kind not in ('raw', 'feature'):
         return 'unknown'
