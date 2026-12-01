@@ -259,7 +259,9 @@ export default function LoginPage() {
           </div>}
         </header>
         <div className="mx-auto w-full max-w-[520px] px-4 sm:px-6 pb-10 pt-[26px]">
-          <section role={isAdmin ? undefined : 'tabpanel'} id={`login-panel-${loginRole}`} aria-labelledby={isAdmin ? undefined : `login-tab-${loginRole}`} aria-busy={busy} className={`flex flex-col gap-4 ${isClient && codeEntry ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]' : ''}`}>
+          <section role={isAdmin ? undefined : 'tabpanel'} id={`login-panel-${loginRole}`} aria-labelledby={isAdmin ? undefined : `login-tab-${loginRole}`} aria-busy={busy}
+            style={tempEntry && isClient ? { paddingBottom: 'calc(8.5rem + env(safe-area-inset-bottom))' } : undefined}
+            className={`flex flex-col gap-4 ${isClient && codeEntry ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]' : ''}`}>
             <h1 className="text-center text-[22px] font-bold tracking-[-0.02em] text-white">{isAdmin ? '플랫폼 관리자 로그인' : '로그인'}</h1>
             {/* SDD-227: 회원 탭은 이메일 로그인을 위에, 간편 로그인(Google·Apple)을 아래에 둔다. */}
             {isClient && <>{emailForm}
