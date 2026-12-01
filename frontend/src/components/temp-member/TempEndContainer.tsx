@@ -49,7 +49,16 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
     if (!validEmail) { setError('이메일 형식을 확인해 주세요'); return; }
     setWorking(true); setError(null);
     try {
-      const res = await sendTempReportEmail(sessionId, email.trim());
+      if (!otpSent) {
+        await requestOtp(email.trim());
+        setOtpSent(true);
+        setOtp('');
+        return;
+      }
+      const verified = await verifyOtp(email.trim(), otp);
+      const res = await sendTempReportEmail(sessionId, email.trim(), verified.email_verify_token);
+      setOtpSent(false);
+      setOtp('');
       setSentMessage(res.message || null);
       setStage('sent');
     } catch {
@@ -127,7 +136,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
 
   switch (stage) {
     case 'email':
-      return <TempEmailView email={email} error={error} working={working} onChange={setEmail} onSubmit={() => void sendReport()} onBack={() => go('choice')} />;
+      return <TempEmailView otpSent={otpSent} otp={otp} onOtp={setOtp} onReset={resetSignup} email={email} error={error} working={working} onChange={setEmail} onSubmit={() => void sendReport()} onBack={() => { resetSignup(); go('choice'); }} />;
     case 'sent':
       return <TempSentView email={email.trim()} message={sentMessage} onSignup={() => go('signup')} onDone={onHome} />;
     case 'signup':

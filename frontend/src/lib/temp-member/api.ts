@@ -57,8 +57,8 @@ export const tempEnter = (payload: TempEnterPayload): Promise<TempEnterResponse>
 
 export const getTempMemberMe = (): Promise<TempMemberMe> => apiClient.get<TempMemberMe>('/temp-members/me');
 
-export const sendTempReportEmail = (sessionId: string, email: string): Promise<TempReportEmailResponse> =>
-  apiClient.post<TempReportEmailResponse>('/temp-members/report-email', { session_id: sessionId, email });
+export const sendTempReportEmail = (sessionId: string, email: string, emailVerifyToken: string): Promise<TempReportEmailResponse> =>
+  apiClient.post<TempReportEmailResponse>('/temp-members/report-email', { session_id: sessionId, email, email_verify_token: emailVerifyToken });
 
 export const promoteTempMember = (payload: TempPromotePayload): Promise<LoginResponse> =>
   apiClient.post<LoginResponse>('/temp-members/promote', payload);

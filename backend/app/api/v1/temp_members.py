@@ -81,7 +81,7 @@ def report_email(
     current_user: dict = Depends(get_current_user),
     db: DBSession = Depends(get_db),
 ):
-    return temp_member_service.request_report_email(db, current_user["id"], payload.session_id, str(payload.email))
+    return temp_member_service.request_report_email(db, current_user["id"], payload.session_id, str(payload.email), payload.email_verify_token)
 
 
 @router.post("/promote")

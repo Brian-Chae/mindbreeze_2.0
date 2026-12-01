@@ -43,15 +43,20 @@ export function TempChoiceView({ className, onEmail, onSignup, onLater }: { clas
 }
 
 /** 07 이메일 입력 */
-export function TempEmailView(p: { email: string; error: string | null; working: boolean; onChange: (v: string) => void; onSubmit: () => void; onBack: () => void }) {
+export function TempEmailView(p: { otpSent?: boolean; otp?: string; onOtp?: (v: string) => void; onReset?: () => void; email: string; error: string | null; working: boolean; onChange: (v: string) => void; onSubmit: () => void; onBack: () => void }) {
   return (
-    <Frame title="이메일로 받기" onBack={p.onBack} foot={<><Alert text={p.error} /><FlowButton kind="primary" disabled={p.working || p.email.trim() === ''} onClick={p.onSubmit}>{p.working ? '보내는 중…' : '리포트 보내기'}</FlowButton></>}>
+    <Frame title="이메일로 받기" onBack={p.onBack} foot={<><Alert text={p.error} /><FlowButton kind="primary" disabled={p.working || p.email.trim() === ''} onClick={p.onSubmit}>{p.working ? '요청 중…' : p.otpSent ? '인증하고 리포트 받기' : '인증번호 받기'}</FlowButton></>}>
       <FlowH1>어디로 보내 드릴까요?</FlowH1>
       <FlowSub>이번 클래스 리포트를 이메일로 보내 드려요.</FlowSub>
       <div className="fm-field">
         <label className="fl-label" htmlFor="tm-report-email">리포트 받을 이메일</label>
-        <input id="tm-report-email" className="fm-input" type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" value={p.email} onChange={(e) => p.onChange(e.target.value)} />
+        <input id="tm-report-email" readOnly={p.otpSent} className="fm-input" type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" value={p.email} onChange={(e) => p.onChange(e.target.value)} />
       </div>
+      {p.otpSent && p.onOtp && <div className="tm-stack">
+        <span>이메일로 받은 6자리 인증번호</span>
+        <OtpInput value={p.otp ?? ''} onChange={p.onOtp} disabled={p.working} />
+        <button type="button" className="tm-link" onClick={p.onReset}>주소 변경 또는 인증번호 다시 받기</button>
+      </div>}
       <FlowNote>이 이메일은 리포트 수신용이에요. 입력만으로 회원가입되지는 않아요. 주소가 맞는지 한 번 더 확인해 주세요.</FlowNote>
     </Frame>
   );

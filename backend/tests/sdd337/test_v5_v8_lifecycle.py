@@ -48,8 +48,11 @@ def test_v5_report_email_saved_separately_and_queued(client, switch_on, monkeypa
     _, cls = open_class(client)
     me = _enter(client, cls["access_code"])
     _complete(cls["id"])
+    denied = client.post("/api/v1/temp-members/report-email", headers=_auth(me["access_token"]),
+                         json={"session_id": cls["id"], "email": "Mine@Example.com"})
+    assert denied.status_code == 401
     r = client.post("/api/v1/temp-members/report-email", headers=_auth(me["access_token"]),
-                    json={"session_id": cls["id"], "email": "Mine@Example.com"})
+                    json={"session_id": cls["id"], "email": "Mine@Example.com", "email_verify_token": generate_email_verify_token("Mine@Example.com")})
     assert r.status_code == 202, r.text
     assert r.json()["status"] in ("generating", "queued", "sent", "pending_review")
     d = db()
@@ -121,7 +124,7 @@ def test_v5_temp_report_address_is_not_a_login_id(client, switch_on, monkeypatch
     me = _enter(client, cls["access_code"])
     _complete(cls["id"])
     client.post("/api/v1/temp-members/report-email", headers=_auth(me["access_token"]),
-                json={"session_id": cls["id"], "email": "recv337@example.com"})
+                json={"session_id": cls["id"], "email": "recv337@example.com", "email_verify_token": generate_email_verify_token("recv337@example.com")})
     r = client.post("/api/v1/auth/login", json={"email": "recv337@example.com", "password": VALID_PASSWORD})
     assert r.status_code == 401
 

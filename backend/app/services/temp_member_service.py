@@ -219,7 +219,7 @@ def me(db: DBSession, user_id: str, *, now: datetime | None = None) -> dict[str,
     }
 
 
-def request_report_email(db: DBSession, user_id: str, session_id: uuid.UUID, email: str) -> dict[str, str]:
+def request_report_email(db: DBSession, user_id: str, session_id: uuid.UUID, email: str, email_verify_token: str | None) -> dict[str, str]:
     """이번 회차 리포트를 수신 주소로 보낸다(본인 참가자만). 수신 주소는 로그인 ID 가 아니다."""
     from app.services import email_verify_service, report_email_service
 
@@ -232,22 +232,15 @@ def request_report_email(db: DBSession, user_id: str, session_id: uuid.UUID, ema
     if participant is None:
         raise HTTPException(status_code=403, detail="해당 세션의 참가자가 아닙니다")
     clean = email.strip()
-    if participant.report_email and participant.report_email.casefold() != clean.casefold():
-        if participant.report_email_sent_at is not None:
-            raise HTTPException(status_code=409, detail={"code": "REPORT_EMAIL_ALREADY_SENT"})
-        # 아직 발송 전이면 주소 정정을 허용한다(이전 주소로 만든 열람 링크는 주소 불일치로 열리지 않는다).
-        participant.report_email = None
-        participant.report_email_status = None
+    if not email_verify_token or email_verify_service.verify_email_token(email_verify_token).casefold() != clean.casefold():
+        raise HTTPException(status_code=401, detail="수신 이메일 인증이 필요합니다")
+    payload = SimpleNamespace(
+        participant_id=participant.id, participant_token=None, email=clean, email_verify_token=email_verify_token,
+    )
+    result = report_email_service.request_report_email(session_id, payload, db, str(user.id))
     user.temp_report_email = clean
     db.commit()
-    # 본인 JWT 로 인증된 요청이므로 기존 서비스가 요구하는 수신 주소 증빙은 서버가 같은 주소로 발급해 통과시킨다.
-    payload = SimpleNamespace(
-        participant_id=participant.id,
-        participant_token=None,
-        email=clean,
-        email_verify_token=email_verify_service.generate_email_verify_token(clean),
-    )
-    return report_email_service.request_report_email(session_id, payload, db, str(user.id))
+    return result
 
 
 # ───────────────────────── 승격 ─────────────────────────
