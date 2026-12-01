@@ -35,7 +35,7 @@
 
 - Android 1.0.2-dev, versionCode 60. dev applicationId·서명·16KB 정렬, 임시 입구 활성화와 APK 내 dev API를 확인했다. 공개 파일과 로컬 파일의 전체 바이트가 일치했다. [APK 다운로드](https://download.mindbreeze.looxidlabs.com/dev-test/mb-dev-sdd337-vc60.apk)
 - SHA-256은 `670cce63efc324ea423126eddc5e4e6802e4fea719c0f7b67cc32c2688b0fcc0`이다.
-- iOS MB Dev 1.0.2 (23). 아카이브 서명·dev API·Firebase·로그인 URL scheme·번들 JS를 확인했다. Swift 테스트 280건 중 7건 건너뜀, 실패 0건.
+- iOS MB Dev 1.0.2 (23). 내부 TestFlight 처리 결과 22와 23 모두 VALID, 최종 23 확인 시각은 09:46 KST다. 아카이브 서명·dev API·Firebase·로그인 URL scheme·번들 JS를 확인했다. Swift 테스트 280건 중 7건 건너뜀, 실패 0건.
 - 최종 통합 소스 SDD-337·회원 입장 pytest 67건, 로그인·임시 회원 Vitest 37건 통과. 독립 PostgreSQL 연결 5개가 같은 기기로 동시에 입장했을 때 회원 1명과 참가자 1행만 생성됐다. 별도 PostgreSQL 기존 비회원 회귀 41건 통과.
 - Android JVM 테스트 302건 중 실패 2건은 SDD-337 직전 코드에서도 재현됐다. CoreBridgeTest의 golden replay와 BatteryPolicyTest의 배터리 면제 권한 검사다. 전체 프런트 lint는 SDD-337 수정 범위 밖에서 오류 18건·경고 7건을 보고했다.
 - iPhone 17e 시뮬레이터 390×844에서 로그인·코드 확인·간단 정보 화면을 확인했다. 22에서는 스크롤 후에도 하단 고정 카드가 Apple 버튼 하단 약 21px을 가렸다. dev 입구에만 스크롤 여백을 적용한 23에서는 Apple 버튼 하단 601px, 카드 상단 722px로 겹침이 0px이고 두 버튼 모두 터치 가능했다. 7장 PNG와 시안 대조 메모는 작업 PC 증거 폴더에 보관했다.
