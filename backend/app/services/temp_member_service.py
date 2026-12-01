@@ -30,11 +30,10 @@ from app.core.database import Base
 from app.core.security import hash_password
 from app.models.class_program import Class, ClassMember
 from app.models.client_profile import ClientProfile
-from app.models.record import Report
 from app.models.session import Session, SessionParticipant
 from app.models.user import User
 from app.schemas.temp_member import TempEnterRequest
-from app.services import session_service, signup_policy_service
+from app.services import membership_service, session_service, signup_policy_service
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +254,8 @@ def promote(db: DBSession, user_id: str, *, email: str, password: str, email_ver
     user = db.query(User).filter(User.id == uid).with_for_update().first()
     if user is None or not user.is_temp_member:
         raise HTTPException(status_code=409, detail={"code": "NOT_TEMP_MEMBER"})
+    if user.temp_access_expired or user.status != "active":
+        raise HTTPException(status_code=401, detail="임시 계정 인증이 만료되었습니다")
     verified = email_verify_service.verify_email_token(email_verify_token).strip().lower()
     normalized = signup_policy_service.normalize_email(email)
     if verified != normalized:
@@ -279,6 +280,7 @@ def promote(db: DBSession, user_id: str, *, email: str, password: str, email_ver
         profile = db.query(ClientProfile).filter(ClientProfile.user_id == user.id).first()
         if profile is not None:
             profile.birth_date = birth
+        _attach_client_org(db, user, user.org_id)
         signup_policy_service.record_consents(db, user.id, consents)
         db.flush()
         db.commit()
@@ -315,9 +317,11 @@ def merge(db: DBSession, target_user_id: str, temp_access_token: str, session_id
     if temp_id == target_id:
         raise HTTPException(status_code=400, detail={"code": "SAME_ACCOUNT"})
     temp = db.query(User).filter(User.id == temp_id).with_for_update().first()
-    target = db.get(User, target_id)
+    target = db.query(User).filter(User.id == target_id).with_for_update().first()
     if temp is None or not temp.is_temp_member:
         raise HTTPException(status_code=409, detail={"code": "NOT_TEMP_MEMBER"})
+    if temp.status != "active" or temp.temp_access_expired:
+        raise HTTPException(status_code=401, detail="임시 계정 인증이 만료되었습니다")
     if target is None or target.is_temp_member or target.role != "client" or target.status != "active":
         raise HTTPException(status_code=403, detail={"code": "TARGET_NOT_ELIGIBLE"})
 
@@ -342,13 +346,7 @@ def merge(db: DBSession, target_user_id: str, temp_access_token: str, session_id
                 merged += 1
                 _repoint_member(db, p, temp.id, target.id)
             else:
-                for rep in db.query(Report).filter(Report.participant_id == p.id).all():
-                    taken = db.query(Report.id).filter(
-                        Report.session_id == rep.session_id, Report.participant_id == keep.id, Report.type == rep.type
-                    ).first()
-                    if taken is None:
-                        rep.participant_id = keep.id
-                        rep.user_id = target.id
+                _transfer_duplicate_records(db, p, keep, target.id)
                 p.superseded_by_participant_id = keep.id
                 deduped += 1
         db.flush()
@@ -358,11 +356,52 @@ def merge(db: DBSession, target_user_id: str, temp_access_token: str, session_id
                 if table is None or "participant_id" not in table.c or "user_id" not in table.c:
                     continue
                 db.execute(sa.update(table).where(table.c.participant_id.in_(moved_pids)).values(user_id=target.id))
+        if merged or deduped:
+            _attach_client_org(db, target, temp.org_id)
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail={"code": "MERGE_RECORD_CONFLICT"}) from exc
     except Exception:
         db.rollback()
         raise
     return {"merged_sessions": merged, "deduped": deduped}
+
+
+def _attach_client_org(db: DBSession, user: User, org_id: uuid.UUID | None) -> None:
+    if org_id is None:
+        return
+    # 예전 계정의 주 기관을 먼저 보존한다. 새 기관에 부여하는 역할은 회원으로 제한한다.
+    for organization in dict.fromkeys((user.org_id, org_id)):
+        if organization is None:
+            continue
+        membership = membership_service.get_membership(db, user.id, organization)
+        if membership is None:
+            membership_service.add_membership(db, user, organization, role="client", status_="active")
+        elif membership.role == "client" and membership.status == "invited":
+            membership_service.activate_membership(db, membership, user)
+
+
+def _transfer_duplicate_records(
+    db: DBSession, source: SessionParticipant, target: SessionParticipant, user_id: uuid.UUID
+) -> None:
+    """원본 객체 키와 이력 ID는 유지하고 같은 회차의 대표 참가자에 측정·리포트를 연결한다."""
+    if source.report_email and not target.report_email:
+        target.report_email = source.report_email
+        target.report_email_status = source.report_email_status
+        target.report_email_sent_at = source.report_email_sent_at
+
+    for name in (
+        *_USER_ID_CHILD_TABLES, "capture_stream", "session_ingest_expected", "biosignal_streams",
+        "biosignal_gap_events", "biosignal_close_intents", "biosignal_manifest_revisions",
+        "biosignal_manifest_current", "biosignal_artifacts", "biosignal_feature_aliases",
+        "display_snapshots", "session_band_devices",
+    ):
+        table = Base.metadata.tables[name]
+        values = {"participant_id": target.id}
+        if "user_id" in table.c:
+            values["user_id"] = user_id
+        db.execute(sa.update(table).where(table.c.participant_id == source.id).values(**values))
 
 
 def _repoint_member(db: DBSession, participant: SessionParticipant, temp_id: uuid.UUID, target_id: uuid.UUID) -> None:

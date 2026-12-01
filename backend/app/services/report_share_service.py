@@ -424,7 +424,7 @@ def get_report_share_view_content(token: str, db: DBSession) -> dict:
         SessionParticipant.id == report.participant_id,
         SessionParticipant.session_id == session_id,
     ).first() if report and report.participant_id else None
-    if not participant or not participant.report_included or participant.pii_scrubbed_at is not None:
+    if not participant or not participant.report_included or report_email_service.participant_report_expired(db, participant):
         raise HTTPException(403, "리포트 접근 권한이 없습니다")
     session = db.query(Session).filter(Session.id == session_id).first()
     if not session:

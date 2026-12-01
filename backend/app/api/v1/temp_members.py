@@ -57,7 +57,7 @@ async def enter(
             await attempts.record_failure(redis, ip)
         raise
     user = result["user"]
-    access_token = create_access_token(subject=str(user.id))
+    access_token = create_access_token(subject=str(user.id), expires_by=user.temp_access_deadline)
     refresh_token = refresh_token_service.issue_refresh_token(str(user.id), db, remember=True)
     body = TempEnterResponse(
         **_login_payload(user, access_token).model_dump(),

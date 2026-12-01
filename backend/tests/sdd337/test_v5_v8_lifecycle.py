@@ -453,3 +453,95 @@ def test_v10_live_participants_payload_has_is_temp_member(client, switch_on):
         assert len(ids) == 1
     finally:
         d.close()
+
+
+def test_v8_deadline_blocks_access_before_cleanup(client, switch_on):
+    from fastapi import HTTPException
+    from app.services import refresh_token_service, report_email_service
+
+    _, cls = open_class(client)
+    reg = _register(client, "existing-expiry@example.com", role="client")
+    entered = _enter(client, cls["access_code"])
+    with db() as session:
+        user = session.get(User, entered["user"]["id"])
+        participant = session.query(SessionParticipant).filter_by(user_id=user.id).one()
+        participant.report_included = True
+        participant.report_email = "report337@example.com"
+        report = Report(session_id=participant.session_id, participant_id=participant.id, user_id=user.id,
+                        type="client", status="completed", content={})
+        session.add(report)
+        refresh = refresh_token_service.issue_refresh_token(str(user.id), session)
+        user.temp_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        session.commit()
+        token = report_email_service._token("report_view", str(report.id), str(report.session_id),
+                                           email=participant.report_email)
+        with pytest.raises(HTTPException) as exc:
+            report_email_service.get_report_view_content(token, session)
+        assert exc.value.status_code == 403
+        with pytest.raises(HTTPException) as exc:
+            report_email_service.view_report_email(report.session_id, token, session)
+        assert exc.value.status_code == 403
+
+    assert client.get("/api/v1/temp-members/me", headers=_auth(entered["access_token"])).status_code == 401
+    result = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh})
+    assert result.status_code == 401 and "일치하지 않습니다" in result.json()["detail"]
+    result = client.post("/api/v1/temp-members/merge", headers=reg["h"],
+                         json={"temp_access_token": entered["access_token"]})
+    assert result.status_code == 401
+
+
+def test_v7_duplicate_merge_keeps_measurement_and_organization_after_expiry(client, switch_on):
+    from app.models.eeg_feature import EEGFeatureWindow
+    from app.services import client_overview_service, temp_member_expiry_service
+
+    _, cls = open_class(client)
+    entered = _enter(client, cls["access_code"])
+    reg = _register(client, "merge-organization@example.com", role="client")
+    target_entry = client.post("/api/v1/sessions/enter", json={"code": cls["access_code"]}, headers=reg["h"])
+    assert target_entry.status_code == 200
+    with db() as session:
+        temp = session.get(User, entered["user"]["id"])
+        org_id = temp.org_id
+        source = session.query(SessionParticipant).filter_by(user_id=temp.id).one()
+        feature = EEGFeatureWindow(session_id=source.session_id, participant_id=source.id, user_id=temp.id,
+                                   window_index=42, focus_index=0.5)
+        session.add(feature)
+        session.commit()
+        feature_id = feature.id
+    result = client.post("/api/v1/temp-members/merge", headers=reg["h"],
+                         json={"temp_access_token": entered["access_token"]})
+    assert result.status_code == 200 and result.json()["deduped"] == 1, result.text
+    with db() as session:
+        expiry = temp_member_expiry_service.run(session, now=datetime.now(timezone.utc) + timedelta(days=31),
+                                               execute=True, deleter=Mock())
+        assert expiry["purged"] == 1
+        feature = session.get(EEGFeatureWindow, feature_id)
+        target = session.get(User, reg["id"])
+        assert target.id in client_overview_service.org_member_ids(session, [org_id])
+        assert feature.user_id == target.id and str(feature.participant_id) == target_entry.json()["participant_id"]
+        assert feature.focus_index == 0.5
+
+
+def test_v7_conflicting_measurements_preserve_both_accounts(client, switch_on):
+    from app.models.record import EEGRecord
+
+    _, cls = open_class(client)
+    entered = _enter(client, cls["access_code"])
+    reg = _register(client, "merge-conflict@example.com", role="client")
+    result = client.post("/api/v1/sessions/enter", json={"code": cls["access_code"]}, headers=reg["h"])
+    assert result.status_code == 200
+    with db() as session:
+        rows = session.query(SessionParticipant).filter_by(session_id=cls["id"]).all()
+        assert len(rows) == 2
+        for participant in rows:
+            session.add(EEGRecord(session_id=participant.session_id, user_id=participant.user_id,
+                                  participant_id=participant.id, s3_key="synthetic-object"))
+        session.commit()
+        previous = {(row.user_id, row.participant_id) for row in session.query(EEGRecord).all()}
+
+    result = client.post("/api/v1/temp-members/merge", headers=reg["h"],
+                         json={"temp_access_token": entered["access_token"]})
+    assert result.status_code == 409 and result.json()["detail"]["code"] == "MERGE_RECORD_CONFLICT"
+    with db() as session:
+        assert {(row.user_id, row.participant_id) for row in session.query(EEGRecord).all()} == previous
+        assert session.query(SessionParticipant).filter_by(superseded_by_participant_id=None).count() == 2
