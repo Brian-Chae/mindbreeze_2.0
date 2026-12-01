@@ -188,11 +188,15 @@ def set_own_consent(
     row = _get_consent(p.id, db)
     previous = bool(row and row.consented)
     # 기존 true를 확장하는 것은 새 고지 버전을 명시하여 다시 선택한 경우뿐이다.
-    renewing = bool(consented and previous and notice_version in (EXPANDED_NOTICE_VERSION, TEMP_NOTICE_VERSION)
-                    and row.notice_version not in (EXPANDED_NOTICE_VERSION, TEMP_NOTICE_VERSION))
-    # 기본 선택으로 표시되는 임시 회원은 최초 거절도 명시적으로 보존한다.
-    first_temp_decline = row is None and not consented and temp_member
-    if consented == previous and not renewing and not first_temp_decline:
+    renewing = bool(consented and previous and (
+        (notice_version == TEMP_NOTICE_VERSION and row.notice_version != TEMP_NOTICE_VERSION)
+        or (notice_version == EXPANDED_NOTICE_VERSION and row.notice_version not in (EXPANDED_NOTICE_VERSION, TEMP_NOTICE_VERSION))
+    ))
+    # 기본 선택으로 표시되는 임시 회원은 최초 또는 변경된 고지에 대한 거절도 보존한다.
+    record_temp_decline = temp_member and not consented and (
+        row is None or (notice_version == TEMP_NOTICE_VERSION and row.notice_version != TEMP_NOTICE_VERSION)
+    )
+    if consented == previous and not renewing and not record_temp_decline:
         db.commit()
         return _view(p.id, row, changed=False)
 

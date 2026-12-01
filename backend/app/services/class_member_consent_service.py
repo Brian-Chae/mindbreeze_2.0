@@ -6,6 +6,7 @@ from app.models.class_program import Class, ClassMember
 from app.models.class_membership import ClassMemberConsentEvent
 from app.models.session import Session, SessionParticipant, ReportChoiceEvent
 from app.models.research import ResearchConsent
+from app.models.user import User
 from app.services import research_consent_service as research
 
 
@@ -115,6 +116,8 @@ def update_consents(db,class_id,command,*,user_id=None,member_credential=None,no
         if member.user_id is None and data.get('research_consented') is True:
             raise _error('guest_research_not_applicable')
         # 임시 회원 만료 고지는 해당 회차 통합 동의에서만 확인한다.
+        if data.get('research_consented') and db.query(User.is_temp_member).filter(User.id == member.user_id).scalar():
+            raise _error('per_session_research_notice_required', 422)
         if data.get('research_notice_version') == research.TEMP_NOTICE_VERSION:
             raise _error('invalid_notice_version', 422)
         report_changed='report_included_default' in data and data['report_included_default']!=member.report_included_default

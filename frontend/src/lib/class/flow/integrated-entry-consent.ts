@@ -54,7 +54,7 @@ export async function loadIntegratedEntryConsent(entry: StoredEntry, tempMember 
     values: {
       required,
       eeg: eeg ?? (tempMember && consent.eeg_notice_version === null && entry.classInfo?.linkbandMode !== 'none'),
-      research: researchChoice ?? (tempMember && !entry.isGuest && research.notice_version === null),
+      research: researchChoice ?? (tempMember && !entry.isGuest && !research.consented && research.notice_version === null),
       report: state.report_included || (tempMember && state.report_choice_acknowledged === false),
     },
     // 임시 회원은 서버의 고지 확인 기록으로 리포트 최초 선택과 이전 거절을 구분한다.
