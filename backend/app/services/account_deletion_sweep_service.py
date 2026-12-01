@@ -269,10 +269,28 @@ def _owned_condition(table: sa.Table, uid: uuid.UUID, pids: list, cols_user: tup
     return sa.or_(*clauses) if clauses else sa.false()
 
 
-def collect_objects(db: DBSession, uid: uuid.UUID) -> list[tuple[str, str]]:
+# 임시 회원의 회차별 연구 동의로 보관하는 측정 원본·파생값과 해석에 필요한 원장.
+RESEARCH_MEASUREMENTS = frozenset({
+    "eeg_records", "eeg_raw_chunks", "eeg_feature_windows", "capture_stream",
+    "session_ingest_expected", "biosignal_streams", "biosignal_gap_events",
+    "biosignal_close_intents", "biosignal_manifest_revisions", "biosignal_manifest_current",
+    "biosignal_artifacts", "biosignal_feature_aliases", "display_snapshots",
+})
+
+
+def _cleanup_condition(table, uid, pids, users, parts, research_pids):
+    owned = _owned_condition(table, uid, pids, users, parts)
+    if research_pids and table.name in RESEARCH_MEASUREMENTS:
+        pid = table.c.participant_id
+        return sa.and_(owned, sa.or_(pid.is_(None), pid.not_in(research_pids)))
+    return owned
+
+
+def collect_objects(db: DBSession, uid: uuid.UUID, *, research_pids=()) -> list[tuple[str, str]]:
     """삭제 대상 (종류, 키) 목록. 외부 URL·타인 키는 포함하지 않는다."""
     pids = _participant_ids(db, uid)
     found: dict[tuple[str, str], None] = {}
+    retained_refs: list[str] = []
 
     def add(ref: str | None) -> None:
         if not ref:
@@ -288,9 +306,11 @@ def collect_objects(db: DBSession, uid: uuid.UUID) -> list[tuple[str, str]]:
         t = _table(table_name)
         if table_name in PARTICIPANT_OWNED:
             parts, users = PARTICIPANT_OWNED[table_name]
-            cond = _owned_condition(t, uid, pids, users, parts)
+            cond = _cleanup_condition(t, uid, pids, users, parts, research_pids)
         else:
             cond = sa.or_(*[t.c[c] == uid for c in USER_OWNED[table_name]])
+        if research_pids and table_name in RESEARCH_MEASUREMENTS:
+            retained_refs.extend(db.scalars(sa.select(t.c[column]).where(t.c.participant_id.in_(research_pids))))
         for (ref,) in db.execute(sa.select(t.c[column]).where(cond)):
             add(ref)
     chat = _table("chat_messages")
@@ -301,6 +321,10 @@ def collect_objects(db: DBSession, uid: uuid.UUID) -> list[tuple[str, str]]:
     prof = _table("client_profiles")
     for (ref,) in db.execute(sa.select(prof.c.profile_image_url).where(prof.c.user_id == uid)):
         add(ref)
+    for ref in retained_refs:
+        if ref:
+            key = ("local", ref) if ref.startswith("/") else ("s3", _s3_key_from_ref(ref))
+            found.pop(key, None)
     return list(found)
 
 
@@ -323,7 +347,7 @@ def _delete_with_children(db: DBSession, table: sa.Table, condition, visited: fr
     return db.execute(sa.delete(table).where(condition)).rowcount or 0
 
 
-def cleanup_database(db: DBSession, uid: uuid.UUID, now: datetime, *, preserve_consents: bool = False) -> dict[str, Any]:
+def cleanup_database(db: DBSession, uid: uuid.UUID, now: datetime, *, preserve_consents: bool = False, research_pids=()) -> dict[str, Any]:
     """탈퇴자 본인 소유 데이터를 지우고 공유 행에서는 식별 정보만 제거한다. 커밋은 호출자가 한다."""
     report: dict[str, Any] = {"deleted": {}, "scrubbed": {}, "retained": {}}
     pids = _participant_ids(db, uid)
@@ -332,7 +356,16 @@ def cleanup_database(db: DBSession, uid: uuid.UUID, now: datetime, *, preserve_c
     # 1) 참여자 소유 개인 데이터 (EEG·리포트·점유·보충 배정)
     for name, (part_cols, user_cols) in PARTICIPANT_OWNED.items():
         t = _table(name)
-        n = _delete_with_children(db, t, _owned_condition(t, uid, pids, user_cols, part_cols))
+        if research_pids and name in RESEARCH_MEASUREMENTS:
+            kept = t.c.participant_id.in_(research_pids)
+            count = db.scalar(sa.select(sa.func.count()).select_from(t).where(kept))
+            if count:
+                report["retained"][name] = count
+                if "user_id" in t.c:
+                    db.execute(sa.update(t).where(kept, t.c.user_id == uid).values(user_id=None))
+                if name == "capture_stream":
+                    db.execute(sa.update(t).where(kept, t.c.owner_actor_id == uid).values(owner_actor_id=t.c.participant_id))
+        n = _delete_with_children(db, t, _cleanup_condition(t, uid, pids, user_cols, part_cols, research_pids))
         if n:
             report["deleted"][name] = n
 
@@ -463,7 +496,7 @@ def _ledger_for(db: DBSession, user: User) -> AccountDeletionLedger:
     return ledger
 
 
-def _dry_run_plan(db: DBSession, uid: uuid.UUID, *, preserve_consents: bool = False) -> dict[str, int]:
+def _dry_run_plan(db: DBSession, uid: uuid.UUID, *, preserve_consents: bool = False, research_pids=()) -> dict[str, int]:
     plan: dict[str, int] = {}
     pids = _participant_ids(db, uid)
     for name, cols in USER_OWNED.items():
@@ -476,7 +509,7 @@ def _dry_run_plan(db: DBSession, uid: uuid.UUID, *, preserve_consents: bool = Fa
     for name, (part_cols, user_cols) in PARTICIPANT_OWNED.items():
         t = _table(name)
         c = db.execute(
-            sa.select(sa.func.count()).select_from(t).where(_owned_condition(t, uid, pids, user_cols, part_cols))
+            sa.select(sa.func.count()).select_from(t).where(_cleanup_condition(t, uid, pids, user_cols, part_cols, research_pids))
         ).scalar() or 0
         if c:
             plan[name] = c

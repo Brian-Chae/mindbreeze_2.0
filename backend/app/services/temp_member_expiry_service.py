@@ -3,7 +3,7 @@
 - 기준은 최초 생성일(``temp_expires_at = temp_created_at + 보관일``). 재입장·메일 수신으로 늘리지 않는다.
 - 기본은 dry-run(보고만, DB 쓰기·외부 호출 0). ``execute=True`` 일 때만 삭제한다.
 - 승격(가입)된 계정(is_temp_member=False)은 후보에서 빠지고, 실행 직전 행 잠금 아래에서 한 번 더 확인한다.
-- 개인 데이터(EEG 원본·파생·개인 리포트·수신 주소·식별 정보)만 지운다. 참가자 행은 식별 정보만 비운 채 남겨
+- 동의 회차의 연구 측정 원본·파생값은 개인 연결을 끊고 보존한다. 다른 개인 데이터는 정리한다. 참가자 행은 식별 정보만 비운 채 남겨
   기관 출석 집계를 보존하고, 공동 녹음·전사·동의 증빙은 삭제하지 않는다(개인 연결만 해제).
 - 삭제 로직은 탈퇴 영구삭제 스위프(account_deletion_sweep_service)의 검증된 분류표를 그대로 재사용한다.
 """
@@ -11,14 +11,18 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from sqlalchemy.orm import Session as DBSession
 
 from app.config import settings
+from app.models.research import ResearchConsent
+from app.models.session import SessionParticipant
 from app.models.user import User
 from app.services import account_deletion_sweep_service as sweep
+from app.services.research_consent_service import TEMP_NOTICE_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +43,15 @@ def due_candidates(db: DBSession, now: datetime, limit: int) -> list[User]:
         .all()
     )
     return [u for u in rows if _as_utc(u.temp_expires_at) <= now][:limit]
+
+
+def _research_participants(db: DBSession, uid: uuid.UUID) -> tuple[uuid.UUID, ...]:
+    return tuple(row[0] for row in db.query(ResearchConsent.participant_id)
+                 .join(SessionParticipant, SessionParticipant.id == ResearchConsent.participant_id)
+                 .filter(SessionParticipant.user_id == uid, ResearchConsent.consented.is_(True),
+                         ResearchConsent.withdrawn_at.is_(None), ResearchConsent.notice_version == TEMP_NOTICE_VERSION)
+                 .execution_options(include_removed=True)
+                 .all())
 
 
 def _finalize(db: DBSession, user: User, report: dict[str, Any]) -> None:
@@ -78,8 +91,10 @@ def run(
         uid = user.id
         entry: dict[str, Any] = {"user_id": str(uid)}
         if not execute:
-            entry["would_delete"] = sweep._dry_run_plan(db, uid, preserve_consents=True)
-            entry["objects"] = len(sweep.collect_objects(db, uid))
+            research_pids = _research_participants(db, uid)
+            entry["research_participants_retained"] = len(research_pids)
+            entry["would_delete"] = sweep._dry_run_plan(db, uid, preserve_consents=True, research_pids=research_pids)
+            entry["objects"] = len(sweep.collect_objects(db, uid, research_pids=research_pids))
             report["users"].append(entry)
             continue
 
@@ -89,8 +104,10 @@ def run(
         if locked is None or not locked.is_temp_member or locked.status == "deleted":
             report["skipped"] += 1
             continue
+        research_pids = _research_participants(db, uid)
+        entry["research_participants_retained"] = len(research_pids)
         failed_objects = 0
-        for kind, key in sweep.collect_objects(db, uid):
+        for kind, key in sweep.collect_objects(db, uid, research_pids=research_pids):
             try:
                 delete_object(kind, key)
             except PermissionError:
@@ -105,7 +122,7 @@ def run(
             report["users"].append(entry)
             continue
         try:
-            cleanup = sweep.cleanup_database(db, uid, moment, preserve_consents=True)
+            cleanup = sweep.cleanup_database(db, uid, moment, preserve_consents=True, research_pids=research_pids)
             target = db.query(User).filter(User.id == uid).first()
             _finalize(db, target, cleanup)
             db.commit()

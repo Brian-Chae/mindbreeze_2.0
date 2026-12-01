@@ -114,6 +114,9 @@ def update_consents(db,class_id,command,*,user_id=None,member_credential=None,no
     def apply(cls,member,data):
         if member.user_id is None and data.get('research_consented') is True:
             raise _error('guest_research_not_applicable')
+        # 임시 회원 만료 고지는 해당 회차 통합 동의에서만 확인한다.
+        if data.get('research_notice_version') == research.TEMP_NOTICE_VERSION:
+            raise _error('invalid_notice_version', 422)
         report_changed='report_included_default' in data and data['report_included_default']!=member.report_included_default
         notice_changed='research_notice_version' in data and data['research_notice_version']!=member.research_notice_version
         if notice_changed and data.get('research_consented') is not True:

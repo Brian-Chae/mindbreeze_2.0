@@ -32,12 +32,6 @@ export function TempInfoView({ draft, errors, submitError, submitting, recording
       title="간단 정보"
       onBack={onBack}
       colClassName="fm-narrow"
-      foot={
-        <>
-          {submitError ? <div className="fm-err" role="alert"><CircleAlert size={16} aria-hidden="true" />{submitError}</div> : null}
-          <FlowButton kind="primary" disabled={disabled} onClick={onSubmit}>{submitting ? '입장 중…' : '동의하고 입장'}</FlowButton>
-        </>
-      }
     >
       <FlowH1>어떻게 불러 드릴까요?</FlowH1>
       <FlowSub>클래스 참여에 필요한 정보만 입력해요.</FlowSub>
@@ -59,14 +53,16 @@ export function TempInfoView({ draft, errors, submitError, submitting, recording
           </div>
           <div className="fm-field">
             <div className="fm-label-row"><label className="fl-label" htmlFor="tm-birth">생년월</label><FieldError text={errors.birth} /></div>
-            <BirthYearMonthWheel id="tm-birth" value={draft.birth} invalid={Boolean(errors.birth)} onChange={(birth) => onChange({ birth })} />
+            <BirthYearMonthWheel id="tm-birth" initialYear={1990} rowHeight={40} value={draft.birth} invalid={Boolean(errors.birth)} onChange={(birth) => onChange({ birth })} />
           </div>
         </section>
       </FlowCard>
+      {submitError ? <div className="fm-err" role="alert"><CircleAlert size={16} aria-hidden="true" />{submitError}</div> : null}
+      <FlowButton kind="primary" disabled={disabled} onClick={onSubmit}>{submitting ? '입장 중…' : '동의하고 입장'}</FlowButton>
       <FlowCard size="sm">
         <RecordingConsentCheck checked={recordingConsent} onChange={onRecordingConsentChange} />
       </FlowCard>
-      <FlowNote>가입 없이 바로 참여해요. 기록은 30일간 보관돼요.</FlowNote>
+      <FlowNote>가입 없이 바로 참여해요. 개인 기록은 30일간 보관해요. 연구 활용에 동의하면 측정 자료는 30일 후에도 개인 식별 정보와 분리해 보관해요.</FlowNote>
     </MemberFlowFrame>
   );
 }

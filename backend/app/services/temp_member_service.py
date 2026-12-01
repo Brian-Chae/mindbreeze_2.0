@@ -182,6 +182,7 @@ def enter(db: DBSession, payload: TempEnterRequest, *, now: datetime | None = No
             recording_notice_version=payload.recording_notice_version,
             eeg_collection_consent=payload.eeg_collection_consent,
             eeg_notice_version=payload.eeg_notice_version,
+            defer_temp_eeg_choice=True,
         )
     except Exception:
         db.rollback()
@@ -386,6 +387,21 @@ def _transfer_duplicate_records(
     db: DBSession, source: SessionParticipant, target: SessionParticipant, user_id: uuid.UUID
 ) -> None:
     """원본 객체 키와 이력 ID는 유지하고 같은 회차의 대표 참가자에 측정·리포트를 연결한다."""
+    from app.models.research import ResearchConsent
+    from app.services.account_deletion_sweep_service import RESEARCH_MEASUREMENTS
+
+    # 원래 동의 범위가 다른 측정값을 대표 참가자의 연구 선택으로 내보내지 않는다.
+    def notice(participant_id):
+        return db.query(ResearchConsent.notice_version).filter_by(
+            participant_id=participant_id, consented=True, withdrawn_at=None
+        ).scalar()
+
+    if notice(source.id) != notice(target.id):
+        for name in RESEARCH_MEASUREMENTS:
+            table = Base.metadata.tables[name]
+            if db.scalar(sa.select(sa.exists().where(table.c.participant_id == source.id))):
+                raise HTTPException(status_code=409, detail={"code": "MERGE_RECORD_CONFLICT"})
+
     if source.report_email and not target.report_email:
         target.report_email = source.report_email
         target.report_email_status = source.report_email_status
