@@ -37,15 +37,27 @@ def test_switch_off_no_temp_user_created_by_guest_enter(client, switch_off):
         d.close()
 
 
-def test_switch_off_guest_memberships_not_blocked(client, switch_off, monkeypatch):
-    """스위치 off 면 guest-memberships 서비스가 USE_APP_TEMP_ENTRY 를 던지지 않는다(기존 흐름 진입)."""
+def test_switch_off_guest_memberships_created(client, switch_off, monkeypatch):
     from uuid import uuid4
-    from fastapi import HTTPException
-    from app.services import class_guest_service as svc
-    try:
-        svc.join_guest(db(), uuid4(), {})
-    except HTTPException as exc:
-        assert not (isinstance(exc.detail, dict) and exc.detail.get("code") == "USE_APP_TEMP_ENTRY")
+
+    from app.config import settings
+    from app.models.class_program import ClassMember
+    from tests.pg.sdd216_helpers import world
+
+    monkeypatch.setattr(settings, "class_scheduling_enabled", True)
+    with db() as session:
+        _, _, _, cls = world(session)
+        cls.capacity = 8
+        cls.access_code = "0337"
+        session.commit()
+        body = {
+            "operation_key": str(uuid4()), "code": cls.access_code, "guest_name": "합성",
+            "gender": "other", "birth_date": "2000-01-01", "report_email": "synthetic@example.com",
+        }
+        response = client.post(f"/api/v1/classes/{cls.id}/guest-memberships", json=body)
+        assert response.status_code == 201, response.text
+        assert response.json()["credential_bundle"]
+        assert session.query(ClassMember).filter_by(class_id=cls.id, user_id=None).count() == 1
 
 
 def test_switch_off_login_unchanged_for_regular_user(client, switch_off):

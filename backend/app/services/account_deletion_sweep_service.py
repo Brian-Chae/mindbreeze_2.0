@@ -323,7 +323,7 @@ def _delete_with_children(db: DBSession, table: sa.Table, condition, visited: fr
     return db.execute(sa.delete(table).where(condition)).rowcount or 0
 
 
-def cleanup_database(db: DBSession, uid: uuid.UUID, now: datetime) -> dict[str, Any]:
+def cleanup_database(db: DBSession, uid: uuid.UUID, now: datetime, *, preserve_consents: bool = False) -> dict[str, Any]:
     """탈퇴자 본인 소유 데이터를 지우고 공유 행에서는 식별 정보만 제거한다. 커밋은 호출자가 한다."""
     report: dict[str, Any] = {"deleted": {}, "scrubbed": {}, "retained": {}}
     pids = _participant_ids(db, uid)
@@ -347,6 +347,11 @@ def cleanup_database(db: DBSession, uid: uuid.UUID, now: datetime) -> dict[str, 
     # 3) 본인 소유 행
     for name, cols in USER_OWNED.items():
         t = _table(name)
+        if preserve_consents and name == "consents":
+            count = db.scalar(sa.select(sa.func.count()).select_from(t).where(t.c.user_id == uid))
+            if count:
+                report["retained"][name] = count
+            continue
         n = _delete_with_children(db, t, sa.or_(*[t.c[c] == uid for c in cols]))
         if n:
             report["deleted"][name] = report["deleted"].get(name, 0) + n
@@ -458,10 +463,12 @@ def _ledger_for(db: DBSession, user: User) -> AccountDeletionLedger:
     return ledger
 
 
-def _dry_run_plan(db: DBSession, uid: uuid.UUID) -> dict[str, int]:
+def _dry_run_plan(db: DBSession, uid: uuid.UUID, *, preserve_consents: bool = False) -> dict[str, int]:
     plan: dict[str, int] = {}
     pids = _participant_ids(db, uid)
     for name, cols in USER_OWNED.items():
+        if preserve_consents and name == "consents":
+            continue
         t = _table(name)
         c = db.execute(sa.select(sa.func.count()).select_from(t).where(sa.or_(*[t.c[x] == uid for x in cols]))).scalar() or 0
         if c:

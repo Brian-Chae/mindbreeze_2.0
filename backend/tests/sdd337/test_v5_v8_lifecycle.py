@@ -304,6 +304,42 @@ def test_v8_execute_scrubs_personal_keeps_aggregate_and_protects_promoted(client
         d.close()
 
 
+def test_v8_expiry_preserves_account_and_session_consents(client, switch_on):
+    from app.models.consent import Consent
+    from app.services import temp_member_expiry_service as expiry
+
+    cls, entered = _expiry_setup(client)
+    with db() as session:
+        user = session.get(User, entered["user"]["id"])
+        evidence = Consent(user_id=user.id, type="sensitive", version="1.0", agreed=True)
+        session.add(evidence)
+        session.commit()
+        evidence_id = evidence.id
+        participant = session.query(SessionParticipant).filter_by(user_id=user.id).one()
+        consent_at = participant.recording_consent_at
+        assert consent_at is not None
+        far = datetime.now(timezone.utc) + timedelta(days=31)
+        preview = expiry.run(session, now=far)
+        assert "consents" not in preview["users"][0]["would_delete"]
+        result = expiry.run(session, now=far, execute=True, deleter=Mock())
+        assert result["purged"] == 1
+        assert result["users"][0]["retained"]["consents"] == 1
+        session.expire_all()
+        assert session.get(Consent, evidence_id).agreed
+        assert user.status == "deleted" and user.temp_report_email is None and user.org_id is None
+        assert participant.user_id is None and participant.recording_consent_at == consent_at
+
+
+def test_v8_switch_off_expiry_does_not_scan_or_purge(switch_off):
+    from app.services import temp_member_expiry_service as expiry
+
+    session = Mock()
+    result = expiry.run(session, execute=True)
+    assert result["disabled"] and not result["executed"]
+    assert result["candidates"] == 0
+    assert not session.mock_calls
+
+
 def test_v8_expired_account_token_no_longer_works(client, switch_on):
     from app.services import temp_member_expiry_service as exp
     _, cls = open_class(client)

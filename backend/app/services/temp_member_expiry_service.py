@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session as DBSession
 
+from app.config import settings
 from app.models.user import User
 from app.services import account_deletion_sweep_service as sweep
 
@@ -48,6 +49,7 @@ def _finalize(db: DBSession, user: User, report: dict[str, Any]) -> None:
     report["retained"][sweep.REASON_TOMBSTONE] = 1
     user.name = TOMBSTONE_NAME
     user.phone = user.profile_image = user.bio = None
+    user.org_id = None
     user.birth_date = None
     user.notification_preferences = None
     user.temp_report_email = None
@@ -68,13 +70,15 @@ def run(
     report: dict[str, Any] = {
         "candidates": 0, "executed": bool(execute), "purged": 0, "failed": 0, "skipped": 0, "users": [],
     }
+    if not settings.temp_member_entry_enabled:
+        return {**report, "disabled": True, "executed": False}
     users = due_candidates(db, moment, limit)
     report["candidates"] = len(users)
     for user in users:
         uid = user.id
         entry: dict[str, Any] = {"user_id": str(uid)}
         if not execute:
-            entry["would_delete"] = sweep._dry_run_plan(db, uid)
+            entry["would_delete"] = sweep._dry_run_plan(db, uid, preserve_consents=True)
             entry["objects"] = len(sweep.collect_objects(db, uid))
             report["users"].append(entry)
             continue
@@ -101,7 +105,7 @@ def run(
             report["users"].append(entry)
             continue
         try:
-            cleanup = sweep.cleanup_database(db, uid, moment)
+            cleanup = sweep.cleanup_database(db, uid, moment, preserve_consents=True)
             target = db.query(User).filter(User.id == uid).first()
             _finalize(db, target, cleanup)
             db.commit()
