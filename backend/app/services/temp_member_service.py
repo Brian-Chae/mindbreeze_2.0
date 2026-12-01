@@ -16,7 +16,7 @@ import logging
 import math
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -33,6 +33,7 @@ from app.models.client_profile import ClientProfile
 from app.models.live_state import CaptureStream
 from app.models.session import Session, SessionParticipant
 from app.models.user import User
+from app.schemas.auth import ConsentRequest
 from app.schemas.temp_member import TempEnterRequest
 from app.services import membership_service, session_service, signup_policy_service
 
@@ -247,17 +248,22 @@ def request_report_email(db: DBSession, user_id: str, session_id: uuid.UUID, ema
 # ───────────────────────── 승격 ─────────────────────────
 
 
+def lock_promotable_user(db: DBSession, user_id: str) -> User:
+    uid = uuid.UUID(str(user_id))
+    user = db.query(User).filter(User.id == uid).populate_existing().with_for_update().first()
+    if user is None or not user.is_temp_member:
+        raise HTTPException(status_code=409, detail={"code": "NOT_TEMP_MEMBER"})
+    if user.temp_access_expired or user.status != "active":
+        raise HTTPException(status_code=401, detail="임시 계정 인증이 만료되었습니다")
+    return user
+
+
 def promote(db: DBSession, user_id: str, *, email: str, password: str, email_verify_token: str,
             consents: Any, birth_date: str | None) -> User:
     """같은 user id 를 정식 회원으로 승격한다. 참가자·리포트·기관 소속 연결은 그대로 유지된다."""
     from app.services import email_verify_service
 
-    uid = uuid.UUID(str(user_id))
-    user = db.query(User).filter(User.id == uid).with_for_update().first()
-    if user is None or not user.is_temp_member:
-        raise HTTPException(status_code=409, detail={"code": "NOT_TEMP_MEMBER"})
-    if user.temp_access_expired or user.status != "active":
-        raise HTTPException(status_code=401, detail="임시 계정 인증이 만료되었습니다")
+    user = lock_promotable_user(db, user_id)
     verified = email_verify_service.verify_email_token(email_verify_token).strip().lower()
     normalized = signup_policy_service.normalize_email(email)
     if verified != normalized:
@@ -270,9 +276,16 @@ def promote(db: DBSession, user_id: str, *, email: str, password: str, email_ver
     clash = db.query(User.id).filter(sa.func.lower(User.email) == normalized, User.id != user.id).first()
     if clash is not None:
         raise HTTPException(status_code=409, detail={"code": "EMAIL_EXISTS"})
+    user.password_hash = hash_password(password)
+    return finish_promotion(db, user, email=normalized, birth=birth, consents=consents, provider="email")
+
+
+def finish_promotion(db: DBSession, user: User, *, email: str, birth: date,
+                     consents: ConsentRequest, provider: str) -> User:
+    """인증을 마친 임시 행에 가입 정보와 기관·동의 이력을 한 트랜잭션으로 저장한다."""
     try:
-        user.email = normalized
-        user.password_hash = hash_password(password)
+        user.email = email
+        user.auth_provider = provider
         user.verified_tier = "email"
         user.birth_date = birth
         user.is_temp_member = False
@@ -315,11 +328,17 @@ def merge(db: DBSession, target_user_id: str, temp_access_token: str, session_id
         temp_id = uuid.UUID(str(claims["sub"]))
     except (JWTError, ValueError):
         raise HTTPException(status_code=401, detail="임시 계정 인증이 유효하지 않습니다")
+    return merge_authenticated(db, target_user_id, temp_id, session_id)
+
+
+def merge_authenticated(db: DBSession, target_user_id: str, temp_id: uuid.UUID,
+                        session_id: uuid.UUID | None = None) -> dict[str, int]:
+    """양쪽 계정 인증을 마친 요청의 회차·리포트·동의를 이전한다."""
     target_id = uuid.UUID(str(target_user_id))
     if temp_id == target_id:
         raise HTTPException(status_code=400, detail={"code": "SAME_ACCOUNT"})
-    temp = db.query(User).filter(User.id == temp_id).with_for_update().first()
-    target = db.query(User).filter(User.id == target_id).with_for_update().first()
+    temp = db.query(User).filter(User.id == temp_id).populate_existing().with_for_update().first()
+    target = db.query(User).filter(User.id == target_id).populate_existing().with_for_update().first()
     if temp is None or not temp.is_temp_member:
         raise HTTPException(status_code=409, detail={"code": "NOT_TEMP_MEMBER"})
     if temp.status != "active" or temp.temp_access_expired:

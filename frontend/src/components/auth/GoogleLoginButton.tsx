@@ -3,7 +3,7 @@ import { nativeGoogleIdToken } from '../../lib/native/google';
 // Google OAuth 로그인 버튼 (내담자용)
 // @react-oauth/google의 useGoogleLogin 훅 사용
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { useAuthStore } from '../../stores/authStore';
 import { ApiError } from '../../lib/api/client';
@@ -11,6 +11,9 @@ import type { SocialCredential } from '../../stores/social-signup-store';
 
 interface GoogleLoginButtonProps {
   inviteToken?: string;
+  disabled?: boolean;
+  /** 별도 인증 흐름은 획득한 자격을 직접 처리한다. */
+  onCredential?: (credential: SocialCredential) => Promise<void>;
   /** 신규 가입(서버 422: 생년월일·동의 필요) — 공통 가입 정보 확인 화면으로 보낸다(SDD-249) */
   onNeedsSignupInfo?: (credential: SocialCredential) => void;
   onSuccess?: (user: ReturnType<typeof useAuthStore.getState>['user']) => void;
@@ -18,7 +21,7 @@ interface GoogleLoginButtonProps {
 }
 
 export default function GoogleLoginButton({
-  inviteToken,
+  inviteToken, disabled, onCredential,
   onNeedsSignupInfo,
   onSuccess,
   onError,
@@ -27,12 +30,23 @@ export default function GoogleLoginButton({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
   const googleLogin = useGoogleLogin({
+    ...(onCredential ? { prompt: 'select_account' } : {}),
     onSuccess: async (tokenResponse) => {
+      if (!active.current) return;
       setError(null);
       setLoading(true);
       try {
-        // access_token을 id_token으로 서버에 전달
+        if (onCredential) {
+          await onCredential({ provider: 'google', tokenKind: 'access_token', token: tokenResponse.access_token });
+          return;
+        }
         const user = await loginGoogle(tokenResponse.access_token, inviteToken, undefined, true, undefined, 'access_token');
         onSuccess?.(user);
       } catch (err) {
@@ -58,26 +72,33 @@ export default function GoogleLoginButton({
   });
 
   const handleClick = useCallback(() => {
-    if (loading) return;
+    if (loading || disabled) return;
     setError(null);
     if (isNativeApp()) {
       setLoading(true);
       void nativeGoogleIdToken().then(async (token) => {
-        try { onSuccess?.(await loginGoogle(token, inviteToken, 'client', true, undefined, 'id_token')); }
-        catch (err) {
+        if (!active.current) return;
+        if (onCredential) {
+          await onCredential({ provider: 'google', tokenKind: 'id_token', token });
+          return;
+        }
+        try {
+          const user = await loginGoogle(token, inviteToken, 'client', true, undefined, 'id_token');
+          onSuccess?.(user);
+        } catch (err) {
           if (err instanceof ApiError && err.status === 422 && onNeedsSignupInfo) { onNeedsSignupInfo({ provider: 'google', tokenKind: 'id_token', token }); return; }
           throw err;
         }
       }).catch((err: unknown) => { const message = err instanceof Error ? err.message : 'Google 로그인에 실패했어요.'; setError(message); onError?.(new Error(message)); }).finally(() => setLoading(false));
     } else googleLogin();
-  }, [loading, googleLogin, inviteToken, loginGoogle, onSuccess, onNeedsSignupInfo, onError]);
+  }, [loading, disabled, onCredential, googleLogin, inviteToken, loginGoogle, onSuccess, onNeedsSignupInfo, onError]);
 
   return (
     <div className="flex flex-col items-center gap-2">
       <button
         type="button"
         onClick={handleClick}
-        disabled={loading}
+        disabled={loading || disabled}
         className="flex items-center justify-center gap-3 w-full h-[52px] rounded-xl bg-white border border-[#D4D4D4] shadow-sm hover:shadow-md hover:border-[#5F0080]/30 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
       >
         {loading ? (
