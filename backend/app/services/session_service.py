@@ -2222,6 +2222,7 @@ def _apply_entry_consents(
     recording_notice_version: str | None,
     eeg_collection_consent: bool | None,
     eeg_notice_version: str | None,
+    defer_temp_eeg_choice: bool = False,
 ) -> None:
     """입장 요청에 실린 동의를 참여자 행에 저장한다(커밋은 호출자). 뇌파 수집은 리포트/연구 선택과 별개로 기록한다."""
     from app.services import recording_consent_service as rcs
@@ -2230,6 +2231,9 @@ def _apply_entry_consents(
         rcs.apply_recording_consent(participant, recording_notice_version)
     if eeg_collection_consent is not None:
         rcs.apply_eeg_choice(participant, eeg_collection_consent, eeg_notice_version)
+    elif participant.eeg_collection_consented is None and defer_temp_eeg_choice:
+        # 통합 동의에서 확인할 때까지 업로드는 차단하고 고지 확인 증빙은 비워 둔다.
+        participant.eeg_collection_consented = False
     elif participant.eeg_collection_consented is None:
         # 첫 입장에서 따로 고르지 않았다 — 회원은 계정 설정값, 비회원은 미동의(true 로 추정하지 않는다).
         rcs.apply_eeg_choice(participant, rcs.account_eeg_consent(db, participant.user_id), None)
@@ -2250,6 +2254,7 @@ def _enter_resolved(
     recording_notice_version: str | None = None,
     eeg_collection_consent: bool | None = None,
     eeg_notice_version: str | None = None,
+    defer_temp_eeg_choice: bool = False,
 ) -> dict:
     """확인된 활성 클래스에 참여자를 만들거나 되살려 입장 자격과 함께 돌려준다."""
     from app.services import entry_credential_service
@@ -2264,6 +2269,7 @@ def _enter_resolved(
         recording_notice_version=recording_notice_version,
         eeg_collection_consent=eeg_collection_consent,
         eeg_notice_version=eeg_notice_version,
+        defer_temp_eeg_choice=defer_temp_eeg_choice,
     )
     membership=None
     pre_open=False  # SDD-231: 열리기 전 대기실 입장이면 출석(entered_at)을 남기지 않는다
@@ -2608,6 +2614,7 @@ def get_entry_state(
         "participant_state": _participant_log_state(s.status),
         "is_waitlisted": bool(p.is_waitlisted),
         "report_included": bool(p.report_included),
+        "report_choice_acknowledged": p.report_notice_ack_at is not None,
         "started_at": s.started_at,
         "ended_at": s.ended_at,
         "band_connected": p.band_connected,

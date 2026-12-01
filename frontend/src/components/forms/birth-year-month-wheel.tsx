@@ -1,21 +1,21 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import './birth-year-month-wheel.css';
 
-const ROW_HEIGHT = 44;
+const DEFAULT_ROW_HEIGHT = 44;
 interface WheelOption { value: string; label: string }
-interface WheelProps { label: string; options: WheelOption[]; value: string; onChange: (value: string) => void }
+interface WheelProps { initialValue?: string; rowHeight: number; label: string; options: WheelOption[]; value: string; onChange: (value: string) => void }
 
-function Wheel({ label, options, value, onChange }: WheelProps) {
+function Wheel({ label, options, value, onChange, initialValue = '', rowHeight }: WheelProps) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ options, value, onChange });
   latest.current = { options, value, onChange };
-  const index = Math.max(0, options.findIndex(option => option.value === value));
+  const index = Math.max(0, options.findIndex(option => option.value === (value || initialValue)));
   useLayoutEffect(() => {
     // 초기 위치 동기화는 선택 이벤트를 발생시키지 않는다.
-    if (ref.current) ref.current.scrollTop = index * ROW_HEIGHT;
-  }, [index]);
+    if (ref.current) ref.current.scrollTop = index * rowHeight;
+  }, [index, rowHeight]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const select = (next: number) => {
     clearTimeout(timer.current);
@@ -34,11 +34,16 @@ function Wheel({ label, options, value, onChange }: WheelProps) {
           timer.current = setTimeout(() => {
             if (!target) return;
             const current = latest.current;
-            const next = Math.max(0, Math.min(current.options.length - 1, Math.round(target.scrollTop / ROW_HEIGHT)));
-            if (current.options[next]!.value !== current.value) select(next);
+            const next = Math.max(0, Math.min(current.options.length - 1, Math.round(target.scrollTop / rowHeight)));
+            if (next !== index && current.options[next]!.value !== current.value) select(next);
           }, 100);
         }}
         onKeyDown={event => {
+          if (initialValue && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            select(index);
+            return;
+          }
           const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : null;
           if (next !== null) { event.preventDefault(); select(next); }
         }}>
@@ -48,9 +53,9 @@ function Wheel({ label, options, value, onChange }: WheelProps) {
   </div>;
 }
 
-interface Props { id: string; value: string; onChange: (value: string) => void; invalid?: boolean; now?: Date }
+interface Props { initialYear?: number; rowHeight?: number; id: string; value: string; onChange: (value: string) => void; invalid?: boolean; now?: Date }
 /** 연도·월은 독립적으로 고른다. 두 값이 완성되기 전에는 빈 문자열만 전달한다. */
-export function BirthYearMonthWheel({ id, value, onChange, invalid, now = new Date() }: Props) {
+export function BirthYearMonthWheel({ id, value, onChange, invalid, initialYear, rowHeight = DEFAULT_ROW_HEIGHT, now = new Date() }: Props) {
   const [parts, setParts] = useState(() => ({ year: value.slice(0, 4), month: value.slice(5, 7) }));
   const lastEmitted = useRef(value);
   useEffect(() => {
@@ -71,9 +76,9 @@ export function BirthYearMonthWheel({ id, value, onChange, invalid, now = new Da
     lastEmitted.current = result;
     onChange(result);
   };
-  return <div id={id} role="group" aria-label="생년월" aria-invalid={invalid || undefined} className="birth-year-month-wheel">
-    <Wheel label="출생 연도" options={years} value={parts.year} onChange={selected => change('year', selected)} />
-    <Wheel label="출생 월" options={months} value={parts.month} onChange={selected => change('month', selected)} />
-    <p className="birth-wheel-help">연도와 월을 각각 위아래로 밀어 선택해 주세요</p>
+  return <div id={id} role="group" aria-label="생년월" aria-invalid={invalid || undefined} className="birth-year-month-wheel" style={{ '--birth-wheel-row': `${rowHeight}px` } as CSSProperties}>
+    <Wheel label="출생 연도" initialValue={initialYear?.toString()} rowHeight={rowHeight} options={years} value={parts.year} onChange={selected => change('year', selected)} />
+    <Wheel label="출생 월" rowHeight={rowHeight} options={months} value={parts.month} onChange={selected => change('month', selected)} />
+    <p className="birth-wheel-help">{initialYear ? '연도와 월을 각각 누르거나 위아래로 밀어 선택해 주세요' : '연도와 월을 각각 위아래로 밀어 선택해 주세요'}</p>
   </div>;
 }

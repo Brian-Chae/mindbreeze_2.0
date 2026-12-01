@@ -1,4 +1,4 @@
-"""V5~V8, V10 — 이메일 리포트·승격·합치기·만료·기관 목록·연구 제외."""
+"""V5~V8, V10 — 이메일 리포트·승격·합치기·만료·기관 목록·연구 동의."""
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
@@ -23,6 +23,22 @@ def _enter(client, code, token=TOKEN_A, **over):
     r = temp_enter(client, code, device_token=token, **over)
     assert r.status_code in (200, 201), r.text
     return r.json()
+
+
+def _record_research(client, entered):
+    result = client.put(f"/api/v1/sessions/{entered['enter']['session']['id']}/research-consent",
+                        headers=_auth(entered["access_token"]),
+                        json={"participant_id": entered["enter"]["participant_id"], "consented": True,
+                              "notice_version": "r5-2-temp-1"})
+    assert result.status_code == 200, result.text
+
+
+def _assert_research_history(session, entered):
+    from app.models.research import ResearchConsent, ResearchConsentEvent
+
+    pid = entered["enter"]["participant_id"]
+    assert session.query(ResearchConsent).filter_by(participant_id=pid).one().consented
+    assert session.query(ResearchConsentEvent).filter_by(participant_id=pid).one().event_type == "consented"
 
 
 def _complete(session_id):
@@ -133,6 +149,7 @@ def test_v5_temp_report_address_is_not_a_login_id(client, switch_on, monkeypatch
 def test_v6_promote_keeps_user_id_and_links(client, switch_on):
     _, cls = open_class(client)
     me = _enter(client, cls["access_code"])
+    _record_research(client, me)
     uid = me["user"]["id"]
     body = {"email": "new337@example.com", "password": VALID_PASSWORD, "consents": _consents(),
             "email_verify_token": generate_email_verify_token("new337@example.com")}
@@ -142,6 +159,7 @@ def test_v6_promote_keeps_user_id_and_links(client, switch_on):
     assert r.json()["user"]["email"] == "new337@example.com"
     d = db()
     try:
+        _assert_research_history(d, me)
         u = d.get(User, uid)
         assert u.is_temp_member is False and u.temp_device_token_hash is None and u.org_id is not None
         assert d.query(SessionParticipant).filter_by(user_id=u.id).count() == 1
@@ -187,7 +205,9 @@ def _two_sessions(client):
 def test_v7_merge_requires_both_auth_and_is_idempotent(client, switch_on):
     _, c1, c2 = _two_sessions(client)
     me = _enter(client, c1["access_code"])
-    _enter(client, c2["access_code"])  # 같은 기기 토큰 — 같은 임시 계정, 회차 2개
+    other = _enter(client, c2["access_code"])  # 같은 기기 토큰 — 같은 임시 계정, 회차 2개
+    _record_research(client, me)
+    _record_research(client, other)
     reg = _register(client, "exist337@example.com", role="client")
     # 기존 계정은 c1 에 이미 참여 → 중복 통합 대상
     client.post("/api/v1/sessions/enter", json={"code": c1["access_code"]}, headers=reg["h"])
@@ -202,6 +222,8 @@ def test_v7_merge_requires_both_auth_and_is_idempotent(client, switch_on):
     assert r.json() == {"merged_sessions": 1, "deduped": 1}
     d = db()
     try:
+        _assert_research_history(d, me)
+        _assert_research_history(d, other)
         mine = d.query(SessionParticipant).filter_by(user_id=reg["id"]).execution_options(include_removed=True).all()
         assert {str(p.session_id) for p in mine} == {c1["id"], c2["id"]}
         dup = d.query(SessionParticipant).filter_by(user_id=me["user"]["id"]).execution_options(include_removed=True).one()
@@ -418,20 +440,76 @@ def test_v10_other_org_cannot_see_temp_members(client, switch_on):
     assert r.status_code == 200 and r.json()["total"] == 0
 
 
-def test_v10_research_paths_exclude_temp_members(client, switch_on):
+def test_temp_consent_choices_and_research_export(client, switch_on, monkeypatch):
+    from app.services import research_export_service as export
+    from app.models.research import ResearchConsent, ResearchConsentEvent
+
+    monkeypatch.setattr(settings, "research_id_key_v1", "local-test-key")
+    _, cls = open_class(client)
+    me = _enter(client, cls["access_code"], eeg_collection_consent=None)
+    headers = {"X-Entry-Credential": me["enter"]["entry_credential"]}
+    base = f"/api/v1/sessions/{cls['id']}"
+    initial = client.get(base + "/entry/consents", headers=headers).json()
+    assert initial["eeg_collection_consented"] is False and initial["eeg_notice_version"] is None
+    assert client.get(base + "/entry-state", headers=headers).json()["report_choice_acknowledged"] is False
+
+    def research(choice):
+        response = client.put(base + "/research-consent", headers=headers,
+                              json={"consented": choice, "notice_version": "r5-2-temp-1"})
+        assert response.status_code == 200, response.text
+        assert response.json()["consented"] is choice
+        return response.json()
+
+    assert client.put(base + "/research-consent", headers=headers,
+                      json={"consented": True, "notice_version": "r5-2"}).status_code == 422
+    assert research(False)["notice_version"] == "r5-2-temp-1"
+    assert research(False)["changed"] is False
+    assert research(True)["changed"] is True
+    with db() as session:
+        row = session.query(ResearchConsent).one()
+        assert export._pending_consents(session, row.session_id) == [row]
+        row.export_state = "not_applicable"
+        session.commit()
+        assert export.queue_session(row.session_id, session) == 1
+    research(False)
+    with db() as session:
+        row = session.query(ResearchConsent).one()
+        assert not export._pending_consents(session, row.session_id)
+        assert session.query(ResearchConsentEvent).count() == 3
+
+
+def test_detached_temp_consent_remains_available_to_export(client, switch_on, monkeypatch):
+    from app.models.research import ResearchConsent
+    from app.models.research_export import ResearchExportBatch, ResearchExportItem
+    from app.services import research_export_service as export, temp_member_expiry_service as expiry
+
+    monkeypatch.setattr(settings, "research_id_key_v1", "local-test-key")
     _, cls = open_class(client)
     me = _enter(client, cls["access_code"])
-    r = client.put(f"/api/v1/sessions/{cls['id']}/research-consent", headers=_auth(me["access_token"]),
-                   json={"consented": True, "notice_version": "r5-2"})
-    assert r.status_code == 403
-    from app.services import research_export_service as export
-    from app.models.research import ResearchConsent
-    d = db()
-    try:
-        assert d.query(ResearchConsent).count() == 0
-        assert export._temp_user_ids() is not None
-    finally:
-        d.close()
+    response = client.put(f"/api/v1/sessions/{cls['id']}/research-consent", headers=_auth(me["access_token"]),
+                          json={"consented": True, "notice_version": "r5-2-temp-1"})
+    assert response.status_code == 200
+    with db() as session:
+        row = session.query(ResearchConsent).one()
+        batch = ResearchExportBatch(session_id=row.session_id, status="uploaded", prefix="test/")
+        session.add(batch)
+        session.flush()
+        session.add(ResearchExportItem(batch_id=batch.id, consent_id=row.id, research_subject_id=row.research_subject_id,
+                                       content_sha256="1" * 64))
+        session.commit()
+        when = datetime.now(timezone.utc) + timedelta(days=31)
+        assert expiry.run(session, now=when, execute=True, deleter=Mock())["purged"] == 1
+        session.expire_all()
+        assert session.get(SessionParticipant, row.participant_id).user_id is None
+        assert export._pending_consents(session, row.session_id) == [row]
+        assert export.signal_consent_status(session, row, "eeg", "raw") == "consented"
+        assert [item["batch_id"] for item in export.list_uploaded_batches(session)] == [str(batch.id)]
+        # 기존 익명 게스트의 과거 동의는 임시 회원의 만료 고지 증빙이 없다.
+        row.notice_version = "r5-2"
+        session.commit()
+        assert not export._pending_consents(session, row.session_id)
+        assert export.signal_consent_status(session, row, "eeg", "raw") == "not_consented"
+        assert export.list_uploaded_batches(session) == []
 
 
 def test_v10_user_response_hides_placeholder_email_and_flags_temp(client, switch_on):
@@ -545,3 +623,116 @@ def test_v7_conflicting_measurements_preserve_both_accounts(client, switch_on):
     with db() as session:
         assert {(row.user_id, row.participant_id) for row in session.query(EEGRecord).all()} == previous
         assert session.query(SessionParticipant).filter_by(superseded_by_participant_id=None).count() == 2
+
+
+def test_expiry_keeps_only_research_consented_session_measurements(client, switch_on):
+    from app.models.eeg_feature import EEGFeatureWindow
+    from app.models.record import EEGRawChunk
+    from app.models.research import ResearchConsent, ResearchConsentEvent
+    from app.services import temp_member_expiry_service as expiry
+
+    _, first, second = _two_sessions(client)
+    yes = _enter(client, first["access_code"])
+    no = _enter(client, second["access_code"])
+    assert yes["user"]["id"] == no["user"]["id"]
+    _record_research(client, yes)
+    with db() as session:
+        for member, key in [(yes, "keep"), (no, "purge")]:
+            owner = dict(user_id=member["user"]["id"], participant_id=member["enter"]["participant_id"],
+                         session_id=member["enter"]["session"]["id"])
+            session.add(EEGFeatureWindow(**owner, window_index=0, focus_index=0.6))
+            session.add(EEGRawChunk(**owner, object_key=key, chunk_index=0))
+        session.commit()
+        when = datetime.now(timezone.utc) + timedelta(days=31)
+        preview = expiry.run(session, now=when)["users"][0]
+        assert preview["research_participants_retained"] == 1 and preview["objects"] == 1
+        assert preview["would_delete"]["eeg_feature_windows"] == preview["would_delete"]["eeg_raw_chunks"] == 1
+        deleter = Mock()
+        result = expiry.run(session, now=when, execute=True, deleter=deleter)
+        assert result["purged"] == 1
+        deleter.assert_called_once_with("s3", "purge")
+        feature = session.query(EEGFeatureWindow).one()
+        raw = session.query(EEGRawChunk).one()
+        assert feature.user_id is raw.user_id is None
+        assert feature.focus_index == 0.6 and raw.object_key == "keep"
+        pid = feature.participant_id
+        assert pid == raw.participant_id
+        participant = session.get(SessionParticipant, pid)
+        assert participant.user_id is participant.guest_name is participant.report_email is None
+        assert session.query(ResearchConsent).filter_by(participant_id=pid).one().consented
+        assert session.query(ResearchConsentEvent).filter_by(participant_id=pid).one().actor_user_id is None
+
+
+def test_duplicate_merge_preserves_source_measurement_consent_scope(client, switch_on):
+    from app.models.eeg_feature import EEGFeatureWindow
+
+    _, cls = open_class(client)
+    temp = _enter(client, cls["access_code"])
+    reg = _register(client, "research-scope@example.com", role="client")
+    member = client.post("/api/v1/sessions/enter", json={"code": cls["access_code"]}, headers=reg["h"])
+    assert member.status_code == 200
+    response = client.put(f"/api/v1/sessions/{cls['id']}/research-consent", headers=reg["h"],
+                          json={"participant_id": member.json()["participant_id"], "consented": True,
+                                "notice_version": "r5-2"})
+    assert response.status_code == 200
+    with db() as session:
+        session.add(EEGFeatureWindow(session_id=cls["id"], participant_id=temp["enter"]["participant_id"],
+                                     user_id=temp["user"]["id"], window_index=1))
+        session.commit()
+    result = client.post("/api/v1/temp-members/merge", headers=reg["h"],
+                         json={"temp_access_token": temp["access_token"]})
+    assert result.status_code == 409
+    with db() as session:
+        feature = session.query(EEGFeatureWindow).one()
+        assert str(feature.participant_id) == temp["enter"]["participant_id"]
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_transfer_stream_owner_after_merge(client, switch_on, duplicate):
+    from app.models.live_state import CaptureStream
+    from app.services import temp_member_expiry_service as expiry
+
+    _, cls = open_class(client)
+    temp = _enter(client, cls['access_code'])
+    target = _register(client, 'test-stream-owner@example.com', role='client')
+    pid = temp['enter']['participant_id']
+    if duplicate:
+        target_entry = client.post('/api/v1/sessions/enter', json={'code': cls['access_code']}, headers=target['h'])
+        assert target_entry.status_code == 200
+        pid = target_entry.json()['participant_id']
+    now = datetime.now(timezone.utc)
+    with db() as session:
+        stream = CaptureStream(session_id=cls['id'], participant_id=temp['enter']['participant_id'], owner_actor_id=temp['user']['id'],
+                               generation=1, status='closed', device_profile='test', algorithm_version='test', model_version='test', opened_at=now)
+        session.add(stream)
+        session.commit()
+        stream_id = stream.id
+    result = client.post('/api/v1/temp-members/merge', headers=target['h'], json={'temp_access_token':temp['access_token']})
+    assert result.status_code == 200
+    with db() as session:
+        assert expiry.run(session, now=now+timedelta(days=31), execute=True, deleter=Mock())['purged'] == 1
+        stream = session.get(CaptureStream, stream_id)
+        assert str(stream.participant_id) == pid
+        assert str(stream.owner_actor_id) == target['id']
+
+
+def test_withdrawn_subject_not_retained(client, switch_on, monkeypatch):
+    from app.services import temp_member_expiry_service as expiry
+    from app.models.eeg_feature import EEGFeatureWindow
+    from tests.test_sdd209_b11_research_consent import _admin
+    monkeypatch.setattr(settings, 'research_id_key_v1', 'local-review-test')
+    admin = _admin(client, 'review-admin@example.com')
+    withdrawal = client.post('/api/v1/admin/research-consents/withdraw', headers=admin['h'],
+                             json={'name':'임시참여', 'birth_date':'1990-05-01', 'reason':'테스트'})
+    assert withdrawal.status_code == 200
+    _, cls = open_class(client)
+    me = _enter(client, cls['access_code'])
+    response = client.put(f"/api/v1/sessions/{cls['id']}/research-consent",
+                          headers={'X-Entry-Credential':me['enter']['entry_credential']},
+                          json={'consented':True, 'notice_version':'r5-2-temp-1'})
+    assert response.status_code == 200 and response.json()['export_state'] == 'blocked_withdrawn'
+    with db() as session:
+        session.add(EEGFeatureWindow(session_id=cls['id'], participant_id=me['enter']['participant_id'], user_id=me['user']['id'], window_index=1))
+        session.commit()
+        assert expiry.run(session, now=datetime.now(timezone.utc)+timedelta(days=31), execute=True, deleter=Mock())['purged'] == 1
+        assert session.query(EEGFeatureWindow).count() == 0, '연구 철회로 차단된 회원 자료 보존'

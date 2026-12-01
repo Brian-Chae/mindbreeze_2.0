@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -126,6 +126,16 @@ def _pseudo(kind: str, value: uuid.UUID, key_version: int) -> str:
 
 # ── 상태 전이: 종료 후 큐 등록 ───────────────────────────────────────────────
 
+def _eligible_participant():
+    # 만료 시 개인 연결을 끊은 연구 동의 행은 임시 회원 전용 고지로 확인한다.
+    temp_notice = ResearchConsent.notice_version.is_not_distinct_from(research_consent_service.TEMP_NOTICE_VERSION)
+    regular_owner = and_(SessionParticipant.user_id.isnot(None), ~exists().where(
+        User.id == SessionParticipant.user_id, User.is_temp_member.is_(True)
+    ))
+    temp_owner_or_scrubbed = or_(SessionParticipant.user_id.isnot(None), SessionParticipant.pii_scrubbed_at.isnot(None))
+    return or_(regular_owner, and_(temp_notice, temp_owner_or_scrubbed))
+
+
 def queue_session(session_id: uuid.UUID, db: DBSession) -> int:
     """세션 종료(또는 삭제 전) 시 연구 동의 건을 내보내기 큐(``pending``)에 올린다. 이미 큐/적재 상태는 그대로.
 
@@ -138,8 +148,7 @@ def queue_session(session_id: uuid.UUID, db: DBSession) -> int:
         .execution_options(include_removed=True)
         .filter(
             # 기관 정보 유무·구 동의 true와 무관하게 비회원 전부 제외한다.
-            SessionParticipant.user_id.isnot(None),
-            ~SessionParticipant.user_id.in_(_temp_user_ids()),  # SDD-337: 임시 회원은 연구 대상이 아니다
+            _eligible_participant(),
             ResearchConsent.session_id == session_id,
             ResearchConsent.consented.is_(True),
             ResearchConsent.withdrawn_at.is_(None),
@@ -228,7 +237,7 @@ def _iso_pair(value: datetime | None) -> tuple[str | None, str | None]:
 
 
 def _expanded_scope(consent: ResearchConsent, session: SessionModel) -> bool:
-    return bool(consent.notice_version == EXPANDED_NOTICE_VERSION and consent.consented_at is not None
+    return bool(consent.notice_version in (EXPANDED_NOTICE_VERSION, research_consent_service.TEMP_NOTICE_VERSION) and consent.consented_at is not None
                 and _utc(session.started_at) is not None and _utc(consent.consented_at) is not None
                 and _utc(consent.consented_at) <= _utc(session.started_at))
 
@@ -411,13 +420,6 @@ def _participant_data(db: DBSession, consent: ResearchConsent, pseudo_p: str, ps
                               c.channel_count, c.unit, c.schema_version) for c in chunks]}
 
 
-def _temp_user_ids():
-    """SDD-337: 임시 회원(is_temp_member) user id 서브쿼리 — 연구 내보내기·집계에서 제외한다."""
-    from sqlalchemy import select as _select
-
-    return _select(User.id).where(User.is_temp_member.is_(True))
-
-
 def _pending_consents(db: DBSession, session_id: uuid.UUID) -> list[ResearchConsent]:
     rows = (
         db.query(ResearchConsent)
@@ -425,8 +427,7 @@ def _pending_consents(db: DBSession, session_id: uuid.UUID) -> list[ResearchCons
         .execution_options(include_removed=True)
         .filter(
             # 기관 정보 유무·구 동의 true와 무관하게 비회원 전부 제외한다.
-            SessionParticipant.user_id.isnot(None),
-            ~SessionParticipant.user_id.in_(_temp_user_ids()),  # SDD-337: 임시 회원은 연구 대상이 아니다
+            _eligible_participant(),
             ResearchConsent.session_id == session_id,
             ResearchConsent.consented.is_(True),
             ResearchConsent.withdrawn_at.is_(None),
@@ -600,7 +601,7 @@ def _manifest_bytes(batch_id: uuid.UUID, bundle: dict) -> bytes:
         "batch_id": str(batch_id),
         "key_version": bundle["key_version"],
         "field_list_sha256": FIELD_LIST_SHA256,
-        "consent_scope": "r5-2 and consented_at <= session.started_at; otherwise legacy namespace and null metadata",
+        "consent_scope": "r5-2 or r5-2-temp-1, and consented_at <= session.started_at; otherwise legacy namespace and null metadata",
         "time_provenance": "session DB endpoints; raw browser ISO epoch-ms endpoints validated within session, not device-clock certification",
         "facilitator_provenance": "session.host_id and ClassInstructor relation intervals overlapping session (added_at <= end; active without removed_at or removed_at >= start; global or matching scope_session_id); current account name/role snapshot, not historical attendance",
 
@@ -799,7 +800,7 @@ def run_export(db: DBSession, *, session_ids: list[uuid.UUID] | None = None, for
             sid for (sid,) in db.query(ResearchConsent.session_id)
             .join(SessionParticipant, SessionParticipant.id == ResearchConsent.participant_id)
             .execution_options(include_removed=True)
-            .filter(SessionParticipant.user_id.isnot(None), ~SessionParticipant.user_id.in_(_temp_user_ids()),
+            .filter(_eligible_participant(),
                     ResearchConsent.export_state == STATE_PENDING, ResearchConsent.consented.is_(True))
             .distinct().all()
         ]
@@ -825,7 +826,7 @@ def _batch_has_guest(db: DBSession, batch_id: uuid.UUID) -> bool:
         SessionParticipant, SessionParticipant.id == ResearchConsent.participant_id
     ).filter(
         ResearchExportItem.batch_id == batch_id,
-        or_(SessionParticipant.user_id.is_(None), SessionParticipant.user_id.in_(_temp_user_ids()))
+        ~_eligible_participant()
     ).execution_options(include_removed=True).first() is not None
 
 
@@ -897,8 +898,11 @@ def signal_consent_status(db: DBSession, consent: ResearchConsent | None, signal
         return 'unknown'
     if research_consent_service._withdrawn_subject(consent.research_subject_id,consent.key_version or research_consent_service.current_key_version(),db):
         return 'withdrawn'
-    participant = db.query(SessionParticipant).filter_by(id=consent.participant_id).execution_options(include_removed=True).first()
-    if participant is None or participant.user_id is None:
+    eligible = (db.query(SessionParticipant.id)
+                .join(ResearchConsent, ResearchConsent.participant_id == SessionParticipant.id)
+                .execution_options(include_removed=True)
+                .filter(ResearchConsent.id == consent.id, _eligible_participant()).first())
+    if eligible is None:
         return 'not_consented'
     if signal != 'eeg' or kind not in ('raw', 'feature'):
         return 'unknown'

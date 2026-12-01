@@ -409,7 +409,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   if (!entry) {
     if (!entryChecked) return <p role="status">입장 정보를 확인하고 있어요.</p>;
     if (recordingGate) {
-      return <IntegratedEntryConsent entry={null} onTerminal={(kind) => { setRecordingGate(false); setInvitationError(kind); }} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} acquireEntry={acquireRecordingEntry} onEntryError={handleConsentEntryError}
+      return <IntegratedEntryConsent tempMember={Boolean(user?.is_temp_member)} entry={null} onTerminal={(kind) => { setRecordingGate(false); setInvitationError(kind); }} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} acquireEntry={acquireRecordingEntry} onEntryError={handleConsentEntryError}
         onSaved={(next, values) => { skipNoticeOnce.current = true; acceptIntegratedConsent(next, values); setRecordingGate(false); }}
         onBack={() => navigate(homePath)} onExit={() => navigate('/join')} />;
     }
@@ -552,7 +552,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   }
   if (machine.phase === 'wizard' && machine.step === 'a') {
     if (skipNoticeOnce.current) return <p role="status">다음 준비를 확인하고 있어요.</p>;
-    return <IntegratedEntryConsent entry={entry} onTerminal={(kind) => dispatch({ type: 'showState', kind })} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} steps={stepsView}
+    return <IntegratedEntryConsent tempMember={Boolean(user?.is_temp_member)} entry={entry} onTerminal={(kind) => dispatch({ type: 'showState', kind })} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} steps={stepsView}
       autoSkip={!machine.fromWait && !consentBackedRef.current}
       eegLockedValue={prep.draft.bandOutcome === 'none' || eegChoice === false ? undefined : eegChoice === true}
       onSaved={(next, values) => { acceptIntegratedConsent(next, values); dispatch({ type: 'next', steps }); }}

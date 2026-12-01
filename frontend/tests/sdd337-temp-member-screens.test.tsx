@@ -40,7 +40,26 @@ describe('간단 정보(시안 03)', () => {
     expect(container.querySelector('#tm-birth')).not.toBeNull();
     expect(container.querySelector('input[type="email"]')).toBeNull();
     expect(byText('동의하고 입장')!.disabled).toBe(true);
-    expect(container.textContent).toContain('30일간 보관');
+    expect(container.textContent).toContain('개인 기록은 30일간 보관해요.');
+    expect(container.textContent).toContain('연구 활용에 동의하면 측정 자료는 30일 후에도 개인 식별 정보와 분리해 보관해요.');
+  });
+  it('입장 버튼과 녹음 안내를 입력 폼 다음 본문에 순서대로 표시한다', async () => {
+    await render(createElement(TempInfoView, { ...props, recordingConsent: false }));
+    const form = container.querySelector('[aria-label="정보 입력"]')!;
+    const cta = byText('동의하고 입장')!;
+    const notice = container.querySelector('[aria-label="녹음·녹화 동의"]')!;
+    expect(form.compareDocumentPosition(cta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cta.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it('1990년부터 탐색하며 월만 선택해도 생년월을 확정하지 않는다', async () => {
+    const change = vi.fn();
+    await render(createElement(TempInfoView, { ...props, recordingConsent: false, onChange: change }));
+    const year = container.querySelector<HTMLElement>('[aria-label="출생 연도"]')!;
+    expect(container.ownerDocument.getElementById(year.getAttribute('aria-activedescendant')!)?.textContent).toBe('1990년');
+    await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="option"]')).find(el => el.textContent === '3월')!.click());
+    expect(change).toHaveBeenLastCalledWith({ birth: '' });
+    await act(async () => year.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(change).toHaveBeenLastCalledWith({ birth: '1990-03' });
   });
   it('동의하면 입장 버튼이 켜진다', async () => {
     await render(createElement(TempInfoView, { ...props, recordingConsent: true }));
