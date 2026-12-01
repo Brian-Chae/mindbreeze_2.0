@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/lib/api/client';
 import { classifyTempEnterError, isEmailExists, isUseAppError, validateTempInfo, emptyTempInfo, TEMP_ENTER_MESSAGES } from '../src/lib/temp-member/logic';
-import { clearTempDevice, loadTempDevice, saveTempDevice } from '../src/lib/temp-member/device';
+import { clearTempDevice, loadTempDevice, prepareTempDevice, saveTempDevice } from '../src/lib/temp-member/device';
 import { retentionLabel } from '../src/lib/clients/member-type';
 
 const post = vi.hoisted(() => vi.fn());
@@ -49,6 +49,15 @@ describe('기기 보관', () => {
     expect(loadTempDevice()).toEqual({ deviceToken: 'tok', name: '김바람', gender: 'female', birthYm: '1990-05' });
     clearTempDevice();
     expect(loadTempDevice()).toBeNull();
+  });
+  it('첫 입장 전 기기 토큰을 보관해 응답 유실 후에도 같은 사람은 같은 토큰을 보낸다', () => {
+    const info = { name: '테스트', gender: 'other', birthYm: '1990-05' } as const;
+    const first = prepareTempDevice(info);
+    expect(first.deviceToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(loadTempDevice()).toEqual(first);
+    expect(prepareTempDevice(info)).toEqual(first);
+    clearTempDevice();
+    expect(prepareTempDevice(info).deviceToken).not.toBe(first.deviceToken);
   });
   it('손상된 값은 무시', () => {
     localStorage.setItem('mb_temp_device', '{"deviceToken":1}');

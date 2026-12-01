@@ -29,6 +29,18 @@ export function loadTempDevice(): TempDeviceRecord | null {
   }
 }
 
+/** 첫 요청이 서버에 도착한 뒤 응답만 유실돼도 같은 기기 토큰으로 이어간다. */
+export function prepareTempDevice(info: Omit<TempDeviceRecord, 'deviceToken'>): TempDeviceRecord {
+  const current = loadTempDevice();
+  if (current && current.name === info.name && current.gender === info.gender && current.birthYm === info.birthYm) return current;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const deviceToken = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const record = { ...info, deviceToken };
+  // 저장할 수 없는 경우 요청 전에 오류를 내서 복구할 수 없는 참가자 행 생성을 막는다.
+  localStorage.setItem(KEY, JSON.stringify(record));
+  return record;
+}
+
 export function saveTempDevice(record: TempDeviceRecord): void {
   try { localStorage.setItem(KEY, JSON.stringify(record)); } catch { /* 저장 실패는 재입장 편의만 포기한다 */ }
 }
