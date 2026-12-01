@@ -12,7 +12,7 @@
 ## GET /api/v1/temp-members/me  (임시 JWT)
 `{is_temp_member, temp_expires_at, days_left, report_email_masked|null, promoted:false}`
 ## POST /api/v1/temp-members/report-email  (임시 JWT)
-요청 `{session_id, email}` → 202 `{status:"generating|queued|sent|pending_review", message}`. 같은 회차만, 본인만(타인 403). 수신 주소는 `temp_report_email` 로 분리 저장, 로그인 ID 아님.
+요청 `{session_id, email, email_verify_token}` → 202 `{status:"generating|queued|sent|pending_review", message}`. 같은 회차만, 본인만(타인 403). 이메일 OTP로 확인한 주소만 허용한다(미인증 401). 수신 주소는 `temp_report_email` 로 분리 저장, 로그인 ID 아님.
 ## POST /api/v1/temp-members/promote  (임시 JWT)
 요청 `{email, password, email_verify_token, consents, birth_date?}` → 200 LoginResponse(같은 user id, is_temp_member=false). 이미 가입된 이메일이면 409 `{code:"EMAIL_EXISTS"}`.
 ## POST /api/v1/temp-members/merge  (기존 계정 JWT = Authorization, 임시 자격 = body)
