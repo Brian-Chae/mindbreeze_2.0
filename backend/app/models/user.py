@@ -173,6 +173,19 @@ class User(Base):
     org = relationship("Organization", foreign_keys=[org_id])
 
     @property
+    def temp_access_deadline(self) -> datetime | None:
+        # 기존 일반 사용자 요청에서는 지연 로드된 임시 회원 컬럼을 조회할 필요가 없다.
+        if not self.email.endswith("@temp.invalid") or not self.is_temp_member:
+            return None
+        value = self.temp_expires_at
+        return value.replace(tzinfo=timezone.utc) if value and value.tzinfo is None else value
+
+    @property
+    def temp_access_expired(self) -> bool:
+        deadline = self.temp_access_deadline
+        return deadline is not None and deadline <= datetime.now(timezone.utc)
+
+    @property
     def onboarding_completed(self) -> bool:
         return self.onboarding_progress is not None and self.onboarding_progress.completed
 

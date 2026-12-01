@@ -57,7 +57,7 @@ async def enter(
             await attempts.record_failure(redis, ip)
         raise
     user = result["user"]
-    access_token = create_access_token(subject=str(user.id))
+    access_token = create_access_token(subject=str(user.id), expires_by=user.temp_access_deadline)
     refresh_token = refresh_token_service.issue_refresh_token(str(user.id), db, remember=True)
     body = TempEnterResponse(
         **_login_payload(user, access_token).model_dump(),
@@ -81,7 +81,7 @@ def report_email(
     current_user: dict = Depends(get_current_user),
     db: DBSession = Depends(get_db),
 ):
-    return temp_member_service.request_report_email(db, current_user["id"], payload.session_id, str(payload.email))
+    return temp_member_service.request_report_email(db, current_user["id"], payload.session_id, str(payload.email), payload.email_verify_token)
 
 
 @router.post("/promote")

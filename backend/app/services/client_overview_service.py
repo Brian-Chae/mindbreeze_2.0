@@ -220,7 +220,12 @@ def org_member_ids(db: DBSession, org_ids: list[UUID]) -> set[UUID]:
     if not org_ids:
         return set()
     class_ids = _admin_class_ids(db, org_ids)
-    found: set[UUID] = set()
+    found = {
+        user_id for (user_id,) in db.query(UserOrgMembership.user_id).filter(
+            UserOrgMembership.org_id.in_(org_ids), UserOrgMembership.status == "active",
+            UserOrgMembership.role == "client",
+        )
+    }
     if class_ids:
         found |= {
             u

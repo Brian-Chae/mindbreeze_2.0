@@ -12,7 +12,7 @@ import { setEntryHandoff } from '../../lib/class/flow/member-handoff';
 import { EEG_COLLECTION_NOTICE_VERSION, RECORDING_NOTICE_VERSION } from '../../lib/class/flow/recording-consent';
 import { isNativeApp } from '../../lib/native/platform';
 import { tempEnter, type TempEnterPayload } from '../../lib/temp-member/api';
-import { clearTempDevice, loadTempDevice, saveTempDevice, type TempDeviceRecord } from '../../lib/temp-member/device';
+import { clearTempDevice, loadTempDevice, prepareTempDevice, saveTempDevice, type TempDeviceRecord } from '../../lib/temp-member/device';
 import { TEMP_ENTER_MESSAGES, classifyTempEnterError, emptyTempInfo, validateTempInfo, type TempInfoDraft, type TempInfoErrors } from '../../lib/temp-member/logic';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -33,6 +33,7 @@ export default function TempEntryPage() {
   const [recordingConsent, setRecordingConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const enterInFlight = useRef(false);
   const aliveRef = useRef(true);
   const autoRef = useRef<string | null>(null);
 
@@ -67,6 +68,8 @@ export default function TempEntryPage() {
   }, [digits, status, step, submitCode]);
 
   const enter = useCallback(async (info: { name: string; gender: NonNullable<TempInfoDraft['gender']>; birthYm: string }, token: string | null): Promise<void> => {
+    if (enterInFlight.current) return;
+    enterInFlight.current = true;
     setSubmitting(true);
     setSubmitError(null);
     const payload: TempEnterPayload = {
@@ -77,10 +80,10 @@ export default function TempEntryPage() {
       recording_consent: recordingConsent,
       recording_notice_version: RECORDING_NOTICE_VERSION,
       eeg_notice_version: EEG_COLLECTION_NOTICE_VERSION,
-      ...(token ? { device_token: token } : { new_person: true }),
     };
     try {
-      const res = await tempEnter(payload);
+      const deviceToken = token ?? prepareTempDevice(info).deviceToken;
+      const res = await tempEnter({ ...payload, device_token: deviceToken });
       if (!aliveRef.current) return;
       const entry = entryFromResult(res.enter);
       if (!entry) { setSubmitError(TEMP_ENTER_MESSAGES.error); return; }
@@ -99,6 +102,7 @@ export default function TempEntryPage() {
         setSubmitError(TEMP_ENTER_MESSAGES[failure]);
       }
     } finally {
+      enterInFlight.current = false;
       if (aliveRef.current) setSubmitting(false);
     }
   }, [digits, recordingConsent, adoptLogin, navigate]);
@@ -108,7 +112,6 @@ export default function TempEntryPage() {
     setErrors(found);
     setSubmitError(null);
     if (Object.keys(found).length > 0) return;
-    // 새로 입력한 사람은 기기 토큰 없이(=새 계정) 입장한다. 같은 기기 재입장은 resume 화면이 담당한다.
     void enter({ name: draft.name.trim(), gender: draft.gender!, birthYm: birthToIso(draft.birth)! }, null);
   };
 

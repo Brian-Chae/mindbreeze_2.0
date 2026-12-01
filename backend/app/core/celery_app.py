@@ -28,6 +28,7 @@ celery_app = Celery(
         "app.tasks.outbox",
         "app.tasks.reminder_task",
         "app.tasks.session_task",
+        "app.tasks.temp_member_task",
         "app.tasks.pipeline_outbox_task",
         # EEG-RAW-03 / EEG-RET-01: 스테일·보관기간 경과 raw 청크 정리 스윕.
         "app.tasks.eeg_raw_task",

@@ -60,6 +60,7 @@ class TempMeResponse(BaseModel):
 
 
 class TempReportEmailRequest(BaseModel):
+    email_verify_token: str | None = None
     session_id: UUID
     email: EmailStr
 

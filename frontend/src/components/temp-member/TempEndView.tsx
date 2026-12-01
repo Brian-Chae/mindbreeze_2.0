@@ -5,6 +5,7 @@ import { ConsentCheckList, type Consents } from '../auth/ConsentCheckList';
 import { OtpInput } from '../auth/OtpInput';
 import { FlowButton, FlowCard, FlowChip, FlowH1, FlowH2, FlowNote, FlowSub } from '../class/flow/shared/flow-primitives';
 import { MemberFlowFrame } from '../class/flow/member/MemberFlowFrame';
+import type { TempReportStatus } from '../../lib/temp-member/api';
 import './temp-member.css';
 
 export type TempEndStage = 'choice' | 'email' | 'sent' | 'signup' | 'exists' | 'login' | 'confirm' | 'done';
@@ -43,27 +44,39 @@ export function TempChoiceView({ className, onEmail, onSignup, onLater }: { clas
 }
 
 /** 07 이메일 입력 */
-export function TempEmailView(p: { email: string; error: string | null; working: boolean; onChange: (v: string) => void; onSubmit: () => void; onBack: () => void }) {
+export function TempEmailView(p: { otpSent?: boolean; otp?: string; onOtp?: (v: string) => void; onReset?: () => void; email: string; error: string | null; working: boolean; onChange: (v: string) => void; onSubmit: () => void; onBack: () => void }) {
   return (
-    <Frame title="이메일로 받기" onBack={p.onBack} foot={<><Alert text={p.error} /><FlowButton kind="primary" disabled={p.working || p.email.trim() === ''} onClick={p.onSubmit}>{p.working ? '보내는 중…' : '리포트 보내기'}</FlowButton></>}>
+    <Frame title="이메일로 받기" onBack={p.onBack} foot={<><Alert text={p.error} /><FlowButton kind="primary" disabled={p.working || p.email.trim() === ''} onClick={p.onSubmit}>{p.working ? '요청 중…' : p.otpSent ? '인증하고 리포트 받기' : '인증번호 받기'}</FlowButton></>}>
       <FlowH1>어디로 보내 드릴까요?</FlowH1>
       <FlowSub>이번 클래스 리포트를 이메일로 보내 드려요.</FlowSub>
       <div className="fm-field">
         <label className="fl-label" htmlFor="tm-report-email">리포트 받을 이메일</label>
-        <input id="tm-report-email" className="fm-input" type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" value={p.email} onChange={(e) => p.onChange(e.target.value)} />
+        <input id="tm-report-email" readOnly={p.otpSent} className="fm-input" type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" value={p.email} onChange={(e) => p.onChange(e.target.value)} />
       </div>
+      {p.otpSent && p.onOtp && <div className="tm-stack">
+        <span>이메일로 받은 6자리 인증번호</span>
+        <OtpInput value={p.otp ?? ''} onChange={p.onOtp} disabled={p.working} />
+        <button type="button" className="tm-link" onClick={p.onReset}>주소 변경 또는 인증번호 다시 받기</button>
+      </div>}
       <FlowNote>이 이메일은 리포트 수신용이에요. 입력만으로 회원가입되지는 않아요. 주소가 맞는지 한 번 더 확인해 주세요.</FlowNote>
     </Frame>
   );
 }
 
 /** 08 발송 완료 */
-export function TempSentView(p: { email: string; message: string | null; onSignup: () => void; onDone: () => void }) {
+const reportTitles: Record<TempReportStatus, string> = {
+  generating: '리포트를 준비하고 있어요',
+  queued: '이메일 발송을 기다리고 있어요',
+  pending_review: '리포트 검토를 기다리고 있어요',
+  sent: '리포트를 보냈어요',
+};
+
+export function TempSentView(p: { status: TempReportStatus; email: string; message: string | null; onSignup: () => void; onDone: () => void }) {
   return (
     <Frame title="리포트 발송" foot={<><FlowButton kind="primary" onClick={p.onSignup}>회원가입하고 기록 이어가기</FlowButton><FlowButton kind="ghost" onClick={p.onDone}>완료</FlowButton></>}>
       <div className="fm-center" data-testid="temp-entry-sent">
         <span className="fm-ficon" data-tone="ok"><CheckCircle size={28} aria-hidden="true" /></span>
-        <FlowH1>리포트를 보냈어요</FlowH1>
+        <FlowH1>{reportTitles[p.status]}</FlowH1>
         <p>{p.email}</p>
         {p.message ? <span className="d">{p.message}</span> : null}
       </div>
@@ -71,7 +84,7 @@ export function TempSentView(p: { email: string; message: string | null; onSignu
         <FlowH2>오늘의 기록을 이어 가세요</FlowH2>
         <FlowSub>30일 안에 가입하면 기록이 이어져요. 가입할 때 입력하신 이메일을 미리 채워 드릴게요.</FlowSub>
       </FlowCard>
-      <FlowNote>메일이 보이지 않으면 스팸메일함도 확인해 주세요.</FlowNote>
+      {p.status === 'sent' && <FlowNote>메일이 보이지 않으면 스팸메일함도 확인해 주세요.</FlowNote>}
     </Frame>
   );
 }
