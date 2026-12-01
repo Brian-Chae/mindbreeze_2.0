@@ -62,9 +62,20 @@ describe('종료 화면(시안 06~11)', () => {
   it('이메일 안내 문구와 발송 완료 화면', async () => {
     await render(createElement(TempEmailView, { email: 'a@b.co', error: null, working: false, onChange: vi.fn(), onSubmit: vi.fn(), onBack: vi.fn() }));
     expect(container.textContent).toContain('입력만으로 회원가입되지는 않아요');
-    await render(createElement(TempSentView, { email: 'a@b.co', message: null, onSignup: vi.fn(), onDone: vi.fn() }));
+    await render(createElement(TempSentView, { email: 'a@b.co', status: 'sent', message: null, onSignup: vi.fn(), onDone: vi.fn() }));
     expect(container.textContent).toContain('리포트를 보냈어요');
     expect(container.textContent).toContain('30일 안에 가입하면');
+  });
+  it.each([
+    ['generating', '리포트를 준비하고 있어요'],
+    ['queued', '이메일 발송을 기다리고 있어요'],
+    ['pending_review', '리포트 검토를 기다리고 있어요'],
+  ] as const)('%s 상태에 맞는 제목과 서버 안내를 표시한다', async (status, title) => {
+    await render(createElement(TempSentView, { email: 'a@b.co', status, message: '상태 안내', onSignup: vi.fn(), onDone: vi.fn() }));
+    expect(container.textContent).toContain(title);
+    expect(container.textContent).toContain('상태 안내');
+    expect(container.textContent).not.toContain('리포트를 보냈어요');
+    expect(container.textContent).not.toContain('스팸메일함');
   });
   it('합치기 확인은 로그인 후 확인 버튼을 눌러야 합친다', async () => {
     const onMerge = vi.fn();

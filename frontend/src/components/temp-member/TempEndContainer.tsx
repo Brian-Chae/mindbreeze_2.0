@@ -5,7 +5,7 @@ import { apiErrorCode, login as apiLogin, requestOtp, verifyOtp, type User } fro
 import { ApiError, tokenStorage } from '../../lib/api/client';
 import { hasRequiredConsents, toConsentPayload } from '../../lib/auth/consents';
 import { useCooldown } from '../../hooks/useCooldown';
-import { mergeTempMember, promoteTempMember, sendTempReportEmail } from '../../lib/temp-member/api';
+import { mergeTempMember, promoteTempMember, sendTempReportEmail, type TempReportEmailResponse } from '../../lib/temp-member/api';
 import { clearTempDevice } from '../../lib/temp-member/device';
 import { EMAIL_PATTERN, PASSWORD_PATTERN, isEmailExists } from '../../lib/temp-member/logic';
 import { useAuthStore } from '../../stores/authStore';
@@ -27,7 +27,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
   const tempToken = useRef<string | null>(tokenStorage.getAccess());
   const [stage, setStage] = useState<TempEndStage>('choice');
   const [email, setEmail] = useState('');
-  const [sentMessage, setSentMessage] = useState<string | null>(null);
+  const [reportResult, setReportResult] = useState<TempReportEmailResponse | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 가입(승격)
@@ -59,7 +59,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
       const res = await sendTempReportEmail(sessionId, email.trim(), verified.email_verify_token);
       setOtpSent(false);
       setOtp('');
-      setSentMessage(res.message || null);
+      setReportResult(res);
       setStage('sent');
     } catch {
       setError('리포트를 보내지 못했어요. 잠시 후 다시 시도해 주세요');
@@ -138,7 +138,7 @@ export function TempEndContainer({ sessionId, className, onHome }: TempEndContai
     case 'email':
       return <TempEmailView otpSent={otpSent} otp={otp} onOtp={setOtp} onReset={resetSignup} email={email} error={error} working={working} onChange={setEmail} onSubmit={() => void sendReport()} onBack={() => { resetSignup(); go('choice'); }} />;
     case 'sent':
-      return <TempSentView email={email.trim()} message={sentMessage} onSignup={() => go('signup')} onDone={onHome} />;
+      return <TempSentView email={email.trim()} status={reportResult!.status} message={reportResult!.message} onSignup={() => go('signup')} onDone={onHome} />;
     case 'signup':
       return <TempSignupView email={email} otpSent={otpSent} otp={otp} verified={verifyToken !== null} password={password} passwordConfirm={passwordConfirm}
         consents={consents} cooldown={cooldown.remaining} error={error} working={working} canSubmit={signupReady}

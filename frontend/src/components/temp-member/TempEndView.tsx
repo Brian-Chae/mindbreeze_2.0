@@ -5,6 +5,7 @@ import { ConsentCheckList, type Consents } from '../auth/ConsentCheckList';
 import { OtpInput } from '../auth/OtpInput';
 import { FlowButton, FlowCard, FlowChip, FlowH1, FlowH2, FlowNote, FlowSub } from '../class/flow/shared/flow-primitives';
 import { MemberFlowFrame } from '../class/flow/member/MemberFlowFrame';
+import type { TempReportStatus } from '../../lib/temp-member/api';
 import './temp-member.css';
 
 export type TempEndStage = 'choice' | 'email' | 'sent' | 'signup' | 'exists' | 'login' | 'confirm' | 'done';
@@ -63,12 +64,19 @@ export function TempEmailView(p: { otpSent?: boolean; otp?: string; onOtp?: (v: 
 }
 
 /** 08 발송 완료 */
-export function TempSentView(p: { email: string; message: string | null; onSignup: () => void; onDone: () => void }) {
+const reportTitles: Record<TempReportStatus, string> = {
+  generating: '리포트를 준비하고 있어요',
+  queued: '이메일 발송을 기다리고 있어요',
+  pending_review: '리포트 검토를 기다리고 있어요',
+  sent: '리포트를 보냈어요',
+};
+
+export function TempSentView(p: { status: TempReportStatus; email: string; message: string | null; onSignup: () => void; onDone: () => void }) {
   return (
     <Frame title="리포트 발송" foot={<><FlowButton kind="primary" onClick={p.onSignup}>회원가입하고 기록 이어가기</FlowButton><FlowButton kind="ghost" onClick={p.onDone}>완료</FlowButton></>}>
       <div className="fm-center" data-testid="temp-entry-sent">
         <span className="fm-ficon" data-tone="ok"><CheckCircle size={28} aria-hidden="true" /></span>
-        <FlowH1>리포트를 보냈어요</FlowH1>
+        <FlowH1>{reportTitles[p.status]}</FlowH1>
         <p>{p.email}</p>
         {p.message ? <span className="d">{p.message}</span> : null}
       </div>
@@ -76,7 +84,7 @@ export function TempSentView(p: { email: string; message: string | null; onSignu
         <FlowH2>오늘의 기록을 이어 가세요</FlowH2>
         <FlowSub>30일 안에 가입하면 기록이 이어져요. 가입할 때 입력하신 이메일을 미리 채워 드릴게요.</FlowSub>
       </FlowCard>
-      <FlowNote>메일이 보이지 않으면 스팸메일함도 확인해 주세요.</FlowNote>
+      {p.status === 'sent' && <FlowNote>메일이 보이지 않으면 스팸메일함도 확인해 주세요.</FlowNote>}
     </Frame>
   );
 }
