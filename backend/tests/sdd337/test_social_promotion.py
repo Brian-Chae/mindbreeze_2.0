@@ -1,5 +1,5 @@
 """임시 가입의 공급자 검증, 같은 행 승격, 기존 계정 합치기 회귀."""
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
@@ -8,8 +8,6 @@ from app.models.account_deletion import SocialIdentity
 from app.models.record import EEGRecord, Report
 from app.models.session import SessionParticipant
 from app.models.user import User
-from app.services import apple_auth_service
-from tests.sdd220_helpers import APPLE_AUD, AppleKey
 from tests.sdd337.helpers import db, open_class
 from tests.sdd337.test_v5_v8_lifecycle import (
     _assert_research_history, _auth, _consents, _enter, _record_research,
@@ -21,7 +19,7 @@ def provider(request):
     return request.param
 
 
-def credential(provider, client, monkeypatch, *, valid=True):
+def credential(provider, client, monkeypatch, request, *, valid=True):
     if provider == "google":
         async def fake_get(self, url, **kwargs):
             claims = ({"email": "social337@example.com", "email_verified": True}
@@ -30,10 +28,7 @@ def credential(provider, client, monkeypatch, *, valid=True):
         monkeypatch.setattr("httpx.AsyncClient.get", fake_get)
         return {"access_token": "google-test"}
 
-    key = AppleKey()
-    apple_auth_service.reset_cache()
-    monkeypatch.setattr(settings, "apple_client_ids", APPLE_AUD)
-    monkeypatch.setattr(apple_auth_service, "fetch_jwks", AsyncMock(return_value={"keys": [key.public_jwk]}))
+    key = request.getfixturevalue("social_apple_key")
     nonce = client.post("/api/v1/auth/apple/challenge").json()["nonce"]
     token = key.token(nonce=nonce, sub="social337", email="social337@example.com")
     return {"id_token": token if valid else "invalid-apple-token", "nonce": nonce}
@@ -57,13 +52,13 @@ def assert_records(session, entry, ids, uid):
         assert str(record.participant_id) == entry["enter"]["participant_id"]
 
 
-def test_social_promote_and_merge(client, switch_on, provider, monkeypatch):
+def test_social_promote_and_merge(client, switch_on, provider, monkeypatch, request):
     _, cls = open_class(client)
     first = _enter(client, cls["access_code"])
     _record_research(client, first)
     first_records = seed_records(first)
     url = f"/api/v1/temp-members/promote/{provider}"
-    body = credential(provider, client, monkeypatch)
+    body = credential(provider, client, monkeypatch, request)
     res = client.post(url, headers=_auth(first["access_token"]), json=body)
     assert res.status_code == 422 and res.json()["detail"]["code"] == "CONSENT_REQUIRED"
     res = client.post(url, headers=_auth(first["access_token"]), json={**body, "consents": _consents()})
@@ -85,7 +80,7 @@ def test_social_promote_and_merge(client, switch_on, provider, monkeypatch):
     second = _enter(client, second_class["access_code"])
     _record_research(client, second)
     second_records = seed_records(second)
-    body = credential(provider, client, monkeypatch)
+    body = credential(provider, client, monkeypatch, request)
     res = client.post(url, headers=_auth(second["access_token"]), json=body)
     assert res.status_code == 200, res.text
     assert res.json()["user"]["id"] == uid
@@ -95,11 +90,11 @@ def test_social_promote_and_merge(client, switch_on, provider, monkeypatch):
         _assert_research_history(session, second)
 
 
-def test_invalid_social_token(client, switch_on, provider, monkeypatch):
+def test_invalid_social_token(client, switch_on, provider, monkeypatch, request):
     _, cls = open_class(client)
     first = _enter(client, cls["access_code"])
     res = client.post(f"/api/v1/temp-members/promote/{provider}", headers=_auth(first["access_token"]),
-                      json=credential(provider, client, monkeypatch, valid=False))
+                      json=credential(provider, client, monkeypatch, request, valid=False))
     assert res.status_code == 401
     with db() as session:
         assert session.get(User, first["user"]["id"]).is_temp_member
