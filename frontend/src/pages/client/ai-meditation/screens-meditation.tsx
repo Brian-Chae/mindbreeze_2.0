@@ -84,3 +84,15 @@ export function PlayerScreen(props: {
     </>
   );
 }
+
+// SDD-339 — 낭독 불러오기 실패 화면(스텁: W-UI 가 시안대로 구현)
+export interface NarrationFailureProps { sentence: string; retrying: boolean; onRetry: () => void; onHome: () => void }
+export function NarrationFailureScreen(p: NarrationFailureProps) {
+  return (
+    <div data-testid="aim-narration-failure">
+      <p>{p.sentence}</p>
+      <button type="button" onClick={p.onRetry} disabled={p.retrying}>다시 시도</button>
+      <button type="button" onClick={p.onHome}>홈으로</button>
+    </div>
+  );
+}

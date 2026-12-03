@@ -106,3 +106,9 @@ export function TextScreen(props: {
     </>
   );
 }
+
+// SDD-339 — 명상 전환 화면(스텁: W-UI 가 시안대로 구현)
+export interface TransitionScreenProps { userLine: string; aiLine: string; status: 'saving' | 'creating' | 'blocked'; onManualStart?: () => void }
+export function TransitionScreen(p: TransitionScreenProps) {
+  return <div data-testid="aim-transition" data-status={p.status}><p>{p.userLine}</p><p>{p.aiLine}</p></div>;
+}
