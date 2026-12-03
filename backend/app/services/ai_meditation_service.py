@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session as DBSession
 from app.config import settings
 from app.models.ai_meditation import AiMeditationSession
 from app.models.consent import Consent
-from app.services import agent_guard, agent_risk, ai_meditation_prompts as prompts
+from app.services import agent_guard, agent_risk, ai_meditation_context as med_context, ai_meditation_prompts as prompts
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
 logger = logging.getLogger(__name__)
@@ -160,12 +160,44 @@ def get_owned_session(db: DBSession, user_id: str | uuid.UUID, session_id: str) 
     return row
 
 
-def create_session(db: DBSession, user_id: str | uuid.UUID, mode: str) -> AiMeditationSession:
+def _meta_item(row: AiMeditationSession) -> dict:
+    for item in row.transcript or []:
+        if item.get("role") == "meta":
+            return item
+    return {}
+
+
+def session_opening_line(row: AiMeditationSession) -> str:
+    """세션에 저장된 맥락 반영 첫인사 — 없으면 고정 인사."""
+    return str(_meta_item(row).get("opening_line") or prompts.OPENING_LINE)
+
+
+def session_context_line(row: AiMeditationSession) -> str | None:
+    line = _meta_item(row).get("context_line")
+    return str(line) if line else None
+
+
+def create_session(
+    db: DBSession, user_id: str | uuid.UUID, mode: str, context: Any = None
+) -> AiMeditationSession:
+    """세션 생성. context(선택)는 시간·날씨·위치 맥락 — 문자열(context_line·opening_line)만 transcript 첫 meta 항목에 저장한다.
+
+    좌표는 외부 조회에만 쓰고 어디에도 저장·로그하지 않는다. context 가 이상하거나 없으면 무시(기존 클라이언트 호환).
+    """
     uid = _to_uuid(user_id)
     if not has_consent(db, uid):
         raise AiMeditationError(403, "AI_MED_CONSENT_REQUIRED", "AI 대화 동의가 필요합니다.")
     if _used_count(db, uid) >= max(0, int(settings.ai_meditation_free_sessions)):
         raise AiMeditationError(402, "AI_MED_FREE_LIMIT", "무료 체험을 모두 쓰셨어요.")
+    # 외부 호출(최대 약 1.8초)이 DB 트랜잭션 안에서 길어지지 않게 행 생성 전에 끝낸다.
+    try:
+        built = med_context.build_context(context) if context is not None else None
+    except Exception as exc:  # noqa: BLE001 — 맥락은 부가 기능, 어떤 실패도 세션 생성을 막지 않는다.
+        logger.info("[ai_meditation] 맥락 생략: %s", type(exc).__name__)
+        built = None
+    transcript: list[dict] = []
+    if built:
+        transcript.append({"role": "meta", "context_line": built["context_line"], "opening_line": built["opening_line"], "at": _now().isoformat()})
     row = AiMeditationSession(
         id=uuid.uuid4(),
         user_id=uid,
@@ -173,7 +205,7 @@ def create_session(db: DBSession, user_id: str | uuid.UUID, mode: str) -> AiMedi
         status=STATUS_TALKING,
         turn_count=0,
         live_token_count=0,
-        transcript=[],
+        transcript=transcript,
         segments=[],
         started_at=_now(),
     )
@@ -307,13 +339,15 @@ START_MEDITATION_DECLARATION: dict = {
 }
 
 
-def build_token_request_body(now: datetime | None = None) -> tuple[dict, datetime]:
-    """spec §4 임시 토큰 요청 바디 + 만료 시각."""
+def build_token_request_body(
+    now: datetime | None = None, *, opening_line: str | None = None, context_line: str | None = None
+) -> tuple[dict, datetime]:
+    """spec §4 임시 토큰 요청 바디 + 만료 시각. 첫인사·지금 상황(선택)을 systemInstruction 에 넣는다."""
     now = (now or _now()).astimezone(timezone.utc)
     expire = now + timedelta(minutes=SESSION_TOKEN_TTL_MIN)
     new_session = now + timedelta(minutes=NEW_SESSION_TTL_MIN)
     system = (
-        prompts.CHAT_SYSTEM
+        prompts.build_chat_system(opening_line, context_line)
         + "\n지금은 음성 대화다. 소리 내어 읽기 편하게 짧게 말하고, 사용자가 말을 시작하면 바로 멈추고 들어라."
     )
     body = {
@@ -346,7 +380,9 @@ def issue_live_token(db: DBSession, user_id: str | uuid.UUID, session_id: str) -
     _require_talking(row)
     if (row.live_token_count or 0) >= MAX_LIVE_TOKENS:
         raise AiMeditationError(429, "AI_MED_TOKEN_LIMIT", "다시 연결할 수 있는 횟수를 넘었어요.")
-    body, expire = build_token_request_body()
+    body, expire = build_token_request_body(
+        opening_line=session_opening_line(row), context_line=session_context_line(row)
+    )
     try:
         data = _post_json(f"{GEMINI_BASE}/v1alpha/auth_tokens", body)
     except LLMUnavailableError:
@@ -461,13 +497,15 @@ def add_utterances(
     return {"stop": False, "crisis": False}
 
 
-def _chat_contents(transcript: list[dict], new_text: str) -> list[dict]:
+def _chat_contents(transcript: list[dict], new_text: str, opening_line: str | None = None) -> list[dict]:
     """Gemini 턴 목록 — 첫 턴은 사용자여야 하므로 AI 첫 인사는 가상 시작 턴 뒤에 둔다."""
     contents: list[dict] = [
         {"role": "user", "parts": [{"text": "(대화 시작)"}]},
-        {"role": "model", "parts": [{"text": prompts.OPENING_LINE}]},
+        {"role": "model", "parts": [{"text": opening_line or prompts.OPENING_LINE}]},
     ]
     for item in transcript:
+        if item.get("role") == "meta":
+            continue
         role = "model" if item.get("role") == "ai" else "user"
         if contents and contents[-1]["role"] == role:
             contents[-1]["parts"][0]["text"] += "\n" + item.get("text", "")
@@ -478,6 +516,51 @@ def _chat_contents(transcript: list[dict], new_text: str) -> list[dict]:
     else:
         contents.append({"role": "user", "parts": [{"text": new_text}]})
     return contents
+
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+")
+
+
+def offer_state(transcript: list[dict]) -> dict:
+    """이번 회원 답을 포함해 명상 제안을 해도 되는지 판정 — {allowed, nudge, force, n}.
+
+    - 처음 제안: 회원 답 3번 이상. 8번 이상이면 권유 유도, 10번 이상이면 서버가 한 문장을 덧붙인다.
+    - 거절 뒤 재제안: 마지막 제안 이후 회원 답(거절 답 포함) 4번째부터. 한 세션 최대 2회.
+    """
+    items = [i for i in transcript if i.get("role") != "meta"]
+    n = sum(1 for i in items if i.get("role") == "user") + 1  # 이번 답 포함
+    offer_idx = [k for k, i in enumerate(items) if i.get("role") == "ai" and i.get("offer")]
+    if len(offer_idx) >= prompts.MAX_OFFERS:
+        return {"allowed": False, "nudge": False, "force": False, "n": n}
+    if not offer_idx:
+        return {
+            "allowed": n >= prompts.MIN_USER_TURNS_BEFORE_OFFER,
+            "nudge": n >= prompts.NUDGE_AFTER_TURNS,
+            "force": n >= prompts.FORCE_AFTER_TURNS,
+            "n": n,
+        }
+    since = sum(1 for i in items[offer_idx[-1] + 1 :] if i.get("role") == "user") + 1
+    return {"allowed": since >= prompts.REOFFER_GAP_TURNS + 1, "nudge": False, "force": False, "n": n}
+
+
+def _phase_note(state: dict) -> str:
+    if not state["allowed"]:
+        return "(이번 턴 진행 안내: 지금은 명상 이야기를 꺼내지 않는다. 대화를 이어 간다.)"
+    if state["nudge"]:
+        return (
+            f"(이번 턴 진행 안내: 회원 답을 {state['n']}번 들었다. 이번 답에서 직전 말에 먼저 짧게 반응한 뒤, "
+            f'부드럽게 "{prompts.NUDGE_LINE}" 처럼 명상을 권한다.)'
+        )
+    return (
+        f"(이번 턴 진행 안내: 회원 답을 {state['n']}번 들었다. 마음·몸 상태가 드러났고 대화가 한숨 돌리는 지점이면 "
+        f'"{prompts.NUDGE_LINE}" 처럼 자연스럽게 잇는다. 아니면 조금 더 이야기를 나눈다.)'
+    )
+
+
+def _strip_offer_sentences(reply: str) -> str:
+    """제안이 허용되지 않는 턴에 모델이 명상을 권했다면 그 문장만 덜어 낸다."""
+    kept = [s for s in _SENTENCE_SPLIT.split(reply.strip()) if not _looks_like_offer(s)]
+    return " ".join(kept).strip()
 
 
 def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text: str) -> dict:
@@ -511,9 +594,10 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
         }
 
     try:
+        state = offer_state(list(row.transcript or []))
         reply = _generate_text(
-            prompts.CHAT_SYSTEM,
-            _chat_contents(list(row.transcript or []), text),
+            prompts.build_chat_system(session_opening_line(row), session_context_line(row), _phase_note(state)),
+            _chat_contents(list(row.transcript or []), text, session_opening_line(row)),
             temperature=0.8,
             max_tokens=512,
         )
@@ -522,7 +606,11 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
         raise AiMeditationError(503, "AI_MED_LLM_UNAVAILABLE", "지금은 대답하기 어려워요. 잠시 뒤 다시 시도해 주세요.")
 
     reply = agent_guard.sanitize(reply, fallback=CHAT_FALLBACK)
-    suggest = (row.turn_count or 0) + 1 >= prompts.SUGGEST_AFTER_TURNS
+    if not state["allowed"] and _looks_like_offer(reply):
+        reply = _strip_offer_sentences(reply) or CHAT_FALLBACK
+    elif state["force"] and not _looks_like_offer(reply):
+        reply = f"{reply} {prompts.NUDGE_LINE}"
+    suggest = state["allowed"] and _looks_like_offer(reply)
     ai_item: dict = {"role": "ai", "text": reply}
     if suggest:
         ai_item["offer"] = True  # 제안 카드가 노출된 턴 — 다음 회원 턴의 동의 판정 대상
@@ -735,6 +823,7 @@ def serialize_session(row: AiMeditationSession) -> dict:
         "summary": row.summary or None,
         "plan": ({"minutes": plan.get("minutes"), "title": plan.get("title")} if plan else None),
         "generation": int((plan or {}).get("gen", 0)),
+        "opening_line": session_opening_line(row),
         "segments": segments,
         "segments_total": len(segments),
         "segments_ready": ready,

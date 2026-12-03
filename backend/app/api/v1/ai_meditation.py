@@ -75,7 +75,7 @@ def create_session(
     db: DBSession = Depends(get_db),
 ):
     try:
-        return svc.serialize_session(svc.create_session(db, current_user["id"], payload.mode))
+        return svc.serialize_session(svc.create_session(db, current_user["id"], payload.mode, payload.context))
     except AiMeditationError as exc:
         _raise(exc)
 

@@ -1,7 +1,7 @@
 """SDD-338: AI 맞춤 명상 API 스키마 — spec §4 계약."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,8 @@ class StatusResponse(BaseModel):
 
 class CreateSessionRequest(BaseModel):
     mode: Literal["voice", "text"]
+    # SDD-339: 선택 맥락 {local_time(ISO8601+offset), tz(IANA), lat?, lon?}. 형태가 이상하면 서버가 무시한다(422 아님).
+    context: Any = None
 
 
 class LiveTokenResponse(BaseModel):
@@ -98,6 +100,7 @@ class AiMedSessionResponse(BaseModel):
     summary: SummaryOut | None = None
     plan: PlanOut | None = None
     generation: int = 0
+    opening_line: str = ""  # SDD-339: 맥락 반영 첫인사(없으면 고정 인사)
     segments: list[SegmentOut]
     segments_total: int
     segments_ready: int

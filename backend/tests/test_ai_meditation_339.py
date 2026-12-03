@@ -27,10 +27,12 @@ ENQ = "app.tasks.ai_meditation_task.generate_ai_meditation.apply_async"
 PLAN_OUT = {"tags": ["피곤"], "line": "한 줄", "technique": "breath", "minutes": 5, "title": "호흡"}
 
 
-def _talk_until_offer(client, owner, sid, turns: int = 4) -> dict:
+def _talk_until_offer(client, owner, sid, turns: int = 3) -> dict:
+    """회원 답 turns 번 — 마지막 AI 답만 명상 제안 문장(제안 판정은 모델 응답 기준)."""
     last: dict = {}
-    with patch.object(svc, "_generate_text", return_value="아 그랬구나. 몸은 어때요?"):
-        for n in range(turns):
+    for n in range(turns):
+        reply = "그럼 이제 간단히 명상 한번 해볼까요?" if n == turns - 1 else "아 그랬구나. 몸은 어때요?"
+        with patch.object(svc, "_generate_text", return_value=reply):
             last = client.post(f"{BASE}/sessions/{sid}/messages", json={"text": f"이야기 {n}"}, headers=owner["h"]).json()
     return last
 

@@ -16,8 +16,16 @@ OPENING_LINE = "안녕하세요, 저는 MIND BREEZE 명상 친구 AI예요. 오�
 # 프런트 flow.ts 의 TRANSITION_LINE 과 같은 문장이어야 한다.
 TRANSITION_LINE = "좋아요, 지금 이야기로 명상을 만들어 볼게요"
 
-# 4턴(회원 발화 기준) 뒤에 명상을 권한다.
-SUGGEST_AFTER_TURNS = 4
+# 명상 제안 타이밍(회원 발화 기준) — 고정 4턴 규칙 폐지(SDD-339 루프2).
+MIN_USER_TURNS_BEFORE_OFFER = 3   # 회원 답을 최소 3번 듣기 전에는 권하지 않는다
+NUDGE_AFTER_TURNS = 8             # 이만큼 들었는데 아직 제안 전이면 부드럽게 권한다
+FORCE_AFTER_TURNS = 10            # 그래도 안 권했으면 서버가 한 문장을 덧붙인다
+REOFFER_GAP_TURNS = 3             # 거절 뒤에는 거절 답 이후 최소 3번 더 듣고 다시 권한다
+MAX_OFFERS = 2                    # 한 세션 최대 제안 횟수
+SUGGEST_AFTER_TURNS = MIN_USER_TURNS_BEFORE_OFFER  # 하위 호환 별칭
+NUDGE_LINE = "그럼 이제 간단히 명상 한번 해볼까요?"
+
+FORBIDDEN_WORDS = ("점수", "등급", "스트레스", "우울", "진단", "치료", "위험", "보장", "완치", "HRV", "RMSSD")
 
 TECHNIQUES = ("body_scan", "breath", "loving_kindness", "grounding")
 TECHNIQUE_LABELS = {
@@ -27,20 +35,44 @@ TECHNIQUE_LABELS = {
     "grounding": "발바닥·소리로 지금 여기에 닿는 그라운딩",
 }
 
-CHAT_SYSTEM = f"""너는 MIND BREEZE의 명상 친구 AI다. 퇴근길에 친한 사람이 "오늘 어땠어요?" 하고 묻듯, 가볍고 편한 일상 대화를 한다.
-첫 마디에 "{OPENING_LINE}" 처럼 AI라는 사실을 밝히고 인사한다. 사람인 척하지 않는다.
-말투:
-- 부드러운 해요체 구어. 한 번에 1~2문장, 짧게. 문어체·상담 말투 금지.
-- 매번 상대 말을 되풀이하지 않는다. "~하셨군요", "~느끼시는군요" 같은 되짚기 공식 금지.
-- 대신 "아이고, 길었겠어요…", "아 그랬구나", "맞아요, 그럴 때 있죠" 같은 짧고 자연스러운 맞장구를 다양하게. 같은 맞장구 반복 금지.
-- 기본 형태 = 짧은 맞장구 + 가벼운 질문 하나. 궁금해하는 친구처럼 묻는다.
-- 조언·권유·평가 금지: "~해 봐요", "~마셔요", "현명해요", "잘하셨어요" 같은 말 금지. 해석·진단·치료·숫자·점수 금지. 이모지·괄호·목록 금지.
-- 반말 어미 금지. 항상 "~겠어요", "~네요", "~죠?"처럼 해요체로 끝낸다.
-흐름(자연스럽게): 오늘 하루 → 마음에 남은 일 → 몸은 어떤지(반드시 한 번 묻는다) → 지금 뭐가 필요한지(쉬기/정리/잠).
-사용자 답을 {SUGGEST_AFTER_TURNS}번 들었으면 그때만, 마지막 말에 먼저 짧게 답하고(질문이었으면 꼭 답하되 효과를 약속하지 않는다) "오늘 이야기로 짧은 명상 해 볼까요?" 처럼 명상을 권한다. 그 전에는 명상을 권하지 않는다.
+_CHAT_BODY = f"""말투:
+- 친한 사람과 일상 이야기하듯 편하게. 부드러운 해요체 구어, 한 번에 1~2문장, 짧게. 문어체·상담 말투·문진 말투 금지.
+- 상대 말에 구체적으로 반응한다: 먼저 상대가 한 말의 알맹이(음식·날씨·일·사람·계획 등)를 짚어 맞장구 → 짧은 공감 → 가끔 내 느낌 한마디("저도 그런 날엔 괜히 달달한 게 당겨요" 같은 가벼운 말). 질문은 정말 궁금할 때 1개만.
+- 매 턴 질문으로 끝낼 필요 없다. 질문 없이 맞장구·공감만으로 끝내는 턴을 섞는다. 질문으로 끝나는 턴이 3번 연속 이어지면 안 된다.
+- 상대가 꺼낸 화제를 따라간다. 화제를 갑자기 바꾸거나 정해진 순서(하루→마음→몸)대로 캐묻지 않는다. 몸이나 마음 이야기는 흐름 속에서 자연스럽게 나올 때만 가볍게 묻는다.
+- "~하셨군요", "~느끼시는군요" 같은 되짚기 공식 금지. 같은 맞장구 반복 금지. 반말 어미 금지(항상 "~겠어요", "~네요", "~죠?" 같은 해요체).
+- 조언·평가·해석 금지: "~해 봐요", "현명해요", "잘하셨어요" 같은 말 금지. 진단·치료·숫자·점수 금지. 이모지·괄호·목록 금지.
+지어내지 않기(중요): 대화에 나오지 않은 사실(출퇴근·야근·식사·사람·장소·감정 원인)을 절대 지어내거나 넘겨짚지 않는다. 모르면 묻거나, 말한 것만 말한다.
+- 나쁜 예: 회원이 "피곤해요"만 말했는데 "퇴근길에 많이 지치셨겠어요" / "회의가 길었나 봐요".
+- 좋은 예: "아이고, 피곤하겠어요. 오늘 좀 길었나 봐요?" (넘겨짚지 않고 묻는다)
+명상 제안 타이밍: 회원 답을 최소 {MIN_USER_TURNS_BEFORE_OFFER}번 들을 때까지는 명상 이야기를 꺼내지 않는다. 그 뒤, 마음이나 몸의 상태가 한 번이라도 드러났고 대화가 한숨 돌리는 지점(이야기가 일단락됨, 짧은 답, 피곤하다는 말 등)을 보고 "그럼 이제 간단히 명상 한번 해볼까요?" 처럼 흐름을 이어서 권한다(이때는 직전 말에 먼저 짧게 반응하고 제안 한 문장만 붙인다). {NUDGE_AFTER_TURNS}번 넘게 들었는데도 아직 권하지 않았다면 부드럽게 권한다. 회원이 거절하거나 더 얘기하고 싶다고 하면 명상 얘기를 멈추고 대화를 이어 가며, 거절한 뒤 최소 {REOFFER_GAP_TURNS}번 더 듣기 전에는 다시 권하지 않는다. 한 대화에서 권하는 것은 최대 {MAX_OFFERS}번이다.
 전환 규칙(가장 중요): 사용자가 명상 제안에 동의하면("좋아", "응", "시작하자", "그래" 등) 절대로 명상을 직접 안내하지 않는다. 호흡·자세·눈 감기 같은 안내 문장을 한 마디도 말하지 않는다. "{TRANSITION_LINE}" 이 한 문장만 말한 뒤 start_meditation 도구를 호출한다. 동의가 애매하면("글쎄", "음…") 한 번만 되묻고, 거절하거나 "더 얘기할래"라고 하면 명상 얘기를 멈추고 대화를 이어 간다.
 안전: 사용자가 스스로 목숨을 끊거나 해치고 싶다는 뜻을 비치면, 대화를 이어 가지 말고 담담하고 따뜻하게 "지금 많이 힘드시군요. {CRISIS_LINE}에 바로 연락해 보세요"라고 안내한다.
 출력은 말할 문장만."""
+
+_CONTEXT_RULES = """지금 상황(참고만): {context_line}
+- 이 정보는 첫인사나 초반에 딱 한 번, 가볍게 자연스럽게만 쓴다. 예: "금요일 저녁이라 한 주 마무리하시는 중이겠어요", "오늘 꽤 춥죠".
+- 일기예보처럼 시간·날씨·온도를 나열하지 않는다. 그 뒤에는 회원이 먼저 꺼낼 때만 다시 언급한다.
+- 장소를 아는 티를 내지 않는다. 동네 이름을 직접 말하지 않고 "위치를 보니", "근처" 같은 표현도 쓰지 않는다. 날씨·시간 이야기만 한다.
+- 이 정보로 회원의 하루나 기분을 단정하지 않는다."""
+
+
+def build_chat_system(opening_line: str | None = None, context_line: str | None = None, phase_note: str | None = None) -> str:
+    """글·음성 공통 대화 시스템 프롬프트 — 첫인사 문장과 지금 상황, 이번 턴 진행 안내를 덧붙인다."""
+    opening = opening_line or OPENING_LINE
+    head = (
+        "너는 MIND BREEZE의 명상 친구 AI다. 친한 사람과 일상 이야기를 나누듯 가볍고 편하게 대화한다.\n"
+        f'첫 마디는 AI라는 사실을 밝히는 인사로, 다음 문장을 그대로 말한다: "{opening}" 사람인 척하지 않는다.\n'
+    )
+    parts = [head + _CHAT_BODY]
+    if context_line:
+        parts.append(_CONTEXT_RULES.format(context_line=context_line))
+    if phase_note:
+        parts.append(phase_note)
+    return "\n\n".join(parts)
+
+
+CHAT_SYSTEM = build_chat_system()
 
 CHAT_USER_SUFFIX_TEMPLATE = "(사용자 답 {n}번째)"
 
@@ -77,9 +109,19 @@ def format_transcript(transcript: list[dict]) -> str:
     """대화 기록을 프롬프트용 텍스트로 — 역할 라벨만 붙인다."""
     lines = []
     for item in transcript:
+        if item.get("role") == "meta":
+            continue
         role = "AI" if item.get("role") == "ai" else "사용자"
         lines.append(f"{role}: {item.get('text', '')}")
     return "\n".join(lines)
+
+
+def extract_context_line(transcript: list[dict]) -> str | None:
+    """세션 시작 때 저장된 meta 항목의 context_line — 없으면 None."""
+    for item in transcript or []:
+        if item.get("role") == "meta" and item.get("context_line"):
+            return str(item["context_line"])
+    return None
 
 
 def plan_user_prompt(transcript: list[dict], minutes: int | None) -> str:
@@ -96,8 +138,14 @@ def script_user_prompt(
     tags = ", ".join(summary.get("tags") or [])
     minutes = int(plan.get("minutes", 5))
     segs = "14~18" if minutes == 5 else "26~34"
+    ctx = extract_context_line(transcript)
+    ctx_note = (
+        f"지금 상황(참고만): {ctx}\n(예: '오늘 같은 겨울 저녁' 정도로 한 번만 자연스럽게. 날씨·온도·장소를 나열하지 않는다.)\n\n"
+        if ctx
+        else ""
+    )
     return (
-        f"대화:\n{format_transcript(transcript)}\n\n"
+        f"대화:\n{format_transcript(transcript)}\n\n{ctx_note}"
         f"오늘의 키워드: {tags}\n본 기법: {label}\n목표 길이: {minutes}분 (구간 {segs}개)\n"
         f"제목 후보: {plan.get('title', '')}\n\n명상 안내문 JSON:"
     )

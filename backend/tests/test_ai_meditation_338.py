@@ -246,22 +246,23 @@ def test_QA338_11_utterances_일반은_누적되고_ai_발화는_감지_제외(c
         conn.close()
 
 
-def test_QA338_12_messages_일반_응답_금지어_제거_4턴_후_권유(client):
+def test_QA338_12_messages_일반_응답_금지어_제거_3턴_후_권유(client):
     owner, sess = _ready_member(client, "aim-msg@test.com", "text")
     url = f"{BASE}/sessions/{sess['id']}/messages"
     replies = iter(
         [
             "아이고, 길었겠어요. 어디가 제일 뻐근해요?",
             "그랬군요. 진단 결과 우울증이에요. 그래도 좀 쉬어요.",
-            "아 그랬구나. 잠은 잘 잤어요?",
             "맞아요, 그럴 때 있죠. 오늘 이야기로 짧은 명상 해 볼까요?",
+            "아 그랬구나. 잠은 잘 잤어요?",
         ]
     )
     with patch.object(svc, "_generate_text", side_effect=lambda *a, **k: next(replies)):
         outs = [client.post(url, json={"text": f"이야기 {i}"}, headers=owner["h"]).json() for i in range(4)]
+    # 3턴 전(2번째 답)에 모델이 권해도 서버가 제안으로 인정하지 않는 규칙은 339 테스트에서 따로 본다.
     assert all(o["reply"] for o in outs)
     assert "우울" not in outs[1]["reply"] and "진단" not in outs[1]["reply"]
-    assert [o["suggest_meditation"] for o in outs] == [False, False, False, True]
+    assert [o["suggest_meditation"] for o in outs] == [False, False, True, False]
     conn = H.db()
     try:
         from app.models.ai_meditation import AiMeditationSession
