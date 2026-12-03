@@ -274,6 +274,15 @@ class Settings(BaseSettings):
     #   올릴 때 다른 파이프라인 비용을 건드리지 않는다. 기본값은 flash(기존 동작 유지).
     agent_llm_model: str = "gemini-2.5-flash"
 
+    # SDD-338: AI 대화형 맞춤 명상 시험판 — 호출 시점마다 settings 에서 읽는다(import 시 캐싱 금지).
+    ai_meditation_enabled: bool = False
+    ai_meditation_free_sessions: int = 3
+    ai_meditation_live_model: str = "gemini-3.8-live"
+    ai_meditation_tts_model: str = "gemini-3.8-flash-tts"
+    ai_meditation_voice: str = "Achird"
+    # 비우면 agent_llm_model 을 쓴다.
+    ai_meditation_text_model: str = ""
+
     # SDD-231: 예약 클래스 회차가 열리기 전 대기실 입장 허용 구간(시작 예정 시각 기준, 분)
     class_pre_open_entry_lead_minutes: int = 180
     class_pre_open_entry_grace_minutes: int = 180

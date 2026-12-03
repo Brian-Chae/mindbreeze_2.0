@@ -1,0 +1,7 @@
+/* SDD-338 — 회원 홈 AI 명상 진입 카드 */
+.aim-home-card{display:flex;flex-direction:column;gap:4px;padding:18px 20px;border-radius:20px;text-decoration:none;color:#F7F4F0;
+  background:linear-gradient(135deg,#5F0080,#7C3AA8 60%,#B373EF);min-height:44px}
+.aim-home-card:focus-visible{outline:2px solid #D2AEFC;outline-offset:2px}
+.aim-home-card__eyebrow{font-size:12px;font-weight:600;color:#EBDDFB;letter-spacing:.02em}
+.aim-home-card__title{font-size:17px;line-height:1.4}
+.aim-home-card__desc{font-size:13px;line-height:1.5;color:#EDE6F2}

@@ -19,6 +19,7 @@ import type { RelationshipId } from '../../lib/class-structure/read-model';
 import { startedAgoLabel } from '../../lib/class-structure/home-next';
 import { StructureShell } from '../../components/class/structure/structure-shell';
 import { ReadField, ReadStateView } from '../../components/class/structure/read-state';
+import { AiMeditationHomeCard } from './ai-meditation/home-card';
 import { MemberClassStyles, memberDate, memberValue } from '../../components/class/structure/member-class-views';
 
 export function MemberStructureHomePage() {
@@ -37,6 +38,7 @@ export function MemberStructureHomePage() {
   const counselingEnabled = isCounselingEnabled();
   const name = useAuthStore((state) => state.user?.name);
   return <StructureShell role="member" title={`안녕하세요, ${name ?? '내담자'}님`} rightSlot={<CodeEntryButton />}><MemberClassStyles /><div className="mc-stack mh-home">
+    <AiMeditationHomeCard />
     <section className="sh-scope sh-hero" data-testid="class-hero" aria-label="다음 일정" data-area={next?.area}>
       {next && <div className="sh-hero__bg" style={{ backgroundImage: `url(${heroBackdrop(next.sessionId)})` }} aria-hidden="true" />}
       <div className="sh-hero__in">

@@ -81,6 +81,8 @@ SESSIONS_SCOPE_KEEP = SESSIONS_SCOPE_KEEP | frozenset({
     "account_deletion_objects", "account_deletion_requests",
     # [MB261026][FIX] 채팅 금칙어: 운영자가 관리하는 설정(users FK 만 참조)이라 세션 초기화로 지우지 않는다.
     "chat_filter_terms",
+    # SDD-338: AI 대화형 명상은 회원(users FK) 단위 기록이라 상담 세션 초기화와 무관하다(루시 agent_* 와 같은 분류).
+    "ai_meditation_sessions",
 })
 
 
