@@ -36,10 +36,12 @@ class LiveTokenResponse(BaseModel):
 class UtteranceItem(BaseModel):
     role: Literal["user", "ai"]
     text: str = Field(..., max_length=2000)
+    turn_id: str | None = Field(None, max_length=64)  # SDD-339: 같은 턴 재전송 멱등
 
 
 class UtterancesRequest(BaseModel):
     items: list[UtteranceItem] = Field(..., min_length=1, max_length=20)
+    turn_id: str | None = Field(None, max_length=64)  # 요청 단위 턴 ID(항목별 turn_id 가 우선)
 
 
 class UtterancesResponse(BaseModel):
@@ -56,10 +58,12 @@ class MessageResponse(BaseModel):
     stop: bool
     crisis: bool
     suggest_meditation: bool
+    action: Literal["start_meditation"] | None = None  # SDD-339: 동의 시 생성 전환
 
 
 class PlanRequest(BaseModel):
     minutes: Literal[5, 10] | None = None
+    last_turn_id: str | None = Field(None, max_length=64)  # SDD-339: 마지막 회원 발화 저장 확인용
 
 
 class FinishRequest(BaseModel):
@@ -93,6 +97,7 @@ class AiMedSessionResponse(BaseModel):
     turn_count: int
     summary: SummaryOut | None = None
     plan: PlanOut | None = None
+    generation: int = 0
     segments: list[SegmentOut]
     segments_total: int
     segments_ready: int

@@ -96,7 +96,13 @@ def utterances(
     db: DBSession = Depends(get_db),
 ):
     try:
-        return svc.add_utterances(db, current_user["id"], session_id, [i.model_dump() for i in payload.items])
+        return svc.add_utterances(
+            db,
+            current_user["id"],
+            session_id,
+            [i.model_dump() for i in payload.items],
+            turn_id=payload.turn_id,
+        )
     except AiMeditationError as exc:
         _raise(exc)
 
@@ -122,7 +128,13 @@ def plan(
     db: DBSession = Depends(get_db),
 ):
     try:
-        row = svc.make_plan(db, current_user["id"], session_id, payload.minutes if payload else None)
+        row = svc.make_plan(
+            db,
+            current_user["id"],
+            session_id,
+            payload.minutes if payload else None,
+            last_turn_id=payload.last_turn_id if payload else None,
+        )
         return svc.serialize_session(row)
     except AiMeditationError as exc:
         _raise(exc)
