@@ -2,7 +2,7 @@
 import { aiMedErrorCode } from '../api/ai-meditation';
 
 export type Stage =
-  | 'start' | 'consent' | 'voice' | 'text' | 'preparing' | 'playing' | 'done'
+  | 'start' | 'consent' | 'voice' | 'text' | 'transition' | 'preparing' | 'playing' | 'failed' | 'done'
   | 'crisis' | 'limit' | 'error';
 
 export interface FlowState {
@@ -21,7 +21,10 @@ export type FlowEvent =
   | { type: 'CONSENT_CANCEL' }
   | { type: 'MIC_UNAVAILABLE'; notice: string }
   | { type: 'SWITCH_TO_TEXT'; notice?: string }
+  | { type: 'TRANSITION_STARTED' }
   | { type: 'PLAN_STARTED' }
+  | { type: 'NARRATION_FAILED' }
+  | { type: 'NARRATION_RESUMED' }
   | { type: 'PLAY' }
   | { type: 'PLAY_ENDED' }
   | { type: 'CRISIS' }
@@ -47,6 +50,13 @@ export function flowReducer(state: FlowState, event: FlowEvent): FlowState {
       return { ...state, stage: 'text', pendingMode: null, notice: event.notice };
     case 'SWITCH_TO_TEXT':
       return { ...state, stage: 'text', notice: event.notice ?? null };
+    case 'TRANSITION_STARTED':
+      return state.stage === 'voice' || state.stage === 'text' || state.stage === 'transition'
+        ? { ...state, stage: 'transition', notice: null } : state;
+    case 'NARRATION_FAILED':
+      return state.stage === 'playing' ? { ...state, stage: 'failed' } : state;
+    case 'NARRATION_RESUMED':
+      return state.stage === 'failed' ? { ...state, stage: 'playing' } : state;
     case 'PLAN_STARTED':
       return { ...state, stage: 'preparing', notice: null };
     case 'PLAY':
@@ -103,3 +113,32 @@ export const FEELING_MAX = 40;
 export const VOICE_LIMIT_SECONDS = 6 * 60;
 /** AI 가 명상을 권하는 시점(완료된 대화 턴 수). */
 export const SUGGEST_AFTER_TURNS = 4;
+
+/** 전환 안내 고정 문구 — 백엔드 프롬프트(TRANSITION_LINE)와 같은 문장. */
+export const TRANSITION_LINE = '좋아요, 지금 이야기로 명상을 만들어 볼게요';
+
+const CONSENT_TOKENS: ReadonlySet<string> = new Set([
+  '응', '응응', '어', '어어', '네', '넵', '넹', '예', '그래', '그래요', '그러자', '좋아', '좋아요', '좋아용', '좋지', '좋지요', '좋네', '좋네요',
+  '좋습니다', '시작', '시작해', '시작해요', '시작하자', '시작할게', '시작할게요', '시작해줘', '시작해주세요', '시작할래', '시작할래요',
+  '하자', '해', '해요', '해줘', '해주세요', '해볼게', '해볼게요', '해볼래', '해볼래요', '해보자', '해봐요', '해봅시다', '만들어', '만들어줘',
+  '만들어주세요', '오케이', '오케', 'ok', 'okay', 'ㅇㅇ', 'ㅇㅋ', '콜', '부탁해', '부탁해요', '부탁드려요', '바로', '지금', '그럼', '그럼요',
+  '당연하죠', '네네', '예예',
+]);
+
+/**
+ * 직전 명상 제안에 대한 '완결된 동의' 발화인가.
+ * 모든 어절이 동의 어휘일 때만 true — '응 근데', '아니 더 얘기할래', '잠깐' 같은 거절·추가 질문은 false.
+ */
+export function isConsentUtterance(text: string): boolean {
+  const tokens = text.toLowerCase().replace(/[.,!?~…"'’“”()]/g, ' ').split(/\s+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 5) return false;
+  return tokens.every((t) => CONSENT_TOKENS.has(t));
+}
+
+/** AI 문장이 '명상을 해 볼까요?' 식 제안인가(질문형 + 명상 언급). */
+export function isMeditationOffer(aiText: string): boolean {
+  const t = aiText.trim();
+  if (!t.includes('명상')) return false;
+  const lastSentence = t.split(/(?<=[?？.!])\s*/).filter(Boolean).pop() ?? t;
+  return /(\?|？|까요|ㄹ래요|할래|괜찮|어때|어떨까)\s*$/.test(lastSentence.trim()) || /(해 ?볼까요|해 ?볼래요|시작해 ?볼까요|만들어 ?드릴까요)/.test(t);
+}

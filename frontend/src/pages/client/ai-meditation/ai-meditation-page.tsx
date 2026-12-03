@@ -1,4 +1,4 @@
-// SDD-338 F4 — /app/ai : AI 대화형 맞춤 명상 단일 라우트. 내부 단계(상태기계)로 7화면을 오간다.
+// SDD-338 F4 / SDD-339 — /app/ai : AI 대화형 맞춤 명상 단일 라우트. 내부 단계(상태기계)로 화면을 오간다.
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
@@ -7,22 +7,24 @@ import {
   type AiMedSession, type AiMedStatusInfo,
 } from '../../../lib/api/ai-meditation';
 import {
-  eventForApiError, flowReducer, freeCountLabel, initialFlow, type Stage,
+  eventForApiError, flowReducer, freeCountLabel, initialFlow, TRANSITION_LINE, type Stage,
 } from '../../../lib/ai-meditation/flow';
 import { FEELING_MAX } from '../../../lib/ai-meditation/flow';
 import { MicCapture } from '../../../lib/ai-meditation/mic-capture';
 import { PcmPlayer } from '../../../lib/ai-meditation/pcm-player';
 import './ai-meditation.css';
 import { ConsentSheet, CrisisScreen, DoneScreen, ErrorScreen, LimitScreen, StartScreen } from './screens-entry';
-import { TextScreen, VoiceScreen, type ChatMessage } from './screens-talk';
-import { PlayerScreen, PrepScreen } from './screens-meditation';
-import { useLiveVoice, type VoiceHandles } from './use-live-voice';
+import { TextScreen, TransitionScreen, VoiceScreen, type ChatMessage } from './screens-talk';
+import { NarrationFailureScreen, PlayerScreen, PrepScreen } from './screens-meditation';
+import { AimLayout, type AimSideInfo } from './aim-layout';
+import { useLiveVoice, type VoiceControl, type VoiceHandles } from './use-live-voice';
 import { useMeditationPlayer } from './use-meditation-player';
+import { useMeditationTransition } from './use-meditation-transition';
 import { useSessionPoll } from './use-session-poll';
 
 const BG: Record<Stage, string> = {
   start: 'background5', consent: 'background5', voice: 'background5', text: 'background5',
-  preparing: 'background8', playing: 'background8',
+  transition: 'background8', preparing: 'background8', playing: 'background8', failed: 'background8',
   done: 'background1', crisis: 'background1', limit: 'background1', error: 'background1',
 };
 
@@ -36,16 +38,19 @@ interface VoiceStageProps {
   busy: boolean;
   onCrisis: () => void;
   onText: () => void;
-  onFinish: (hasTurns: boolean) => void;
+  onFinish: (hasTurns: boolean, control: VoiceControl) => void;
+  onConsent: (path: 'tool' | 'transcript', userText: string, control: VoiceControl) => void;
   onClose: () => void;
 }
 
 /** 음성 대화 단계: 훅을 화면에 연결한다. */
 function VoiceStage(props: VoiceStageProps) {
-  const voice = useLiveVoice({ sessionId: props.sessionId, handles: props.handles, onCrisis: props.onCrisis });
+  const voice = useLiveVoice({
+    sessionId: props.sessionId, handles: props.handles, onCrisis: props.onCrisis, onConsent: props.onConsent,
+  });
   return (
     <VoiceScreen voice={voice} busy={props.busy} onText={props.onText} onClose={props.onClose}
-      onFinish={() => { voice.stop(); props.onFinish(voice.turns > 0); }} />
+      onFinish={() => props.onFinish(voice.turns > 0, { stop: voice.stop, flush: voice.flush })} />
   );
 }
 
@@ -69,6 +74,9 @@ export default function AiMeditationPage() {
   const [sending, setSending] = useState(false);
   const [suggest, setSuggest] = useState(false);
   const [prepNotice, setPrepNotice] = useState<string | null>(null);
+  const [pollEpoch, setPollEpoch] = useState(0);
+  const genRef = useRef(0);
+  const minutesLock = useRef(false);
   const pendingHandles = useRef<VoiceHandles | null>(null);
   const msgId = useRef(0);
   const mounted = useRef(true);
@@ -230,10 +238,43 @@ export default function AiMeditationPage() {
     dispatch({ type: 'SWITCH_TO_TEXT' });
   }, [session, openTextSession, addMessage]);
 
-  const goPlan = useCallback(async (minutes?: 5 | 10, hasTurns = true): Promise<void> => {
-    if (!session) return;
+  /** 같은 세션에서 글 대화로 돌아와 안내 문구를 보인다(명상을 만들 이야기가 아직 부족할 때 등). */
+  const backToText = useCallback((message: string): void => {
+    setVoiceHandles(null);
+    setMessages((prev) => (prev.length === 0 ? [{ id: (msgId.current += 1), role: 'ai', text: GREETING }] : prev));
+    addMessage('err', message);
+    dispatch({ type: 'SWITCH_TO_TEXT' });
+  }, [addMessage]);
+
+  // 버튼·도구 호출·동의 전사·글 응답이 모두 이 하나의 전환 함수로 모인다(세션당 1회).
+  const transition = useMeditationTransition({
+    sessionId: session?.id ?? null,
+    onEnter: () => dispatch({ type: 'TRANSITION_STARTED' }),
+    onPlanned: (s) => {
+      if (!mounted.current) return;
+      setVoiceHandles(null);
+      genRef.current = s.generation ?? 0;
+      setSession(s);
+      setPrepNotice(null);
+      dispatch({ type: 'PLAN_STARTED' });
+    },
+    onCrisis: () => { if (mounted.current) dispatch({ type: 'CRISIS' }); },
+    onFailed: (e) => {
+      if (!mounted.current) return true;
+      const code = aiMedErrorCode(e);
+      if (code === 'AI_MED_EMPTY_TALK') { backToText('이야기를 조금 더 나눠 주세요. 그러면 명상을 만들 수 있어요.'); return true; }
+      if (code === 'AI_MED_FREE_LIMIT' || code === 'AI_MED_SESSION_CLOSED' || code === 'AI_MED_CONSENT_REQUIRED' || code === 'AI_MEDITATION_DISABLED') {
+        dispatch(eventForApiError(e, session?.mode ?? 'text'));
+        return true;
+      }
+      return false; // 일시 오류 — 전환 화면에서 '명상 만들기' 버튼으로 다시 시도
+    },
+  });
+
+  /** 음성 대화 '명상 시작'/'끝내기'. 이야기가 없으면 만들지 않고 처음으로. */
+  const finishVoice = useCallback((hasTurns: boolean, control: VoiceControl): void => {
     if (!hasTurns) {
-      // 아직 이야기가 없으면 명상을 만들지 않고 처음으로 돌아간다.
+      control.stop();
       setVoiceHandles(null);
       setSession(null);
       setStartNotice('이야기를 조금 나누면 명상을 만들어 드려요.');
@@ -241,25 +282,8 @@ export default function AiMeditationPage() {
       void refreshStatus();
       return;
     }
-    setBusy(true);
-    try {
-      const s = await planAiMed(session.id, minutes);
-      if (!mounted.current) return;
-      setVoiceHandles(null);
-      setSession(s);
-      setPrepNotice(null);
-      dispatch({ type: 'PLAN_STARTED' });
-    } catch (e) {
-      if (!mounted.current) return;
-      if (aiMedErrorCode(e) === 'AI_MED_EMPTY_TALK' && stageRef.current === 'text') {
-        addMessage('err', '이야기를 조금 더 나눠 주세요. 그러면 명상을 만들 수 있어요.');
-      } else {
-        dispatch(eventForApiError(e, session.mode));
-      }
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  }, [session, addMessage, refreshStatus]);
+    transition.start('button', { voice: control });
+  }, [transition, refreshStatus]);
 
   const sendText = useCallback(async (text: string): Promise<void> => {
     if (!session) return;
@@ -269,6 +293,8 @@ export default function AiMeditationPage() {
       const res = await postAiMedMessage(session.id, text);
       if (!mounted.current) return;
       if (res.crisis || res.stop) { dispatch({ type: 'CRISIS' }); return; }
+      // 서버가 동의를 판정하면 같은 전환 함수로 넘긴다(고정 문구는 전환 화면이 보여 준다).
+      if (res.action === 'start_meditation') { transition.start('text', { userLine: text }); return; }
       addMessage('ai', res.reply);
       if (res.suggest_meditation) setSuggest(true);
     } catch (e) {
@@ -282,30 +308,48 @@ export default function AiMeditationPage() {
     } finally {
       if (mounted.current) setSending(false);
     }
-  }, [session, addMessage]);
+  }, [session, addMessage, transition]);
 
   const changeMinutes = useCallback(async (minutes: 5 | 10): Promise<void> => {
-    if (!session) return;
+    if (!session || minutesLock.current) return;
+    minutesLock.current = true;
     setBusy(true);
     try {
       const s = await planAiMed(session.id, minutes);
-      if (mounted.current) { setSession(s); setPrepNotice(null); }
+      if (!mounted.current) return;
+      // 새 세대: 이전 세대의 늦은 폴링 응답은 버리고 폴링을 다시 시작한다.
+      genRef.current = s.generation ?? genRef.current;
+      setSession(s);
+      setPrepNotice(null);
+      setPollEpoch((n) => n + 1);
     } catch {
       if (mounted.current) setPrepNotice('길이를 바꾸지 못했어요. 이대로 진행할게요.');
     } finally {
+      minutesLock.current = false;
       if (mounted.current) setBusy(false);
     }
   }, [session]);
 
   const onPolled = useCallback((s: AiMedSession) => {
+    const gen = s.generation ?? 0;
+    if (gen < genRef.current) return; // 이전 세대의 늦은 응답
+    genRef.current = gen;
     setSession(s);
     if (s.status === 'failed') dispatch({ type: 'ERROR', message: FAILED_MESSAGE });
     else if (s.status === 'stopped_safety') dispatch({ type: 'CRISIS' });
   }, []);
-  useSessionPoll(session?.id ?? null, flow.stage === 'preparing' || flow.stage === 'playing', onPolled);
+  const polling = flow.stage === 'preparing' || flow.stage === 'playing';
+  const { connectionLost } = useSessionPoll(session?.id ?? null, polling, onPolled, pollEpoch * 1000 + (session?.generation ?? 0));
 
   const onEnded = useCallback(() => dispatch({ type: 'PLAY_ENDED' }), []);
-  const player = useMeditationPlayer(session, flow.stage === 'preparing' || flow.stage === 'playing', onEnded);
+  const player = useMeditationPlayer(
+    session, flow.stage === 'preparing' || flow.stage === 'playing' || flow.stage === 'failed', onEnded,
+  );
+  // 낭독 구간 실패는 '낭독을 불러오지 못했어요' 화면으로, 복구되면 재생 화면으로 돌아간다.
+  const playerPhase = player.state.phase;
+  useEffect(() => {
+    dispatch({ type: playerPhase === 'failed' ? 'NARRATION_FAILED' : 'NARRATION_RESUMED' });
+  }, [playerPhase]);
 
   const finishAndHome = useCallback(async (feeling: string): Promise<void> => {
     if (session) {
@@ -328,7 +372,24 @@ export default function AiMeditationPage() {
   const { stage } = flow;
   const rootStyle = { '--aim-bg': `url(/images/${BG[stage]}.webp)` } as CSSProperties;
   const name = userName?.trim() || '회원';
-  const canStart = Boolean(session?.segments[0]?.audio_url);
+  // 첫 구간 Blob 을 받아 재생 가능함을 확인한 뒤에만 시작 버튼을 연다.
+  const canStart = player.firstReady;
+  const prepNoticeText = prepNotice
+    ?? (connectionLost ? '연결이 불안정해요. 잠시 뒤에 다시 확인할게요.'
+      : player.firstFailed ? '낭독을 준비하지 못했어요. 잠시 뒤에 다시 시도할게요.' : null);
+  const segCount = session ? Math.max(session.segments_total, session.segments.length) : 0;
+  const playing = stage === 'playing' || stage === 'failed';
+  const curIdx = player.state.index;
+  const side: AimSideInfo = {
+    tags: session?.summary?.tags ?? [],
+    title: session?.plan?.title,
+    minutes: session?.plan?.minutes === 5 || session?.plan?.minutes === 10 ? session.plan.minutes : undefined,
+    stepIndex: playing && segCount > 0 ? Math.min(5, Math.floor((curIdx * 6) / segCount)) : undefined,
+    captions: playing && session
+      ? { prev: session.segments[curIdx - 1]?.text, current: session.segments[curIdx]?.text, next: session.segments[curIdx + 1]?.text }
+      : undefined,
+    freeLeft: status?.free_left ?? null,
+  };
 
   let body: ReactElement;
   switch (stage) {
@@ -347,18 +408,25 @@ export default function AiMeditationPage() {
       body = session && voiceHandles ? (
         <VoiceStage key={session.id} sessionId={session.id} handles={voiceHandles} busy={busy}
           onCrisis={() => dispatch({ type: 'CRISIS' })} onText={() => { void switchToText(); }}
-          onFinish={(hasTurns) => { void goPlan(undefined, hasTurns); }} onClose={goHome} />
+          onConsent={(path, userText, control) => transition.start(path, { voice: control, userLine: userText })}
+          onFinish={finishVoice} onClose={goHome} />
       ) : <StartScreen name={name} busy freeLabel="" notice={null} onVoice={() => undefined} onText={() => undefined} onClose={goHome} />;
       break;
     case 'text':
       body = (
-        <TextScreen messages={messages} sending={sending} suggest={suggest} notice={flow.notice} busy={busy}
-          onSend={(t) => { void sendText(t); }} onPlan={(m) => { void goPlan(m); }} onClose={goHome} />
+        <TextScreen messages={messages} sending={sending} suggest={suggest} notice={flow.notice} busy={busy || transition.view.active}
+          onSend={(t) => { void sendText(t); }} onPlan={(m) => transition.start('button', { minutes: m })} onClose={goHome} />
+      );
+      break;
+    case 'transition':
+      body = (
+        <TransitionScreen userLine={transition.view.userLine} aiLine={TRANSITION_LINE} status={transition.view.status}
+          onManualStart={transition.retry} />
       );
       break;
     case 'preparing':
       body = session ? (
-        <PrepScreen session={session} canStart={canStart} busy={busy} notice={prepNotice}
+        <PrepScreen session={session} canStart={canStart} busy={busy} notice={prepNoticeText}
           onStart={() => { player.begin(); dispatch({ type: 'PLAY' }); }}
           onChangeMinutes={(m) => { void changeMinutes(m); }} onClose={goHome} />
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
@@ -367,6 +435,12 @@ export default function AiMeditationPage() {
       body = session ? (
         <PlayerScreen session={session} state={player.state} getLevel={player.getLevel}
           onToggle={player.toggle} onSkip={player.skip} onClose={goHome} />
+      ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
+      break;
+    case 'failed':
+      body = session ? (
+        <NarrationFailureScreen sentence={player.failure?.sentence ?? ''} retrying={player.state.recovering}
+          onRetry={player.retry} onHome={goHome} />
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
       break;
     case 'done':
@@ -384,7 +458,7 @@ export default function AiMeditationPage() {
 
   return (
     <div className="aim-root" style={rootStyle} data-testid="ai-meditation-page" data-stage={stage}>
-      <div className="aim-col">{body}</div>
+      <AimLayout stage={stage} side={side}>{body}</AimLayout>
     </div>
   );
 }

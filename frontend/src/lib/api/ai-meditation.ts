@@ -43,6 +43,8 @@ export interface AiMedSession {
   segments_total: number;
   segments_ready: number;
   feeling: string | null;
+  /** SDD-339: 생성 세대(5↔10분 재생성마다 증가). 서버가 안 내려주면 undefined → 0 취급. */
+  generation?: number;
 }
 
 export interface AiMedLiveToken {
@@ -66,6 +68,8 @@ export interface AiMedUtteranceResult {
 export interface AiMedMessageResult extends AiMedUtteranceResult {
   reply: string;
   suggest_meditation: boolean;
+  /** SDD-339: 서버가 동의를 판정하면 'start_meditation'. 없으면 기존 동작. */
+  action?: 'start_meditation' | null;
 }
 
 /** 서버가 내려주는 구조화 오류 코드(detail.code). */
@@ -102,8 +106,12 @@ export const agreeAiMed = () => apiClient.post<{ consented: boolean }>(`${BASE}/
 export const createAiMedSession = (mode: AiMedMode) => apiClient.post<AiMedSession>(`${BASE}/sessions`, { mode });
 export const getAiMedLiveToken = (id: string) =>
   apiClient.post<AiMedLiveToken>(`${BASE}/sessions/${encodeURIComponent(id)}/live-token`);
-export const postAiMedUtterances = (id: string, items: AiMedUtterance[]) =>
-  apiClient.post<AiMedUtteranceResult>(`${BASE}/sessions/${encodeURIComponent(id)}/utterances`, { items });
+/** turnId 는 같은 턴 재전송을 서버가 한 번만 저장하게 하는 멱등 키(선택). */
+export const postAiMedUtterances = (id: string, items: AiMedUtterance[], turnId?: string) =>
+  apiClient.post<AiMedUtteranceResult>(
+    `${BASE}/sessions/${encodeURIComponent(id)}/utterances`,
+    turnId ? { items, turn_id: turnId } : { items },
+  );
 export const postAiMedMessage = (id: string, text: string) =>
   apiClient.post<AiMedMessageResult>(`${BASE}/sessions/${encodeURIComponent(id)}/messages`, { text });
 export const planAiMed = (id: string, minutes?: 5 | 10) =>

@@ -3,9 +3,14 @@
 // 서버 계약(토큰 발급·발화 저장)은 호출부(onTurn/getToken)가 맡고, 이 클래스는 소켓·오디오만 다룬다.
 import type { AiMedLiveToken } from '../api/ai-meditation';
 import { base64FromBytes } from './pcm';
+import { isConsentUtterance, isMeditationOffer } from './flow';
 import {
-  buildAudioMessage, buildConnectUrl, buildSetupMessage, buildTextTurnMessage, frameToText, parseServerMessage,
+  buildAudioMessage, buildConnectUrl, buildSetupMessage, buildTextTurnMessage, buildToolResponseMessage, frameToText,
+  parseServerMessage, type LiveToolCall,
 } from './live-protocol';
+
+/** 서버가 잠가 둔 전환 도구 이름(SDD-339). */
+export const START_MEDITATION_TOOL = 'start_meditation';
 
 /** 테스트용으로 바꿀 수 있는 최소 WebSocket 표면. */
 export interface LiveSocket {
@@ -38,6 +43,8 @@ export interface LiveMic {
 export interface LiveTurn {
   user: string;
   ai: string;
+  /** 같은 턴 재전송을 서버가 한 번만 저장하게 하는 멱등 키. */
+  id?: string;
 }
 
 export type LiveFailReason = 'connect' | 'closed' | 'mic' | 'token_limit';
@@ -54,6 +61,11 @@ export interface LiveClientOptions {
   onSpeaker?: (speaker: 'listen' | 'speak') => void;
   /** 재연결까지 모두 실패해 음성 대화를 이어갈 수 없을 때. */
   onFail: (reason: LiveFailReason) => void;
+  /**
+   * 회원이 명상 제안에 동의했다(도구 호출 또는 완결 동의 전사). 호출 시점에 이미 모델 음성은 차단·비움 상태.
+   * 중복 호출될 수 있으므로 받는 쪽이 한 번만 실행해야 한다.
+   */
+  onConsent?: (path: 'tool' | 'transcript', userText: string) => void;
   createSocket?: (url: string) => LiveSocket;
   /** 닫힘 후 재연결 시도 횟수 상한(기본 1). */
   maxReconnects?: number;
@@ -70,6 +82,16 @@ export class LiveClient {
   private turn: LiveTurn = { user: '', ai: '' };
   private history: LiveTurn[] = [];
   private starting = false;
+  // SDD-339: 명상 제안 → 동의 감지
+  private offerPending = false;
+  private judged = false;
+  private suppress = false;
+  private buffered: string[] = [];
+  private readonly consumedToolIds = new Set<string>();
+  private readonly cancelledToolIds = new Set<string>();
+  private readonly runId = newRunId();
+  private turnSeq = 0;
+  private turnId: string | null = null;
 
   private readonly o: LiveClientOptions;
 
@@ -90,6 +112,7 @@ export class LiveClient {
   close(): void {
     this.stopped = true;
     this.ready = false;
+    this.buffered = [];
     this.o.mic.stop();
     this.o.player.close();
     const s = this.socket;
@@ -134,24 +157,126 @@ export class LiveClient {
           await this.onSetupComplete(socket, isReconnect);
           break;
         case 'audio':
-          this.o.player.enqueue(ev.data);
+          this.handleModelAudio(ev.data);
           break;
         case 'interrupted':
+          this.buffered = [];
           this.o.player.clear();
           break;
         case 'inputText':
           this.turn = { ...this.turn, user: this.turn.user + ev.text };
           this.o.onTranscript?.(this.turn);
+          // 모델 음성이 이미 버퍼에 있다면 이 시점의 전사로 동의 여부를 판정한다.
+          if (this.buffered.length > 0 && this.offerPending && !this.judged) this.judgeConsent();
           break;
         case 'outputText':
+          // 동의 수락 뒤 모델이 이어 말하는 내용은 화면·저장에 쓰지 않는다.
+          if (this.suppress) break;
+          if (this.offerPending && !this.judged && this.turn.user) this.judgeConsent();
+          if (this.suppress) break;
           this.turn = { ...this.turn, ai: this.turn.ai + ev.text };
           this.o.onTranscript?.(this.turn);
           break;
         case 'turnComplete':
+          this.releaseBuffered();
           this.finishTurn();
+          break;
+        case 'toolCall':
+          this.handleToolCalls(socket, ev.calls);
+          break;
+        case 'toolCancel':
+          for (const id of ev.ids) if (!this.consumedToolIds.has(id)) this.cancelledToolIds.add(id);
           break;
       }
     }
+  }
+
+  /** 모델 음성. 제안 직후 회원 턴에서는 동의로 판정되면 버리고, 아니면 그대로 재생한다. */
+  private handleModelAudio(data: string): void {
+    if (this.suppress) return;
+    if (this.offerPending && !this.judged) {
+      if (this.turn.user) {
+        if (this.judgeConsent()) return;
+      } else {
+        this.buffered.push(data); // 전사가 늦게 올 수 있어 잠시 쥐고 있는다.
+        return;
+      }
+    }
+    this.o.player.enqueue(data);
+  }
+
+  /** 제안 직후 회원 전사로 동의를 판정한다. 동의면 true(음성 차단·전환 시작). */
+  private judgeConsent(): boolean {
+    this.judged = true;
+    const user = this.turn.user.trim();
+    if (isConsentUtterance(user)) {
+      this.acceptConsent('transcript', user);
+      return true;
+    }
+    // 동의가 아니면(거절·추가 질문) 제안을 닫고 버퍼를 풀어 정상 대화로 돌아간다.
+    this.offerPending = false;
+    this.releaseBuffered();
+    return false;
+  }
+
+  private releaseBuffered(): void {
+    const pending = this.buffered;
+    this.buffered = [];
+    if (this.suppress) return;
+    for (const b of pending) this.o.player.enqueue(b);
+  }
+
+  private acceptConsent(path: 'tool' | 'transcript', user: string): void {
+    this.buffered = [];
+    if (!this.suppress) {
+      this.suppress = true;
+      this.o.player.clear();
+    }
+    this.offerPending = false;
+    this.o.onConsent?.(path, user);
+  }
+
+  private handleToolCalls(socket: LiveSocket, calls: LiveToolCall[]): void {
+    for (const call of calls) {
+      if (this.consumedToolIds.has(call.id)) continue; // 같은 id 는 한 번만
+      this.consumedToolIds.add(call.id);
+      if (call.name !== START_MEDITATION_TOOL) {
+        this.respondTool(socket, call, { accepted: false, error: 'unknown_function' });
+        continue;
+      }
+      if (this.cancelledToolIds.has(call.id)) continue; // 실행 전 취소는 폐기
+      const user = this.turn.user.trim();
+      // 완결된 회원 발화가 있으면 그것이 동의여야 하고, 아직 전사가 없으면 직전 제안이 있어야 한다.
+      const ok = user ? isConsentUtterance(user) : this.offerPending;
+      if (!ok) {
+        this.respondTool(socket, call, { accepted: false, reason: 'not_consented' });
+        continue;
+      }
+      // 소켓을 닫기 전에 접수 응답을 보낸다.
+      this.respondTool(socket, call, { accepted: true });
+      this.judged = true;
+      this.acceptConsent('tool', user);
+    }
+  }
+
+  private respondTool(socket: LiveSocket, call: LiveToolCall, response: Record<string, unknown>): void {
+    if (socket.readyState !== WS_OPEN) return;
+    try { socket.send(buildToolResponseMessage(call.id, call.name, response)); } catch { /* 무시 */ }
+  }
+
+  /** 아직 끝나지 않은 현재 턴을 꺼낸다(전환 때 미저장 발화 저장용). 이후 같은 턴은 다시 보고되지 않는다. */
+  consumeTurn(): LiveTurn | null {
+    const t = { user: this.turn.user.trim(), ai: this.turn.ai.trim() };
+    if (!t.user && !t.ai) return null;
+    const id = this.currentTurnId();
+    this.turn = { user: '', ai: '' };
+    this.turnId = null;
+    return { ...t, id };
+  }
+
+  private currentTurnId(): string {
+    if (!this.turnId) { this.turnSeq += 1; this.turnId = `${this.runId}-${this.turnSeq}`; }
+    return this.turnId;
   }
 
   private async onSetupComplete(socket: LiveSocket, isReconnect: boolean): Promise<void> {
@@ -184,9 +309,15 @@ export class LiveClient {
   }
 
   private finishTurn(): void {
-    const t = { user: this.turn.user.trim(), ai: this.turn.ai.trim() };
+    const text = { user: this.turn.user.trim(), ai: this.turn.ai.trim() };
     this.turn = { user: '', ai: '' };
-    if (!t.user && !t.ai) return;
+    this.judged = false;
+    if (!text.user && !text.ai) { this.turnId = null; return; }
+    const t: LiveTurn = { ...text, id: this.currentTurnId() };
+    this.turnId = null;
+    // 이 턴에서 AI 가 명상을 제안했다면 다음 회원 턴의 동의를 기다린다. 회원이 말했는데 제안이 아니면 닫는다.
+    if (t.ai && isMeditationOffer(t.ai)) this.offerPending = true;
+    else if (t.user) this.offerPending = false;
     this.history = [...this.history, t];
     this.o.onTurn(t);
   }
@@ -219,6 +350,11 @@ export class LiveClient {
     }
     this.o.onFail(reason);
   }
+}
+
+function newRunId(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  return c?.randomUUID ? c.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
 }
 
 function defaultCreateSocket(url: string): LiveSocket {
