@@ -684,3 +684,14 @@ def test_QA338_탈퇴_정리_시_명상_행과_낭독_음성_키를_모은다(cl
         db.commit()
         keys = sweep.collect_objects(db, row.user_id)
     assert ("s3", "ai-meditation/x/0.mp3") in keys
+
+
+def test_QA338_대화_모델은_루시_모델로_넘어가지_않는다(monkeypatch):
+    """dev 의 AGENT_LLM_MODEL=pro 계열은 thinkingBudget=0 을 거부(400) — 명상 대화는 flash 고정."""
+    from app.services import ai_meditation_service as svc
+
+    monkeypatch.setattr(settings, "agent_llm_model", "gemini-3.1-pro-preview")
+    monkeypatch.setattr(settings, "ai_meditation_text_model", "")
+    assert svc.text_model() == "gemini-2.5-flash"
+    monkeypatch.setattr(settings, "ai_meditation_text_model", "gemini-3.5-flash")
+    assert svc.text_model() == "gemini-3.5-flash"

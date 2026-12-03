@@ -226,7 +226,8 @@ def _post_json(url: str, body: dict, *, timeout: float = HTTP_TIMEOUT_SEC) -> di
 
 
 def text_model() -> str:
-    return settings.ai_meditation_text_model or settings.agent_llm_model
+    # 루시 모델(AGENT_LLM_MODEL)로 넘기지 않는다 — pro 계열은 thinkingBudget=0 을 거부한다.
+    return settings.ai_meditation_text_model or "gemini-2.5-flash"
 
 
 def _generate_text(

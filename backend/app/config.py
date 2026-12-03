@@ -280,8 +280,9 @@ class Settings(BaseSettings):
     ai_meditation_live_model: str = "gemini-3.8-live"
     ai_meditation_tts_model: str = "gemini-3.8-flash-tts"
     ai_meditation_voice: str = "Achird"
-    # 비우면 agent_llm_model 을 쓴다.
-    ai_meditation_text_model: str = ""
+    # 대화 응답은 빠른 flash 고정 — 루시용 AGENT_LLM_MODEL(dev=pro)로 넘어가면
+    # thinkingBudget=0 미지원으로 400 이 난다(2026-12-03 dev 확인). 응답 0.5초대.
+    ai_meditation_text_model: str = "gemini-2.5-flash"
 
     # SDD-231: 예약 클래스 회차가 열리기 전 대기실 입장 허용 구간(시작 예정 시각 기준, 분)
     class_pre_open_entry_lead_minutes: int = 180
