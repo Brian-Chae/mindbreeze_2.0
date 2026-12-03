@@ -289,3 +289,14 @@ describe('음성 대화', () => {
     expect(button('글로 이어가기')).toBeTruthy();
   });
 });
+
+describe('SDD-338 홈 진입 카드 — 두 홈 모두', () => {
+  // dev 는 VITE_UI_V2=true 라 D안 홈(ui-v2-home-page)을 쓴다. 기존 홈에만 넣으면 dev 에서 카드가 안 보인다.
+  it.each([
+    'src/pages/client/member-structure-home-page.tsx',
+    'src/pages/client/ui-v2/ui-v2-home-page.tsx',
+  ])('%s 에 AiMeditationHomeCard 가 있다', (file) => {
+    const src = readFileSync(resolve(__dirname, '..', file), 'utf8');
+    expect(src).toContain('<AiMeditationHomeCard />');
+  });
+});

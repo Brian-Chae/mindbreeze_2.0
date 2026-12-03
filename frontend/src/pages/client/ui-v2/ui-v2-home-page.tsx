@@ -26,6 +26,7 @@ import { startedAgoLabel } from '../../../lib/class-structure/home-next';
 import { HOME_CLASS_LIMIT } from '../../../lib/dashboard/counselor-home-model';
 import { isCounselingEnabled } from '../../../lib/feature-flags';
 import { useAuthStore } from '../../../stores/authStore';
+import { AiMeditationHomeCard } from '../ai-meditation/home-card';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -57,6 +58,8 @@ export function UiV2HomePage() {
   return (
     <UiV2ClientShell toolbarExtra={<UiV2ToolbarCode />} title="나에게 돌아오는 시간" subtitle={`${name ?? '내담자'}님, 오늘의 클래스와 기록을 만나보세요.`}>
       <div className="cs-structure u2-member-home"><MemberClassStyles /><div className="mc-stack mh-home">
+        {/* SDD-338: dev 는 D안 홈을 쓰므로 AI 명상 진입 카드도 여기 둔다(플래그 꺼지면 렌더 안 함) */}
+        <AiMeditationHomeCard />
         {/* 다음 일정 — 운영과 같은 내용(입장 가능/다음 일정·즉석·영역·회차·지도사·시각), 표현만 자연 배경 */}
         <section className="u2-card u2-hero u2-hero--nature" data-testid="class-hero" aria-label="다음 일정" data-area={next?.area} style={{ backgroundImage: `linear-gradient(160deg,rgba(37,16,56,.35),rgba(37,16,56,.72) 55%,rgba(37,16,56,.92)),url(${heroBackdrop(next?.sessionId ?? 'home')})` }}>
           <UiV2ArcRing variant="hero" />
