@@ -666,3 +666,21 @@ def test_QA338_프롬프트에_출력_허용_문구_금지어_없음():
         for bad in ("점수", "등급", "스트레스", "우울", "진단", "치료", "위험", "보장", "완치", "HRV", "RMSSD"):
             assert bad not in text
     assert "109" in p.CHAT_SYSTEM and "AI" in p.CHAT_SYSTEM
+
+
+def test_QA338_탈퇴_정리_시_명상_행과_낭독_음성_키를_모은다(client):
+    """SDD-220 탈퇴 스위프가 AI 명상 기록을 본인 소유로 지우고 segments 안 S3 키를 원장에 올린다."""
+    from app.services import account_deletion_sweep_service as sweep
+    from app.models.ai_meditation import AiMeditationSession
+
+    owner, sess = _ready_member(client, "aim-del@test.com", "text")
+    assert "ai_meditation_sessions" in sweep.USER_OWNED
+    assert "ai_meditation_sessions" not in sweep.uncovered_user_references()
+    from app.core.database import SessionLocal
+    import uuid as _uuid
+    with SessionLocal() as db:
+        row = db.get(AiMeditationSession, _uuid.UUID(sess["id"]))
+        row.segments = [{"index": 0, "text": "숨", "pause_after_s": 3, "s3_key": "ai-meditation/x/0.mp3"}]
+        db.commit()
+        keys = sweep.collect_objects(db, row.user_id)
+    assert ("s3", "ai-meditation/x/0.mp3") in keys

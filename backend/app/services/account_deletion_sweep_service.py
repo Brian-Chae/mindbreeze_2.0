@@ -53,6 +53,8 @@ USER_OWNED: dict[str, tuple[str, ...]] = {
     "agent_profile_items": ("client_id", "counselor_id"),
     "agent_relay_events": ("source_user_id", "target_user_id"),
     "agent_risk_signals": ("client_id", "counselor_id"),
+    # SDD-338: AI 대화형 맞춤 명상(대화 글·요약·낭독 음성 키) — 회원 본인 기록
+    "ai_meditation_sessions": ("user_id",),
     "careers": ("user_id",),
     # SDD-220 ⓓ: 신고·차단 행은 보관 근거가 없으므로 당사자 탈퇴 시 함께 삭제한다(본문 사본 포함).
     "chat_blocks": ("user_low_id", "user_high_id", "blocker_id"),
@@ -321,6 +323,12 @@ def collect_objects(db: DBSession, uid: uuid.UUID, *, research_pids=()) -> list[
     prof = _table("client_profiles")
     for (ref,) in db.execute(sa.select(prof.c.profile_image_url).where(prof.c.user_id == uid)):
         add(ref)
+    # SDD-338: AI 맞춤 명상 낭독 음성 — 객체 키가 segments JSON 안에 있다.
+    aim = _table("ai_meditation_sessions")
+    for (segments,) in db.execute(sa.select(aim.c.segments).where(aim.c.user_id == uid)):
+        for seg in segments or []:
+            if isinstance(seg, dict):
+                add(seg.get("s3_key"))
     for ref in retained_refs:
         if ref:
             key = ("local", ref) if ref.startswith("/") else ("s3", _s3_key_from_ref(ref))
