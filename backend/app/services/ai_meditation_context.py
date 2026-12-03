@@ -1,10 +1,13 @@
-"""SDD-339: AI 명상 대화용 '지금 상황' 맥락(시간·날씨·위치) 생성.
+"""SDD-339: AI 명상 대화용 '지금 상황' 맥락(시간·날씨·대략적 지역) 생성.
 
-- 입력: 클라이언트가 보낸 선택 필드 `context = {local_time, tz, lat?, lon?}`. 이상하면 통째로 무시(None).
-- 출력: `{"context_line": "금요일 저녁 7시 · 서울 강남구 · 맑음, 영하 2도", "opening_line": "..."}`.
-- 개인정보: 좌표는 소수 2자리로 반올림한 값으로만 외부 호출하고, 원 좌표·반올림 좌표 모두 DB·로그에 남기지 않는다.
-  저장되는 것은 문자열(context_line·opening_line)뿐이다. 외부 호출은 urllib 로 직접 해서 httpx INFO 로그에 URL(좌표)이 찍히지 않게 한다.
-- 외부 호출(날씨·역지오코딩)은 각 1.5초 타임아웃, 병렬, 실패하면 조용히 생략한다. 같은 반올림 좌표는 30분 캐시.
+- 입력: 클라이언트가 보낸 선택 필드 `context = {local_time, tz}`(lat/lon 은 받아도 무시 — 브라우저 위치 권한은 쓰지 않는다)
+  + 요청 IP(서버가 직접 확인). 이상하면 시간 맥락은 통째로 무시(None).
+- 지역: 요청 IP 를 서버 로컬 DB-IP City Lite mmdb 로 조회해 시/도(가능하면 시군구)만 추정한다. IP 는 외부로 보내지 않는다.
+  사설·루프백 IP, mmdb 파일 없음, 조회 실패는 모두 조용히 지명 없이 시간만 쓴다.
+- 날씨: 추정된 도시 중심 좌표(소수 2자리)로 Open-Meteo 조회. 좌표는 외부 호출에만 쓰고 저장·로그하지 않는다.
+- 개인정보: IP·추정 지역·좌표는 DB·로그에 남기지 않는다. 저장되는 것은 문자열(context_line·opening_line)뿐.
+  외부 호출은 urllib 로 직접 해서 httpx INFO 로그에 URL(좌표)이 찍히지 않게 한다.
+- 날씨 호출은 1.5초 타임아웃, 실패하면 조용히 생략한다. 같은 반올림 좌표는 30분 캐시.
 """
 
 from __future__ import annotations
@@ -13,15 +16,18 @@ import json
 import logging
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+import ipaddress
+import os
 import threading
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.config import settings
 from app.services import ai_meditation_prompts as prompts
 
 logger = logging.getLogger(__name__)
@@ -33,11 +39,10 @@ CACHE_MAX = 500
 MAX_CLOCK_SKEW = timedelta(hours=26)  # 클라이언트 시계가 서버와 이만큼 어긋나면 시간 맥락을 믿지 않는다
 
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
-# Nominatim(OSM) 이용 정책: 서버 호출 허용, 식별 가능한 User-Agent 필수, 초당 1회 이하, 결과 캐시 권장.
-# 개인·서비스 식별 정보는 넣지 않는 일반 클라이언트 이름만 쓴다.
-GEOCODE_URL = "https://nominatim.openstreetmap.org/reverse"
 USER_AGENT = "MindBreeze-AIMeditation/1.0"
-GEOCODE_MIN_INTERVAL_SEC = 1.0
+
+# DB-IP IP to City Lite (CC BY 4.0) — 이 데이터를 쓰는 화면·문서에 출처를 표기한다.
+DBIP_ATTRIBUTION = "IP geolocation by DB-IP.com (CC BY 4.0)"
 
 WEEKDAYS = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
 
@@ -89,10 +94,7 @@ def _finite_number(v: Any) -> float | None:
 
 
 def parse_context(raw: Any, now: datetime | None = None) -> dict | None:
-    """요청 context → {"local": aware datetime, "lat2": float|None, "lon2": float|None}. 이상하면 None.
-
-    lat/lon 은 여기서 곧바로 소수 2자리로 반올림한다(원 좌표는 이 함수 밖으로 나가지 않는다).
-    """
+    """요청 context → {"local": aware datetime}. 이상하면 None. lat/lon 은 받아도 무시한다(하위호환)."""
     if not isinstance(raw, dict):
         return None
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -114,12 +116,7 @@ def parse_context(raw: Any, now: datetime | None = None) -> dict | None:
                 local = None
     if local is None:
         return None
-    lat = _finite_number(raw.get("lat"))
-    lon = _finite_number(raw.get("lon"))
-    lat2 = lon2 = None
-    if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
-        lat2, lon2 = round(lat, 2), round(lon, 2)
-    return {"local": local, "lat2": lat2, "lon2": lon2}
+    return {"local": local}
 
 
 # ---------------------------------------------------------------------------
@@ -154,8 +151,9 @@ def time_phrase(local: datetime) -> str:
 
 _cache: dict[tuple[float, float], tuple[float, dict]] = {}
 _cache_lock = threading.Lock()
-_geocode_lock = threading.Lock()
-_last_geocode_at = 0.0
+_reader_lock = threading.Lock()
+_reader: Any = None
+_reader_path: str | None = None
 
 
 def _http_get_json(url: str, timeout: float = EXTERNAL_TIMEOUT_SEC) -> Any:
@@ -230,6 +228,17 @@ def fetch_weather(lat2: float, lon2: float) -> dict | None:
 
 _PLACE_OK = re.compile(r"[가-힣0-9 ]+")
 
+# DB-IP 영문 지역명 → 한국어(시/도). 목록에 없으면 지명 없이 날씨만 쓴다.
+_KR_REGIONS: dict[str, str] = {
+    "seoul": "서울", "busan": "부산", "daegu": "대구", "incheon": "인천", "gwangju": "광주", "daejeon": "대전", "ulsan": "울산",
+    "sejong": "세종", "gyeonggi-do": "경기", "gyeonggi": "경기", "gangwon-do": "강원", "gangwon": "강원", "north chungcheong": "충북",
+    "chungcheongbuk-do": "충북", "south chungcheong": "충남", "chungcheongnam-do": "충남", "north jeolla": "전북",
+    "jeollabuk-do": "전북", "south jeolla": "전남", "jeollanam-do": "전남", "north gyeongsang": "경북", "gyeongsangbuk-do": "경북",
+    "south gyeongsang": "경남", "gyeongsangnam-do": "경남", "jeju": "제주", "jeju-do": "제주",
+}
+# 광역시·특별시급은 시/도 이름이 곧 도시 — 시/도 + 시군구 를 이중으로 쓰지 않는다.
+_METRO = {"서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "제주"}
+
 
 def _clean_place(s: Any) -> str | None:
     """지명 문자열 정리 — 한글·숫자·공백만 남기고 짧게(프롬프트 주입 방지)."""
@@ -239,60 +248,117 @@ def _clean_place(s: Any) -> str | None:
     return kept[:12] if kept else None
 
 
-def _place_from_address(addr: dict) -> str | None:
-    """Nominatim address → '서울 강남구' 처럼 시·도 + 구(시) 단위까지만. 동·번지·도로명은 쓰지 않는다."""
-    city = _clean_place(addr.get("city") or addr.get("province") or addr.get("state"))
-    district = _clean_place(addr.get("borough") or addr.get("city_district") or addr.get("county") or addr.get("town"))
-    if city:
-        city = re.sub(r"(특별시|광역시|특별자치시|특별자치도)$", "", city).strip() or city
-    parts = [p for p in (city, district) if p]
-    if len(parts) == 2 and parts[0] == parts[1]:
-        parts = parts[:1]
-    return " ".join(parts) if parts else None
-
-
-def fetch_place(lat2: float, lon2: float) -> str | None:
-    """Nominatim 역지오코딩 → '서울 강남구'. 정책상 초당 1회 이하 — 너무 붙어서 오면 생략한다. 실패는 None."""
-    global _last_geocode_at
-    with _geocode_lock:
-        now = time.monotonic()
-        if now - _last_geocode_at < GEOCODE_MIN_INTERVAL_SEC:
-            return None
-        _last_geocode_at = now
+def is_public_ip(ip: str | None) -> bool:
+    """공인 IP 인지 — 사설·루프백·링크로컬·예약 대역은 조회하지 않는다."""
+    if not ip or not isinstance(ip, str):
+        return False
     try:
-        qs = urllib.parse.urlencode(
-            {"format": "jsonv2", "lat": f"{lat2:.2f}", "lon": f"{lon2:.2f}", "zoom": 10, "accept-language": "ko", "addressdetails": 1}
-        )
-        data = _http_get_json(f"{GEOCODE_URL}?{qs}")
-        return _place_from_address(data.get("address") or {})
+        addr = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return False
+    return addr.is_global and not addr.is_multicast
+
+
+def _geoip_path() -> str:
+    configured = (getattr(settings, "ai_med_geoip_path", "") or "").strip()
+    if configured:
+        return configured
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "dbip-city-lite.mmdb")
+
+
+def _get_reader() -> Any:
+    """mmdb 리더(프로세스 1개 재사용). 파일이 없거나 열 수 없으면 None — 조용한 폴백."""
+    global _reader, _reader_path
+    path = _geoip_path()
+    with _reader_lock:
+        if _reader is not None and _reader_path == path:
+            return _reader
+        if not os.path.isfile(path):
+            return None
+        try:
+            import maxminddb  # 지연 import — 미설치 환경에서도 서비스는 뜬다
+
+            _reader = maxminddb.open_database(path)
+            _reader_path = path
+            return _reader
+        except Exception as exc:  # noqa: BLE001
+            logger.info("[ai_meditation] 지역 DB 열기 실패: %s", type(exc).__name__)
+            return None
+
+
+def reset_reader() -> None:
+    global _reader, _reader_path
+    with _reader_lock:
+        _reader, _reader_path = None, None
+
+
+def _place_from_record(rec: dict) -> tuple[str | None, float | None, float | None]:
+    """DB-IP 레코드 → (한글 지명, lat2, lon2). 대한민국이 아니면 지명 없이 좌표만(날씨용)."""
+    loc = rec.get("location") or {}
+    lat, lon = _finite_number(loc.get("latitude")), _finite_number(loc.get("longitude"))
+    lat2 = round(lat, 2) if lat is not None and -90 <= lat <= 90 else None
+    lon2 = round(lon, 2) if lon is not None and -180 <= lon <= 180 else None
+    if lat2 is None or lon2 is None:
+        lat2 = lon2 = None
+    country = ((rec.get("country") or {}).get("iso_code") or "").upper()
+    if country != "KR":
+        return None, lat2, lon2
+    subs = rec.get("subdivisions") or []
+    region_en = ""
+    if subs and isinstance(subs[0], dict):
+        region_en = str((subs[0].get("names") or {}).get("en") or "").lower().strip()
+    region = _KR_REGIONS.get(region_en)
+    if region is None:
+        region = _KR_REGIONS.get(region_en.replace(" province", "").replace(" special city", "").replace(" metropolitan city", "").strip())
+    city = _clean_place(((rec.get("city") or {}).get("names") or {}).get("ko"))
+    parts: list[str] = []
+    if region:
+        parts.append(region)
+        # 시군구는 한국어 이름이 있을 때만(영문 로마자는 쓰지 않는다). 광역시는 구까지 내려가지 않는다.
+        if city and region not in _METRO and city != region:
+            parts.append(city)
+    elif city:
+        parts.append(city)
+    return (" ".join(parts) or None), lat2, lon2
+
+
+def lookup_ip_location(ip: str | None) -> dict | None:
+    """공인 IP → {"place": str|None, "lat2": float, "lon2": float}. 불가능·실패는 None(IP 는 외부로 나가지 않는다)."""
+    if not is_public_ip(ip):
+        return None
+    reader = _get_reader()
+    if reader is None:
+        return None
+    try:
+        rec = reader.get(ip.strip())
+        if not isinstance(rec, dict):
+            return None
+        place, lat2, lon2 = _place_from_record(rec)
+        if lat2 is None and place is None:
+            return None
+        return {"place": place, "lat2": lat2, "lon2": lon2}
     except Exception as exc:  # noqa: BLE001
-        logger.info("[ai_meditation] 지명 생략: %s", type(exc).__name__)
+        logger.info("[ai_meditation] 지역 조회 생략: %s", type(exc).__name__)
         return None
 
 
-def lookup_environment(lat2: float, lon2: float) -> dict:
-    """반올림 좌표 기준 {"place": str|None, "weather": dict|None} — 병렬·캐시·총 시간 상한."""
+def lookup_weather(lat2: float, lon2: float) -> dict | None:
+    """반올림 좌표 기준 날씨 — 캐시·총 시간 상한(타임아웃 1.5초). 실패는 None(캐시하지 않음)."""
     key = (lat2, lon2)
     cached = _cache_get(key)
     if cached is not None:
         return cached
-    pool = ThreadPoolExecutor(max_workers=2)
+    # 세션 생성 응답이 늦어지지 않게 총 시간을 상한으로 막는다(타임아웃을 못 지키는 호출 대비).
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        fw = pool.submit(fetch_weather, lat2, lon2)
-        fp = pool.submit(fetch_place, lat2, lon2)
-        deadline = time.monotonic() + TOTAL_BUDGET_SEC
-        result: dict = {"place": None, "weather": None}
-        for name, fut in (("weather", fw), ("place", fp)):
-            try:
-                result[name] = fut.result(timeout=max(0.0, deadline - time.monotonic()))
-            except (FutureTimeout, Exception):  # noqa: BLE001
-                result[name] = None
+        weather = pool.submit(fetch_weather, lat2, lon2).result(timeout=TOTAL_BUDGET_SEC)
+    except (FutureTimeout, Exception):  # noqa: BLE001
+        weather = None
     finally:
         pool.shutdown(wait=False)
-    # 둘 다 실패한 결과는 캐시하지 않는다(일시 장애를 30분 굳히지 않기 위해).
-    if result["place"] or result["weather"]:
-        _cache_put(key, result)
-    return result
+    if weather:
+        _cache_put(key, weather)
+    return weather
 
 
 # ---------------------------------------------------------------------------
@@ -330,16 +396,18 @@ def build_opening_line(local: datetime, sky: str | None = None) -> str:
     return f"{intro} {hook}"
 
 
-def build_context(raw: Any, now: datetime | None = None) -> dict | None:
-    """요청 context → {"context_line", "opening_line"}. 시간 맥락조차 없으면 None(기존 폴백 인사 사용)."""
+def build_context(raw: Any, now: datetime | None = None, client_ip: str | None = None) -> dict | None:
+    """요청 context(+요청 IP) → {"context_line", "opening_line"}. 시간 맥락조차 없으면 None(기존 폴백 인사 사용)."""
     parsed = parse_context(raw, now)
     if parsed is None:
         return None
     local: datetime = parsed["local"]
     place = weather = None
-    if parsed["lat2"] is not None:
-        env = lookup_environment(parsed["lat2"], parsed["lon2"])
-        place, weather = env.get("place"), env.get("weather")
+    loc = lookup_ip_location(client_ip)
+    if loc is not None:
+        place = loc["place"]
+        if loc["lat2"] is not None:
+            weather = lookup_weather(loc["lat2"], loc["lon2"])
     parts = [p for p in (time_phrase(local), place, _weather_text(weather)) if p]
     context_line = " · ".join(parts)
     opening = build_opening_line(local, (weather or {}).get("sky"))

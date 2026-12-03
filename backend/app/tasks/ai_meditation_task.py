@@ -8,6 +8,7 @@ WAV→MP3(ffmpeg, 없으면 WAV 그대로) → S3 업로드 → 구간 준비될
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import logging
 import re
@@ -22,6 +23,11 @@ from app.services import agent_guard, ai_meditation_prompts as prompts
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
 logger = logging.getLogger(__name__)
+
+
+def _log_id(session_id: object) -> str:
+    """로그용 세션 식별자 — sha256 앞 8자(SDD-339 L1-23, UUID 원문은 남기지 않는다)."""
+    return hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:8]
 
 TTS_CONCURRENCY = 4
 TTS_TIMEOUT_SEC = 60.0
@@ -296,7 +302,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
     from app.services import ai_meditation_service as svc
 
     if not settings.ai_meditation_enabled:
-        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", session_id, gen, ERR_DISABLED)
+        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_DISABLED)
         _fail(session_id, gen, ERR_DISABLED)
         return {"status": "disabled"}
 
@@ -317,7 +323,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         _title, segments = parse_script(raw)
     except LLMUnavailableError as exc:
         logger.warning("[ai_meditation] 문장 생성 실패: %s", exc)
-        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", session_id, gen, ERR_SCRIPT_FAILED)
+        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_SCRIPT_FAILED)
         _fail(session_id, gen, ERR_SCRIPT_FAILED)
         return {"status": "failed", "error": ERR_SCRIPT_FAILED}
     if not segments:
@@ -359,7 +365,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
                 ]
                 db.commit()
     if failed:
-        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", session_id, gen, ERR_TTS_FAILED)
+        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_TTS_FAILED)
         _fail(session_id, gen, ERR_TTS_FAILED)
         return {"status": "failed", "error": ERR_TTS_FAILED}
 
@@ -368,7 +374,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         if row is not None:
             row.status = "ready"
             db.commit()
-            logger.info("[ai_meditation] 생성 완료 session=%s gen=%s segments=%d", session_id, gen, len(segments))
+            logger.info("[ai_meditation] 생성 완료 session=%s gen=%s segments=%d", _log_id(session_id), gen, len(segments))
     return {"status": "ready", "segments": len(segments)}
 
 

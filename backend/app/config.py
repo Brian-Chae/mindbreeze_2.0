@@ -283,6 +283,8 @@ class Settings(BaseSettings):
     # 대화 응답은 빠른 flash 고정 — 루시용 AGENT_LLM_MODEL(dev=pro)로 넘어가면
     # thinkingBudget=0 미지원으로 400 이 난다(2026-12-03 dev 확인). 응답 0.5초대.
     ai_meditation_text_model: str = "gemini-2.5-flash"
+    # SDD-339: IP→지역 추정용 DB-IP City Lite mmdb 경로(AI_MED_GEOIP_PATH). 비우면 backend/data/dbip-city-lite.mmdb, 파일이 없으면 지명 없이 시간만.
+    ai_med_geoip_path: str = ""
 
     # SDD-231: 예약 클래스 회차가 열리기 전 대기실 입장 허용 구간(시작 예정 시각 기준, 분)
     class_pre_open_entry_lead_minutes: int = 180
