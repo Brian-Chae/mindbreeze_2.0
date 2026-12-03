@@ -347,3 +347,64 @@ def test_QA339C_23_동의_전환_기존_로직_유지(client):
     with patch.object(svc, "_generate_text", side_effect=AssertionError("LLM 호출 금지")):
         r = client.post(f"{BASE}/sessions/{sid}/messages", json={"text": "응"}, headers=m["h"]).json()
     assert r["action"] == "start_meditation" and r["reply"] == prompts.TRANSITION_LINE
+
+
+# ── 루프2 실측 보강: 글 대화 전환 문구·먼저 요청 ───────────────────────
+
+
+def test_QA339C_24_글_프롬프트는_전환_도구_규칙_없음_음성은_있음():
+    text_sys = prompts.build_chat_system("안녕", None, None, live=False)
+    assert "start_meditation" not in text_sys and "시스템이 따로 처리" in text_sys
+    assert "되풀이하지 않는다" in text_sys and "지어내지" in text_sys
+    live_sys = prompts.build_chat_system("안녕", None, None)
+    assert "start_meditation" in live_sys and prompts.TRANSITION_LINE in live_sys
+
+
+def test_QA339C_25_글_대화_모델이_전환_문구를_따라하면_제거(client):
+    m = _member_consented(client, "aim339c-echo@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    out, _ = _say(client, m["h"], sid, "안녕하세요", f"{prompts.TRANSITION_LINE}.")
+    assert prompts.TRANSITION_LINE not in out["reply"] and out["reply"] == svc.CHAT_FALLBACK
+    assert out["action"] is None and out["suggest_meditation"] is False
+
+
+def test_QA339C_26_회원이_먼저_명상을_청하면_3턴_전에도_제안으로_받음(client):
+    assert svc.user_asks_meditation("명상 해보고 싶어요") and svc.user_asks_meditation("명상 한번 해볼래")
+    assert not svc.user_asks_meditation("명상은 별로 하고 싶지 않아") and not svc.user_asks_meditation("오늘 피곤해요")
+    m = _member_consented(client, "aim339c-ask@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    out, g = _say(client, m["h"], sid, "명상 해보고 싶어요", f"좋죠. {OFFER}")
+    assert out["suggest_meditation"] is True and "부드럽게" in g.call_args.args[0]
+    out2, _ = _say(client, m["h"], sid, "아 잠깐 그냥 얘기부터", "네, 편하게 말해요.")  # 이후 거절 흐름은 기존 규칙
+    assert out2["suggest_meditation"] is False
+
+
+# ── 실측 보강 2: 동의+덧붙임, 직접 안내 차단 ──────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text,ok",
+    [("그래, 한번 해볼래. 이 불안한 마음 좀 어떻게 가라앉혀 줘.", True), ("응 좋아요 시작해 주세요", True), ("좋아! 지금 바로 해볼게요", True),
+     ("좋아 근데 먼저 얘기 더 하고 싶어", False), ("아니 더 얘기할래", False), ("그래 어떻게 하는 건데?", False),
+     ("네 좋아요 그런데 오늘은 좀 힘들어서", False), ("글쎄요 잘 모르겠어요", False), ("오늘 발표가 있었어요", False)],
+)
+def test_QA339C_27_제안에_대한_완화된_동의_판정(text, ok):
+    assert svc.is_consent_to_pending_offer(text) is ok
+
+
+def test_QA339C_28_동의_덧붙임도_LLM_없이_전환(client):
+    m = _member_consented(client, "aim339c-consent2@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    for n in range(2):
+        _say(client, m["h"], sid, f"이야기 {n}", "아 그랬구나.")
+    _say(client, m["h"], sid, "피곤해요", f"그렇죠. {OFFER}")
+    with patch.object(svc, "_generate_text", side_effect=AssertionError("LLM 호출 금지")):
+        r = client.post(f"{BASE}/sessions/{sid}/messages", json={"text": "그래, 한번 해볼래. 마음 좀 가라앉혀 줘."}, headers=m["h"]).json()
+    assert r["action"] == "start_meditation" and r["reply"] == prompts.TRANSITION_LINE
+
+
+def test_QA339C_29_글_대화에서_모델이_명상을_직접_안내하면_차단(client):
+    m = _member_consented(client, "aim339c-guide@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    out, _ = _say(client, m["h"], sid, "어떻게 하는 건데?", "편하게 앉아 눈을 감고 숨을 깊게 들이쉬어 보세요.")
+    assert out["reply"] == svc.CHAT_FALLBACK and out["action"] is None
