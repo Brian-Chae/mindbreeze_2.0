@@ -1,0 +1,37 @@
+{
+  "_doc": "SDD-339 동의 판정 공용 표. FE(flow.ts)·BE(ai_meditation_service.py) 테스트가 이 파일을 함께 읽는다. expect: consent=직전 AI 턴이 명상 제안일 때 전환, not=전환 안 함. offer_cases 는 AI 문장이 '명상 제안'인지 판정.",
+  "consent_cases": [
+    {"text": "좋아", "expect": "consent"},
+    {"text": "좋아.", "expect": "consent"},
+    {"text": "응", "expect": "consent"},
+    {"text": "네", "expect": "consent"},
+    {"text": "그래", "expect": "consent"},
+    {"text": "그래 시작하자", "expect": "consent"},
+    {"text": "그래 한번 해보자", "expect": "consent"},
+    {"text": "응 시작해 줘", "expect": "consent"},
+    {"text": "네 명상 해볼게요", "expect": "consent"},
+    {"text": "좋아요 해볼게요", "expect": "consent"},
+    {"text": "그래, 한번 해볼래. 마음 좀 가라앉혀 줘", "expect": "consent"},
+    {"text": "네?", "expect": "not"},
+    {"text": "응?", "expect": "not"},
+    {"text": "어?", "expect": "not"},
+    {"text": "지금?", "expect": "not"},
+    {"text": "바로?", "expect": "not"},
+    {"text": "아니 더 얘기할래", "expect": "not"},
+    {"text": "싫어", "expect": "not"},
+    {"text": "글쎄", "expect": "not"},
+    {"text": "좋은데 오늘은 말고", "expect": "not"},
+    {"text": "좋아 근데 점심 얘기부터", "expect": "not"},
+    {"text": "응 근데 잠깐만", "expect": "not"},
+    {"text": "잠깐만", "expect": "not"}
+  ],
+  "offer_cases": [
+    {"text": "그럼 이제 간단히 명상 한번 해볼까요?", "expect": true},
+    {"text": "많이 고단한 저녁이네요. 그럼 이제 간단히 명상 한번 해볼까요?", "expect": true},
+    {"text": "지금 이야기로 짧은 명상을 만들어 볼까요?", "expect": true},
+    {"text": "명상 해 보신 적 있어요?", "expect": false},
+    {"text": "명상은 처음이세요?", "expect": false},
+    {"text": "그 일 때문에 많이 피곤했어요?", "expect": false},
+    {"text": "오늘 좀 길었나 봐요?", "expect": false}
+  ]
+}
