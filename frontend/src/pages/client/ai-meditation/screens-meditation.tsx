@@ -18,9 +18,10 @@ export function PrepScreen(props: {
   return (
     <>
       <div className="aim-scrim aim-scrim--prep" />
-      <div className="aim-bar"><span /><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button></div>
-      <WaveCanvas mode="speak" breath scale={0.85} seed={6} height={230} />
+      <div className="aim-bar"><span className="aim-micro">AI 명상 / 명상 준비</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button></div>
+      <WaveCanvas mode="speak" breath scale={0.85} seed={6} height={200} />
       <div className="aim-prep">
+        <p className="aim-eye">명상 준비</p>
         <h2>오늘 이야기로<br />명상을 만들고 있어요</h2>
         <div className="aim-heard">{tags.map((t) => <span key={t}>{t}</span>)}</div>
         <div className="aim-mk">
@@ -85,14 +86,28 @@ export function PlayerScreen(props: {
   );
 }
 
-// SDD-339 — 낭독 불러오기 실패 화면(스텁: W-UI 가 시안대로 구현)
+// SDD-339 — 낭독 불러오기 실패 화면(시안 failure). 낭독·배경음악을 함께 멈추고 같은 문장부터 다시 시도한다.
 export interface NarrationFailureProps { sentence: string; retrying: boolean; onRetry: () => void; onHome: () => void }
 export function NarrationFailureScreen(p: NarrationFailureProps) {
   return (
-    <div data-testid="aim-narration-failure">
-      <p>{p.sentence}</p>
-      <button type="button" onClick={p.onRetry} disabled={p.retrying}>다시 시도</button>
-      <button type="button" onClick={p.onHome}>홈으로</button>
-    </div>
+    <>
+      <div className="aim-scrim aim-scrim--med" />
+      <div className="aim-bar"><span className="aim-micro">AI 명상 / 낭독 불러오기 실패</span><span /></div>
+      <WaveCanvas mode="listen" calm scale={0.85} seed={9} height={150} />
+      <div className="aim-mid" data-testid="aim-narration-failure" role="alert">
+        <p className="aim-eye">일시정지</p>
+        <h1 className="aim-h1">낭독을 불러오지 못했어요</h1>
+        <p className="aim-sub">낭독과 배경음악을 함께 멈췄어요. 다시 시도하면 같은 문장부터 이어서 들어요.</p>
+        <div className="aim-mk">
+          <b className="aim-mk-label">멈춘 문장</b>
+          <p className="aim-mk-text">{p.sentence}</p>
+        </div>
+      </div>
+      <div className="aim-spacer" />
+      <div className="aim-bot">
+        <button type="button" className="aim-cta" onClick={p.onRetry} disabled={p.retrying}>{p.retrying ? '불러오고 있어요' : '다시 시도'}</button>
+        <button type="button" className="aim-ghost" onClick={p.onHome}>홈으로</button>
+      </div>
+    </>
   );
 }

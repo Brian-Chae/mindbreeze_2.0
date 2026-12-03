@@ -9,6 +9,7 @@ import { useNotificationStore } from '../../stores/notificationStore';
 import { useReportStore } from '../../stores/reportStore';
 import { term, type TermKey } from '../../lib/terms';
 import { isAiEnabled, isCounselingEnabled } from '../../lib/feature-flags';
+import { isAiMeditationEnabled } from '../../lib/ai-meditation/flag';
 
 interface NavItem {
   to: string;
@@ -36,6 +37,11 @@ export const ICONS = {
     'M16 3.13a4 4 0 0 1 0 7.75',
   ],
   message: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+  // SDD-339: AI 명상(네 갈래 별 + 작은 별) 24px 선 아이콘
+  sparkle: [
+    'M11 3l1.9 5.6L18.5 10.5l-5.6 1.9L11 18l-1.9-5.6L3.5 10.5l5.6-1.9z',
+    'M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z',
+  ],
   report: [
     'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z',
     'M14 2v6h6',
@@ -127,6 +133,7 @@ const ORG_ADMIN_NAV_ITEMS: NavItem[] = [
 const CLIENT_NAV_ITEMS: NavItem[] = [
   { to: '/app', key: 'home', icon: ICONS.home, end: true },
   { to: '/app/classes', key: 'my-class', icon: ICONS.calendar },
+  { to: '/app/ai', label: 'AI 명상', icon: ICONS.sparkle },
   { to: '/app/counseling', key: 'my-counseling', icon: ICONS.users },
   { to: '/app/chat', key: 'chat', icon: ICONS.message },
   { to: '/app/reports', key: 'report', icon: ICONS.report },
@@ -218,7 +225,9 @@ export default function SidebarNav({
           ? ORG_ADMIN_NAV_ITEMS
           : NAV_ITEMS;
   // SDD-219: 상담 비공개 시 상담 항목(/counseling, /app/counseling)을 숨긴다.
-  const navItems = isCounselingEnabled() ? allNavItems : allNavItems.filter((it) => !isCounselingPath(it.to));
+  const counselingItems = isCounselingEnabled() ? allNavItems : allNavItems.filter((it) => !isCounselingPath(it.to));
+  // SDD-339: AI 명상 플래그가 꺼져 있으면 메뉴에서 뺀다.
+  const navItems = isAiMeditationEnabled() ? counselingItems : counselingItems.filter((it) => it.to !== '/app/ai');
   const roleLabel =
     user?.role === 'client' || role === 'client'
       ? '회원 전용'

@@ -6,8 +6,6 @@ import { FEELING_CHIPS, FEELING_MAX } from '../../../lib/ai-meditation/flow';
 import { Icon } from './icons';
 import { WaveCanvas } from './wave-canvas';
 
-const LOGO = '/images/ai-meditation/logo-white.svg';
-
 export function StartScreen(props: {
   name: string; freeLabel: string; notice: string | null; busy: boolean;
   onVoice: () => void; onText: () => void; onClose: () => void;
@@ -16,7 +14,7 @@ export function StartScreen(props: {
     <>
       <div className="aim-scrim aim-scrim--start" />
       <div className="aim-bar">
-        <img src={LOGO} className="aim-logo" alt="MIND BREEZE" />
+        <span className="aim-micro">AI 명상 / 시작</span>
         <button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button>
       </div>
       <WaveCanvas mode="speak" breath scale={0.8} seed={1} height={220} />
@@ -68,7 +66,7 @@ export function DoneScreen(props: {
     <>
       <div className="aim-scrim aim-scrim--end" />
       <div className="aim-bar">
-        <span />
+        <span className="aim-micro">AI 명상 / 마침</span>
         <button type="button" className="aim-ib" aria-label="닫기" onClick={() => props.onHome(feeling)}><Icon name="x" /></button>
       </div>
       <WaveCanvas mode="speak" breath scale={0.8} seed={4} height={190} />
@@ -107,9 +105,10 @@ export function CrisisScreen(props: { onHome: () => void }) {
   return (
     <>
       <div className="aim-scrim aim-scrim--end" />
-      <div className="aim-bar"><span /><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onHome}><Icon name="x" /></button></div>
+      <div className="aim-bar"><span className="aim-micro">AI 명상 / 안전 안내</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onHome}><Icon name="x" /></button></div>
       <div className="aim-spacer" />
       <div className="aim-info">
+        <p className="aim-eye">안전 안내</p>
         <h2>지금은 대화를 멈출게요</h2>
         <p>이야기해 주셔서 고마워요. 혼자 견디지 말고, 지금 바로 사람과 이야기해 보세요. 자살예방 상담전화는 24시간 받아요.</p>
         <a className="aim-tel" href="tel:109">109 전화하기</a>
@@ -125,9 +124,10 @@ export function LimitScreen(props: { onHome: () => void }) {
   return (
     <>
       <div className="aim-scrim aim-scrim--end" />
-      <div className="aim-bar"><span /><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onHome}><Icon name="x" /></button></div>
+      <div className="aim-bar"><span className="aim-micro">AI 명상</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onHome}><Icon name="x" /></button></div>
       <WaveCanvas mode="speak" breath scale={0.8} seed={5} height={190} />
       <div className="aim-info">
+        <p className="aim-eye">무료 체험</p>
         <h2>무료 체험을 모두 쓰셨어요</h2>
         <p>함께해 주셔서 고마워요. 이어서 쓸 수 있는 방법은 곧 안내해 드릴게요.</p>
       </div>
@@ -141,9 +141,10 @@ export function ErrorScreen(props: { message: string; onRetry: () => void; onHom
   return (
     <>
       <div className="aim-scrim aim-scrim--end" />
-      <div className="aim-bar"><span /><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onHome}><Icon name="x" /></button></div>
+      <div className="aim-bar"><span className="aim-micro">AI 명상</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onHome}><Icon name="x" /></button></div>
       <div className="aim-spacer" />
       <div className="aim-info" role="alert">
+        <p className="aim-eye">AI 명상</p>
         <h2>잠시 문제가 생겼어요</h2>
         <p>{props.message}</p>
       </div>
