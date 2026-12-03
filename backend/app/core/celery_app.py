@@ -34,6 +34,8 @@ celery_app = Celery(
         "app.tasks.eeg_raw_task",
         # SDD-285 S1: 종료 회차 feature 정산(기본 쓰기 없음, FEATURE_RECONCILE_APPLY=true 일 때만 적재).
         "app.tasks.feature_reconcile_task",
+        # SDD-338: AI 대화형 맞춤 명상 문장·음성 생성
+        "app.tasks.ai_meditation_task",
     ],
 )
 # INFRA-08: 주기 작업의 단일 소스는 OS cron(배포 시 등록)이다.

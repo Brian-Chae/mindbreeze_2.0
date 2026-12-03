@@ -41,6 +41,7 @@ from app.models.agent import (
     AgentRiskSignal,
 )
 
+from app.models.ai_meditation import AiMeditationSession
 from app.models.normalization_baseline import NormalizationBaseline
 from app.models.normalization_model import NormalizationModel
 from app.models.narrative_cache import NarrativeCache
@@ -112,6 +113,7 @@ __all__ = [
     "PipelineOutbox",
     "RefreshToken",
     "Consent",
+    "AiMeditationSession",
     "OnboardingProgress",
     "ClientCounselorLink",
     "PasswordHistory",
