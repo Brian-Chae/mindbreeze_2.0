@@ -11,7 +11,7 @@ vi.mock('../src/lib/api/ai-meditation', async (original) => ({ ...(await origina
 import { getMobileMenuTabs } from '../src/lib/mobile-menu-swipe';
 import { buildMemberNavItems } from '../src/components/ui-v2/ui-v2-member-sidebar';
 import { AimLayout, AIM_STEPS, type AimStage } from '../src/pages/client/ai-meditation/aim-layout';
-import { ConsentSheet, CrisisScreen, StartScreen } from '../src/pages/client/ai-meditation/screens-entry';
+import { ConsentSheet, CrisisScreen, DoneScreen, StartScreen } from '../src/pages/client/ai-meditation/screens-entry';
 import { TransitionScreen, VoiceScreen } from '../src/pages/client/ai-meditation/screens-talk';
 import { NarrationFailureScreen, PlayerScreen, PrepScreen } from '../src/pages/client/ai-meditation/screens-meditation';
 import { AiMeditationHomeCard } from '../src/pages/client/ai-meditation/home-card';
@@ -167,16 +167,16 @@ describe('SDD-339 루프2 UI', () => {
     render(createElement('div', null,
       createElement('button', { id: 'outside' }, '바깥'),
       createElement(ConsentSheet, { busy: false, error: null, onAgree: () => undefined, onCancel })));
-    const sheetButtons = [...container.querySelectorAll<HTMLButtonElement>('.aim-sheet button')];
+    const sheetButtons = [...container.querySelectorAll<HTMLElement>('.aim-sheet button, .aim-sheet a[href]')];
     expect(document.activeElement).toBe(sheetButtons[0]);
     expect(container.querySelector('#outside')?.hasAttribute('inert')).toBe(true);
-    sheetButtons[1].focus();
+    sheetButtons[sheetButtons.length - 1].focus();
     const bg = container.querySelector('.aim-sheet-bg') as HTMLElement;
     act(() => { bg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(sheetButtons[0]);
     sheetButtons[0].focus();
     act(() => { bg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(sheetButtons[1]);
+    expect(document.activeElement).toBe(sheetButtons[sheetButtons.length - 1]);
     act(() => { bg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(onCancel).toHaveBeenCalledOnce();
     render(createElement('div', null, createElement('button', { id: 'outside' }, '바깥')));
@@ -191,6 +191,46 @@ describe('SDD-339 루프2 UI', () => {
     render(createElement(AiMeditationHomeCard));
     await act(async () => { await Promise.resolve(); });
     expect(container.querySelector('[data-testid="ai-meditation-card"]')?.hasAttribute('aria-label')).toBe(false);
+  });
+  it('L2-14 소감 저장 실패: 안내는 조작부 안·홈으로 바로 위, 두 번째 버튼은 저장하지 않고 홈으로', () => {
+    const onHome = vi.fn(); const onLeave = vi.fn();
+    render(createElement(DoneScreen, { session: null, freeLeft: 2, busy: false, onHome, saveError: '소감을 저장하지 못했어요', onLeaveWithoutSave: onLeave }));
+    const bot = container.querySelector('.aim-bot') as HTMLElement;
+    const fail = bot.querySelector('.aim-savefail');
+    expect(fail?.textContent).toContain('저장하지 못했어요');
+    const btns = [...bot.querySelectorAll('button')];
+    expect(btns.map((b) => b.textContent)).toEqual(['홈으로', '저장하지 않고 홈으로']);
+    expect(fail?.nextElementSibling).toBe(btns[0]);
+    act(() => { btns[1].click(); });
+    expect(onLeave).toHaveBeenCalledOnce();
+    expect(onHome).not.toHaveBeenCalled();
+    render(createElement(DoneScreen, { session: null, freeLeft: 2, busy: false, onHome }));
+    expect(container.querySelector('.aim-savefail')).toBeNull();
+    expect(container.querySelectorAll('.aim-bot button').length).toBe(1);
+  });
+  it('L2-15 동의 시트를 닫으면 [data-start-voice] 로 포커스 복귀', async () => {
+    vi.useFakeTimers();
+    render(createElement(StartScreen, { name: '하늘', freeLabel: '무료 3회', notice: null, busy: false, onVoice: () => undefined, onText: () => undefined, onClose: () => undefined }));
+    render(createElement('div', null,
+      createElement(StartScreen, { name: '하늘', freeLabel: '무료 3회', notice: null, busy: true, onVoice: () => undefined, onText: () => undefined, onClose: () => undefined }),
+      createElement(ConsentSheet, { busy: false, error: null, onAgree: () => undefined, onCancel: () => undefined })));
+    render(createElement(StartScreen, { name: '하늘', freeLabel: '무료 3회', notice: null, busy: false, onVoice: () => undefined, onText: () => undefined, onClose: () => undefined }));
+    act(() => { vi.runAllTimers(); });
+    vi.useRealTimers();
+    expect(document.activeElement).toBe(container.querySelector('[data-start-voice]'));
+  });
+  it('L2-07 동의 시트에 DB-IP 출처 한 줄(링크)', () => {
+    render(createElement(ConsentSheet, { busy: false, error: null, onAgree: () => undefined, onCancel: () => undefined }));
+    const credit = container.querySelector('.aim-credit');
+    expect(credit?.textContent).toContain('지역 추정: IP Geolocation by DB-IP (db-ip.com)');
+    expect(credit?.querySelector('a')?.getAttribute('href')).toBe('https://db-ip.com');
+  });
+  it('L2-13·16 CSS: <1024 에서 조작부 sticky 해제, 가림막(::before) 없음', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/pages/client/ai-meditation/ai-meditation.css', 'utf8');
+    expect(css).not.toMatch(/\.aim-bot::before/);
+    const m = css.match(/@media \(max-width:1023px\)\{([^]*?)\n\}/);
+    expect(m?.[1]).toMatch(/\.aim-bot,\.aim-prep-bot,\.aim-prog\{position:static/);
   });
 });
 

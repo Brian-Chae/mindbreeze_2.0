@@ -26,7 +26,7 @@ export function StartScreen(props: {
       <div className="aim-spacer" />
       {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
       <div className="aim-bot aim-bot--row">
-        <button type="button" className="aim-cta" onClick={props.onVoice} disabled={props.busy}><b><Icon name="mic" /></b>말로 시작하기</button>
+        <button type="button" className="aim-cta" data-start-voice onClick={props.onVoice} disabled={props.busy}><b><Icon name="mic" /></b>말로 시작하기</button>
         <button type="button" className="aim-ghost" onClick={props.onText} disabled={props.busy}><b><Icon name="kbd" /></b>글로 할게요</button>
         <p className="aim-note"><b><Icon name="shield" small /></b>AI와 나누는 대화예요 · {props.freeLabel}</p>
       </div>
@@ -61,7 +61,14 @@ export function ConsentSheet(props: { busy: boolean; error: string | null; onAgr
     const unlock = lockOutside(sheet);
     sheet.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
     // 시작 버튼은 시트가 열린 동안 비활성이라, 닫힌 뒤 다음 틱(활성화 후)에 복귀한다.
-    return () => { unlock(); window.setTimeout(() => { if (opener && opener.isConnected) opener.focus(); }, 0); };
+    // L2-15: 닫힘 후 `[data-start-voice]` 로 포커스(없으면 열기 전 요소).
+    return () => {
+      unlock();
+      window.setTimeout(() => {
+        const start = document.querySelector<HTMLElement>('[data-start-voice]');
+        if (start) start.focus(); else if (opener && opener.isConnected) opener.focus();
+      }, 0);
+    };
   }, []);
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Escape') { e.stopPropagation(); if (!props.busy) cancelRef.current(); return; }
@@ -85,6 +92,7 @@ export function ConsentSheet(props: { busy: boolean; error: string | null; onAgr
         {props.error && <p className="aim-notice" role="alert">{props.error}</p>}
         <button type="button" className="aim-cta" onClick={props.onAgree} disabled={props.busy}>동의하고 시작</button>
         <button type="button" className="aim-ghost" onClick={props.onCancel} disabled={props.busy}>다음에 할게요</button>
+        <p className="aim-credit">지역 추정: <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP (db-ip.com)</a></p>
       </div>
     </div>
   );
@@ -93,6 +101,10 @@ export function ConsentSheet(props: { busy: boolean; error: string | null; onAgr
 export function DoneScreen(props: {
   session: AiMedSession | null; freeLeft: number | null; busy: boolean;
   onHome: (feeling: string) => void;
+  /** 소감 저장 실패 안내(있으면 '홈으로' 바로 위에 표시). */
+  saveError?: string;
+  /** 저장하지 않고 홈으로(저장 실패 시에만 노출되는 두 번째 동작). */
+  onLeaveWithoutSave?: () => void;
 }) {
   const [chip, setChip] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
@@ -132,7 +144,11 @@ export function DoneScreen(props: {
       </div>
       <div className="aim-spacer" />
       <div className="aim-bot">
+        {props.saveError && <p className="aim-savefail" role="alert">{props.saveError}</p>}
         <button type="button" className="aim-cta" disabled={props.busy} onClick={() => props.onHome(feeling)}>홈으로</button>
+        {props.saveError && props.onLeaveWithoutSave && (
+          <button type="button" className="aim-ghost" disabled={props.busy} onClick={props.onLeaveWithoutSave}>저장하지 않고 홈으로</button>
+        )}
         {props.freeLeft !== null && <p className="aim-note">{props.freeLeft > 0 ? `무료 명상이 ${props.freeLeft}회 남았어요` : '무료 명상을 모두 사용했어요'}</p>}
       </div>
     </>

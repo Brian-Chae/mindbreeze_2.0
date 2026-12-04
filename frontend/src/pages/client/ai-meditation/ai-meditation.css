@@ -84,10 +84,9 @@ canvas.aim-pf{display:block;width:100%;pointer-events:none;flex:none}
 .aim-root .aim-h1{font-size:30px;line-height:1.27;letter-spacing:-.04em;font-weight:700;margin:0 0 12px;color:var(--aim-ink)}
 .aim-root .aim-sub{font-size:15px;line-height:1.6;color:var(--aim-body);word-break:keep-all}
 .aim-spacer{flex:1 1 0;min-height:12px}
-/* 하단 조작부: 넘칠 때 내용 위에 붙어 있도록 sticky. 배경은 좌우 끝까지 부드럽게 번지는 가림막(::before) */
+/* 하단 조작부: 데스크톱(≥1024)만 sticky(구분선만, 가림막 없음). 모바일·태블릿은 아래 미디어쿼리에서 일반 흐름 */
 .aim-root{--aim-mx:44px}
 .aim-bot,.aim-prep-bot,.aim-prog{position:sticky;bottom:var(--aim-nav,0px);z-index:2;isolation:isolate}
-.aim-bot::before,.aim-prep-bot::before,.aim-prog::before{content:"";position:absolute;z-index:-1;inset:0 calc(-1 * var(--aim-mx));background:linear-gradient(rgba(16,24,29,0),rgba(16,24,29,.94) 36px);pointer-events:none}
 .aim-bot,.aim-prep-bot{margin:0 var(--aim-mx);display:flex;flex-direction:column;gap:12px;flex:none;border-top:1px solid var(--aim-line);padding:20px 0 24px}
 .aim-bot--row,.aim-prep-bot--row{flex-direction:row;flex-wrap:wrap}
 .aim-bot--row>.aim-cta,.aim-bot--row>.aim-ghost{flex:1 1 0;width:auto;min-width:0}
@@ -103,6 +102,9 @@ canvas.aim-pf{display:block;width:100%;pointer-events:none;flex:none}
 .aim-root .aim-cta:hover:not(:disabled),.aim-root .aim-ghost:hover:not(:disabled){filter:brightness(1.09)}
 .aim-cta b,.aim-ghost b,.aim-note b{display:flex}
 .aim-root .aim-note{font-size:13px;color:var(--aim-muted);text-align:center;margin:4px 0 0;display:flex;gap:6px;justify-content:center;align-items:center}
+.aim-root .aim-savefail{margin:0;padding:10px 14px;border-radius:16px;background:#2b2236;border:1px solid #D2AEFC66;color:var(--aim-lav);font-size:13px;line-height:1.5}
+.aim-root .aim-credit{font-size:11.5px;line-height:1.5;color:var(--aim-muted);margin:4px 0 0}
+.aim-root .aim-credit a{color:var(--aim-lav);text-decoration:underline}
 .aim-root .aim-notice{margin:0 44px 12px;padding:10px 14px;border-radius:16px;background:#2b2236;border:1px solid #D2AEFC66;color:var(--aim-lav);font-size:13px;line-height:1.5;flex:none}
 
 /* 모바일 start 두 버튼은 세로, ≥768 은 가로 */
@@ -234,6 +236,8 @@ canvas.aim-pf{display:block;width:100%;pointer-events:none;flex:none}
 
 /* ── 태블릿 세로(768~1023): 본문 최대 640 + 하단 패널, 왼쪽 메뉴 없음(하단 메뉴) ── */
 @media (max-width:1023px){
+  /* L2-13: 조작부가 본문을 가리지 않도록 sticky 해제 → 본문 아래 일반 흐름, 페이지(.aim-wrap) 스크롤 */
+  .aim-bot,.aim-prep-bot,.aim-prog{position:static;bottom:auto}
   .aim-root .aim-brand em{display:none}
   .aim-wrap{display:block;overflow-y:auto;overflow-x:hidden;padding:0 24px 24px;-webkit-overflow-scrolling:touch}
   .aim-wrap[data-nav="on"]{padding-bottom:120px}
