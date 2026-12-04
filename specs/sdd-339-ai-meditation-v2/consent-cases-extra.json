@@ -19,7 +19,7 @@
   },
   {
    "text": "응, 어떻게 하면 되는지 알려줘",
-   "expect": "not"
+   "expect": "consent"
   },
   {
    "text": "그럼 바로 시작해",
@@ -51,7 +51,7 @@
   },
   {
    "text": "ㅇㅇ 해줘",
-   "expect": "not"
+   "expect": "consent"
   },
   {
    "text": "응 좋아 시작해",
@@ -135,7 +135,7 @@
   },
   {
    "text": "네네",
-   "expect": "not"
+   "expect": "consent"
   },
   {
    "text": "응응 시작해줘",
@@ -227,7 +227,7 @@
   },
   {
    "text": "좋아요 명상 시작해주세요",
-   "expect": "not"
+   "expect": "consent"
   },
   {
    "text": "그래 지금 이야기로 명상 만들어줘",
@@ -235,7 +235,7 @@
   },
   {
    "text": "응 시작 할게",
-   "expect": "not"
+   "expect": "consent"
   },
   {
    "text": "네 시작할게요 고마워요",
@@ -259,7 +259,7 @@
   },
   {
    "text": "응 그럼요",
-   "expect": "not"
+   "expect": "consent"
   },
   {
    "text": "네 맞아요",

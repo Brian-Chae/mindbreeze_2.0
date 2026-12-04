@@ -227,6 +227,12 @@ canvas.aim-pf{display:block;width:100%;pointer-events:none;flex:none}
 /* 하단 메뉴 뒤 흰 그라데이션(밝은 화면용)을 어두운 배경에 맞춘다 */
 .aim-root .ui-v2 .u2-nav-wrap{background:linear-gradient(#11191E00,#11191E 40%)}
 
+/* ── 데스크톱(≥1024) sticky 조작부(L3-03): 무대 하단과 같은 불투명 배경을 무대 전체 폭으로 깔아 뒤로 글자가 비치지 않게 한다.
+   box-shadow 는 스크롤 영역(overflow)을 키우지 않고, clip-path 로 위아래는 조작부 높이만 남긴다. 위쪽 구분선(border-top)은 그대로 둔다. ── */
+@media (min-width:1024px){
+  .aim-bot,.aim-prep-bot,.aim-prog{background:#10181D;box-shadow:0 0 0 100vmax #10181D;clip-path:inset(0 -100vmax)}
+}
+
 /* ── 태블릿 가로·작은 데스크톱(1024~1199): 2단 축소 ── */
 @media (min-width:1024px) and (max-width:1199px){
   .aim-wrap{grid-template-columns:minmax(0,1fr) 260px;gap:16px;padding:0 16px 16px}

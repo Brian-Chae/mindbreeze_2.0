@@ -168,6 +168,102 @@
     {
       "text": "운동 시작할게",
       "expect": "not"
+    },
+    {
+      "text": "네 해 볼게요",
+      "expect": "consent"
+    },
+    {
+      "text": "좋아요 한번 해 볼게요",
+      "expect": "consent"
+    },
+    {
+      "text": "시작해 줘",
+      "expect": "consent"
+    },
+    {
+      "text": "명상 해 볼래",
+      "expect": "consent"
+    },
+    {
+      "text": "알겠어요",
+      "expect": "consent"
+    },
+    {
+      "text": "예 알겠습니다",
+      "expect": "consent"
+    },
+    {
+      "text": "좋아 시작",
+      "expect": "consent"
+    },
+    {
+      "text": "ㅇㅇ",
+      "expect": "consent"
+    },
+    {
+      "text": "ㅇㅋ",
+      "expect": "consent"
+    },
+    {
+      "text": "좋아요 부탁드려요",
+      "expect": "consent"
+    },
+    {
+      "text": "그래 우리 해보자",
+      "expect": "consent"
+    },
+    {
+      "text": "네 좋습니다 진행해 주세요",
+      "expect": "consent"
+    },
+    {
+      "text": "오케이 바로 ㄱㄱ",
+      "expect": "consent"
+    },
+    {
+      "text": "좋아 준비됐어",
+      "expect": "consent"
+    },
+    {
+      "text": "괜찮아요 해볼게요",
+      "expect": "consent"
+    },
+    {
+      "text": "응 해 줘",
+      "expect": "consent"
+    },
+    {
+      "text": "그럼요",
+      "expect": "consent"
+    },
+    {
+      "text": "좋지",
+      "expect": "consent"
+    },
+    {
+      "text": "네 그럼 만들어 주세요",
+      "expect": "consent"
+    },
+    {
+      "text": "괜찮아요 근데 다음에",
+      "expect": "not"
+    },
+    {
+      "text": "괜찮아요",
+      "expect": "not"
+    },
+    {
+      "text": "준비 안 됐어",
+      "expect": "not"
+    },
+    {
+      "text": "시작이 반이래요",
+      "expect": "not"
+    },
+    {
+      "text": "괜찮아요 시간이 없어서요",
+      "expect": "not"
     }
   ],
   "offer_cases": [
@@ -210,6 +306,38 @@
     {
       "text": "호흡 명상만 한 것도 없죠",
       "expect": false
+    },
+    {
+      "text": "명상 한번 해 보시겠어요?",
+      "expect": true
+    },
+    {
+      "text": "짧은 명상 해 보실래요?",
+      "expect": true
+    },
+    {
+      "text": "오늘 이야기로 5분 명상 만들어 드릴까요?",
+      "expect": true
+    },
+    {
+      "text": "명상… 해 볼래요?",
+      "expect": true
+    },
+    {
+      "text": "명상을 같이 해 보면 어떨까요?",
+      "expect": true
+    },
+    {
+      "text": "명상 한번 해 보실래요? 짧게 해 드릴게요.",
+      "expect": true
+    },
+    {
+      "text": "명상 해 보셨어요?",
+      "expect": false
+    },
+    {
+      "text": "지금 얘기로 짧은 명상을 만들어 볼까요?",
+      "expect": true
     }
   ]
 }

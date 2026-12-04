@@ -30,6 +30,14 @@ describe('FE·BE 판정 차이 0', () => {
       .concat([]).length + offers.filter((c) => isMeditationOffer(c.text) !== c.expect).length;
     expect(diffs).toBe(0);
   });
+  it('L3b: 도구 수락 — 동의인데 \'괜찮\'·\'됐\' 이 들어간 말은 거절이 아니다', () => {
+    expect(hasRefusalMarker('괜찮아요 해볼게요')).toBe(false);
+    expect(hasRefusalMarker('좋아 준비됐어')).toBe(false);
+    expect(hasRefusalMarker('괜찮아요')).toBe(true);
+    expect(hasRefusalMarker('괜찮아요 근데 다음에')).toBe(true);
+    expect(hasRefusalMarker('됐어요')).toBe(true);
+    expect(hasRefusalMarker('준비 안 됐어')).toBe(true);
+  });
   it('되묻기·대조는 차단 표지', () => {
     expect(hasRefusalMarker('네?')).toBe(true);
     expect(hasRefusalMarker('네 근데 좀 이따가요')).toBe(true);

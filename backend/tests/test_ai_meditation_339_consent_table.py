@@ -13,9 +13,12 @@ from app.services import ai_meditation_service as svc
 from tests.test_ai_meditation_338 import BASE, _flag_on  # noqa: F401
 from tests.test_ai_meditation_339_context import OFFER, _create, _member_consented, _say
 
-_TABLE = json.loads((Path(__file__).resolve().parents[2] / "specs" / "sdd-339-ai-meditation-v2" / "consent-cases.json").read_text(encoding="utf-8"))
-_CONSENT = [(c["text"], c["expect"] == "consent") for c in _TABLE["consent_cases"]]
-_OFFERS = [(c["text"], bool(c["expect"])) for c in _TABLE["offer_cases"]]
+_SPEC_DIR = Path(__file__).resolve().parents[2] / "specs" / "sdd-339-ai-meditation-v2"
+# 공용표 + 차등 확장표(consent-cases-extra.json) 모두 읽는다 — FE 차등 테스트와 같은 입력.
+_TABLES = [json.loads((_SPEC_DIR / n).read_text(encoding="utf-8")) for n in ("consent-cases.json", "consent-cases-extra.json")]
+_TABLE = _TABLES[0]
+_CONSENT = [(c["text"], c["expect"] == "consent") for t in _TABLES for c in t["consent_cases"]]
+_OFFERS = [(c["text"], bool(c["expect"])) for t in _TABLES for c in t["offer_cases"]]
 
 
 @pytest.mark.parametrize("text,expected", _CONSENT)
@@ -125,3 +128,10 @@ def test_QA339T_11_거절_뒤_회원이_분명히_시작을_청하면_되묻지_
     with patch.object(svc, "_generate_text", side_effect=AssertionError("LLM 호출 금지")):
         r = client.post(f"{BASE}/sessions/{sid}/messages", json={"text": "그래, 한번 해볼래. 마음이 복잡해서"}, headers=m["h"]).json()
     assert r["action"] == "start_meditation" and r["reply"] == prompts.TRANSITION_LINE
+
+
+def test_QA339T_L3b_제안_문장은_NUDGE_중_하나를_그대로_말하도록_프롬프트에_지시():
+    system = prompts.build_chat_system()
+    for line in prompts.NUDGE_LINES:
+        assert line in system, line
+        assert svc._looks_like_offer(line), line

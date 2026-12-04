@@ -415,14 +415,18 @@ def _stop_for_safety(db: DBSession, row: AiMeditationSession) -> None:
     db.commit()
 
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")  # '명상… 해 볼래요?' 처럼 말줄임표 뒤는 같은 문장
 def log_id(session_id: Any) -> str:
     """로그용 세션 식별자 — UUID 원문 대신 sha256 앞 8자(SDD-339 L1-23)."""
     return hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:8]
 
 
 _OFFER_HINTS = ("명상",)
-_OFFER_ASKS = ("볼까요", "할까요", "해볼래", "해 볼래", "해볼까", "해 볼까", "어때요", "어떠세요")
+_OFFER_ASKS = (
+    "볼까요", "할까요", "해볼래", "해 볼래", "해볼까", "해 볼까", "어때요", "어떠세요",
+    # 존댓말·제공형(SDD-339 L3b): '해 보시겠어요?', '만들어 드릴까요?', '해 볼래요?', '어떨까요?'
+    "볼래요", "보실래요", "보시겠어요", "보실까요", "드릴까요", "드릴게요", "어떨까요", "해보실", "해 보실", "해보시겠", "해 보시겠",
+)
 
 
 # '명상 해 보신 적 있어요?' 같은 경험·취향 질문은 제안이 아니다.
@@ -446,6 +450,8 @@ _AFFIRM_WORDS = frozenset(
         "해볼래", "해볼래요", "해볼게", "해볼게요", "해보자", "해봐요", "해요", "해줘", "해주세요", "하자", "할래", "할래요",
         "할게", "할게요", "부탁해", "부탁해요", "오케이", "ok", "okay", "콜", "물론", "물론이죠", "당연하지", "당연하죠",
         "명상", "명상을", "명상해", "명상할래", "명상하자", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게", "좋은데",
+        "알겠어요", "알겠습니다", "알겠어", "그럼요", "좋지", "좋지요", "시작", "시작해주세요", "네네", "예예", "넵넵", "ㅇㅇ", "ㅇ", "ㄱㄱ",
+        "만들어줘", "만들어주세요", "진행해", "진행해줘", "진행해주세요", "진행해요", "부탁드려요", "부탁드립니다", "준비완료",
     }
 )
 _AFFIRM_FILLERS = frozenset({"명상", "명상을", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게"})
@@ -456,9 +462,28 @@ _REFUSE_MARKERS = (
 )
 
 
+# 보조용언 띄어쓰기 정규화('해 볼게요→해볼게요', '해 줘→해줘', '만들어 주세요→만들어주세요') — 낱말 분리 전에 적용한다.
+_AUX_SPACE = re.compile(r"(해|만들어)\s+(볼게요|볼게|볼래요|볼래|볼까요|볼까|보자|봐요|봐|줘|주세요|줄래요|줄래)")
+# '준비됐어' 의 '됐'은 거절 표지('됐어요')와 겹치므로 한 낱말로 바꿔 둔다.
+_READY_RE = re.compile(r"준비\s*됐(어요|어|습니다)?")
+_HOWTO_RE = re.compile(r"^어떻게 (하면|해야|하는)( \S+){0,4} (알려줘|알려주세요|알려줄래|알려줄래요|가르쳐줘|가르쳐주세요)$")
+
+
+def _prep(text: str) -> str:
+    """판정 전 정규화 — 소문자화·보조용언 붙이기·'준비됐어'·'괜찮아요 해볼게요' 의 앞 '괜찮아요'(뒤가 동의/행동 낱말일 때만 제거)."""
+    raw = _AUX_SPACE.sub(r"\1\2", (text or "").strip().lower())
+    raw = _READY_RE.sub("준비완료", raw)
+    head, _, tail = raw.partition(" ")
+    if head.strip(".,!~") in ("괜찮아요", "괜찮아", "괜찮습니다") and tail:
+        nxt = _PUNCT.sub(" ", tail).split()
+        if nxt and (nxt[0] in _AFFIRM_WORDS or nxt[0] in CONSENT_ACTIONS):
+            raw = tail
+    return raw
+
+
 def is_clear_consent(text: str) -> bool:
     """직전 명상 제안에 대한 완결 동의인지 — 정규화 후 사전 규칙. 애매하면 False(되묻기)."""
-    raw = (text or "").strip().lower()
+    raw = _prep(text)
     if not raw or len(raw) > 30:
         return False
     if any(m in raw for m in _REFUSE_MARKERS) or "?" in raw or "？" in raw:
@@ -475,6 +500,7 @@ CONSENT_HEADS = frozenset(
     {
         "좋아", "좋아요", "좋죠", "좋습니다", "좋은데", "응", "응응", "웅", "네", "넵", "넹", "예", "어", "그래", "그래요", "그럼", "그러자",
         "오케이", "ok", "okay", "콜", "물론", "물론이죠", "당연하지", "당연하죠", "부탁해", "부탁해요",
+        "알겠어요", "알겠습니다", "알겠어", "그럼요", "좋지", "좋지요", "네네", "예예", "넵넵", "ㅇㅇ", "ㅇ",
     }
 )
 # 첫 낱말 뒤에 '하겠다'는 뜻을 분명히 하는 낱말(요청·청유·의지). '해요'·'해' 처럼 일반 서술에도 쓰이는 낱말은 넣지 않는다.
@@ -483,19 +509,21 @@ CONSENT_ACTIONS = frozenset(
         "시작하자", "시작해", "시작해요", "시작해줘", "시작해줄래", "시작할래", "시작할게", "시작할게요", "시작해볼래", "시작해볼게", "시작해볼까",
         "해볼래", "해볼래요", "해볼게", "해볼게요", "해볼까", "해볼까요", "해보자", "해봐요", "해봐", "해줘", "해주세요", "하자", "할래", "할래요",
         "할게", "할게요", "가자", "가볼까", "갈래", "부탁해", "부탁해요", "만들어줘", "만들어줄래", "만들어봐",
+        "시작해주세요", "해주세요", "만들어주세요", "만들어줄래요", "진행해", "진행해줘", "진행해주세요", "진행해요", "진행할게요", "ㄱㄱ", "부탁드려요", "부탁드립니다", "준비완료",
     }
 )
 # 동의와 행동 낱말 사이에 끼는 지시어·군더더기.
-CONSENT_FILLERS = frozenset({"명상", "명상을", "명상이", "명상도", "그거", "그걸", "그것", "그럼", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게", "좀", "일단"})
+CONSENT_FILLERS = frozenset({"명상", "명상을", "명상이", "명상도", "그거", "그걸", "그것", "그럼", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게", "좀", "일단", "우리"})
 _CONSENT_LIMIT = 80
 
 
 def _words(text: str) -> list[str]:
     """소문자화 → 구두점·공백으로 분리한 낱말 목록."""
-    return [w for w in _PUNCT.sub(" ", (text or "").strip().lower()).split() if w]
+    return [w for w in _PUNCT.sub(" ", _prep(text)).split() if w]
 
 
 def _has_blocker(raw: str) -> bool:
+    raw = _prep(raw)
     return any(m in raw for m in _REFUSE_MARKERS) or any(m in raw for m in _CONTRAST_MARKERS) or "?" in raw or "？" in raw
 
 
@@ -512,6 +540,8 @@ def _head_then_action(words: list[str]) -> bool:
         i += 1
     if i == len(rest):
         return True  # '네 명상', '응 지금 바로' 처럼 동의 + 군더더기뿐
+    if rest[i] == "시작":
+        return i == len(rest) - 1  # '좋아 시작' 은 동의, '응 시작 전에 물 좀' 은 아니다
     return rest[i] in CONSENT_ACTIONS
 
 
@@ -522,10 +552,17 @@ def is_consent_to_pending_offer(text: str) -> bool:
     """
     if is_clear_consent(text):
         return True
-    raw = (text or "").strip().lower()
+    raw = _prep(text)
     if not raw or len(raw) > _CONSENT_LIMIT or _has_blocker(raw):
         return False
-    return _head_then_action(_words(raw))
+    words = _words(raw)
+    if _head_then_action(words):
+        return True
+    # 제안 직후 '응, 어떻게 하면 되는지 알려줘' — 방법을 묻는 것은 해 보겠다는 뜻이다(앞의 동의 낱말은 있어도 없어도 됨).
+    i = 0
+    while i < len(words) and words[i] in CONSENT_HEADS:
+        i += 1
+    return bool(_HOWTO_RE.match(" ".join(words[i:])))
 
 
 _PROMISE_RE = re.compile(r"(명상[을를]?\s*(만들어\s*(볼게|드릴게|줄게|볼까)|만들게|시작할게|시작해\s*볼게|시작해\s*드릴게|준비할게)|(만들어|시작해)\s*볼게요)")
