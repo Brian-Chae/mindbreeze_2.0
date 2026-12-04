@@ -154,6 +154,7 @@ _cache_lock = threading.Lock()
 _reader_lock = threading.Lock()
 _reader: Any = None
 _reader_path: str | None = None
+_reader_mtime: float | None = None  # 파일 교체(update_dbip.sh) 감지용 — 바뀌면 다시 연다
 
 
 def _http_get_json(url: str, timeout: float = EXTERNAL_TIMEOUT_SEC) -> Any:
@@ -267,19 +268,25 @@ def _geoip_path() -> str:
 
 
 def _get_reader() -> Any:
-    """mmdb 리더(프로세스 1개 재사용). 파일이 없거나 열 수 없으면 None — 조용한 폴백."""
-    global _reader, _reader_path
+    """mmdb 리더(프로세스 1개 재사용). 파일이 없거나 열 수 없으면 None — 조용한 폴백.
+
+    파일 mtime 이 바뀌면(월간 DB 교체) 백엔드 재시작 없이 다시 연다.
+    """
+    global _reader, _reader_path, _reader_mtime
     path = _geoip_path()
     with _reader_lock:
-        if _reader is not None and _reader_path == path:
-            return _reader
-        if not os.path.isfile(path):
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            _reader, _reader_path, _reader_mtime = None, None, None
             return None
+        if _reader is not None and _reader_path == path and _reader_mtime == mtime:
+            return _reader
         try:
             import maxminddb  # 지연 import — 미설치 환경에서도 서비스는 뜬다
 
             _reader = maxminddb.open_database(path)
-            _reader_path = path
+            _reader_path, _reader_mtime = path, mtime
             return _reader
         except Exception as exc:  # noqa: BLE001
             logger.info("[ai_meditation] 지역 DB 열기 실패: %s", type(exc).__name__)
@@ -287,13 +294,13 @@ def _get_reader() -> Any:
 
 
 def reset_reader() -> None:
-    global _reader, _reader_path
+    global _reader, _reader_path, _reader_mtime
     with _reader_lock:
-        _reader, _reader_path = None, None
+        _reader, _reader_path, _reader_mtime = None, None, None
 
 
 def _place_from_record(rec: dict) -> tuple[str | None, float | None, float | None]:
-    """DB-IP 레코드 → (한글 지명, lat2, lon2). 대한민국이 아니면 지명 없이 좌표만(날씨용)."""
+    """DB-IP 레코드 → (한글 지명, lat2, lon2). 대한민국이 아니면 전부 None(지명·날씨 생략)."""
     loc = rec.get("location") or {}
     lat, lon = _finite_number(loc.get("latitude")), _finite_number(loc.get("longitude"))
     lat2 = round(lat, 2) if lat is not None and -90 <= lat <= 90 else None
@@ -302,7 +309,8 @@ def _place_from_record(rec: dict) -> tuple[str | None, float | None, float | Non
         lat2 = lon2 = None
     country = ((rec.get("country") or {}).get("iso_code") or "").upper()
     if country != "KR":
-        return None, lat2, lon2
+        # VPN·로밍 등 해외 IP — 지명도 날씨도 쓰지 않는다(엉뚱한 곳의 날씨를 인사에 쓰지 않게). 시간만 쓴다.
+        return None, None, None
     subs = rec.get("subdivisions") or []
     region_en = ""
     if subs and isinstance(subs[0], dict):
@@ -396,8 +404,65 @@ def build_opening_line(local: datetime, sky: str | None = None) -> str:
     return f"{intro} {hook}"
 
 
-def build_context(raw: Any, now: datetime | None = None, client_ip: str | None = None) -> dict | None:
-    """요청 context(+요청 IP) → {"context_line", "opening_line"}. 시간 맥락조차 없으면 None(기존 폴백 인사 사용)."""
+# 날씨 백그라운드 조회 — 세션 생성 응답을 막지 않는다(SDD-339 L2-10).
+_pending: dict[str, tuple[float, dict]] = {}
+_pending_lock = threading.Lock()
+_bg_slots = threading.BoundedSemaphore(8)  # 동시 백그라운드 조회 상한 — 넘으면 날씨 없이 간다
+PENDING_TTL_SEC = 15 * 60
+
+
+def _fetch_in_background(lat2: float, lon2: float, session_key: str | None) -> bool:
+    """날씨를 별도 스레드에서 가져와 캐시에 넣고, 세션이 있으면 '다음 메시지에 반영할 날씨'로 남긴다. 시작했으면 True."""
+    if not _bg_slots.acquire(blocking=False):
+        return False
+
+    def run() -> None:
+        try:
+            weather = fetch_weather(lat2, lon2)
+            if weather:
+                _cache_put((lat2, lon2), weather)
+                if session_key:
+                    with _pending_lock:
+                        now = time.monotonic()
+                        for k in [k for k, (t, _) in _pending.items() if now - t > PENDING_TTL_SEC]:
+                            _pending.pop(k, None)
+                        _pending[session_key] = (now, weather)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("[ai_meditation] 날씨 백그라운드 생략: %s", type(exc).__name__)
+        finally:
+            _bg_slots.release()
+
+    try:
+        threading.Thread(target=run, name="aim-weather", daemon=True).start()
+    except Exception:  # noqa: BLE001
+        _bg_slots.release()
+        return False
+    return True
+
+
+def take_pending_weather(session_key: str) -> dict | None:
+    """백그라운드로 채워진 날씨를 한 번만 꺼낸다(없으면 None)."""
+    with _pending_lock:
+        hit = _pending.pop(session_key, None)
+    if hit and time.monotonic() - hit[0] <= PENDING_TTL_SEC:
+        return hit[1]
+    return None
+
+
+def context_line_with_weather(context_line: str, weather: dict) -> str:
+    """이미 저장된 context_line(시간·지명)에 날씨 문구를 덧붙인다."""
+    text = _weather_text(weather)
+    if not text or text in context_line or any(b in text for b in prompts.FORBIDDEN_WORDS):
+        return context_line
+    return f"{context_line} · {text}" if context_line else text
+
+
+def build_context(raw: Any, now: datetime | None = None, client_ip: str | None = None, session_key: str | None = None) -> dict | None:
+    """요청 context(+요청 IP) → {"context_line", "opening_line"}. 시간 맥락조차 없으면 None(기존 폴백 인사 사용).
+
+    시간·(국내 IP 의) 지명은 즉시 만든다. 날씨는 캐시 히트일 때만 바로 쓰고, 미스면 백그라운드로 채워
+    session_key 로 `take_pending_weather` 가 넘겨받는다 — 세션 생성 응답에 외부 호출 대기를 넣지 않는다.
+    """
     parsed = parse_context(raw, now)
     if parsed is None:
         return None
@@ -407,7 +472,9 @@ def build_context(raw: Any, now: datetime | None = None, client_ip: str | None =
     if loc is not None:
         place = loc["place"]
         if loc["lat2"] is not None:
-            weather = lookup_weather(loc["lat2"], loc["lon2"])
+            weather = _cache_get((loc["lat2"], loc["lon2"]))
+            if weather is None:
+                _fetch_in_background(loc["lat2"], loc["lon2"], session_key)
     parts = [p for p in (time_phrase(local), place, _weather_text(weather)) if p]
     context_line = " · ".join(parts)
     opening = build_opening_line(local, (weather or {}).get("sky"))

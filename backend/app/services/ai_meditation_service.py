@@ -54,7 +54,7 @@ MAX_UTTERANCE_ITEMS = 20
 MAX_UTTERANCE_CHARS = 2000
 
 CRISIS_NOTICE = f"지금 많이 힘드시군요. {prompts.CRISIS_LINE}에 바로 연락해 보세요. 언제든 이어서 이야기할 수 있어요."
-CHAT_FALLBACK = "그랬군요. 조금 더 이야기해 줄래요?"
+CHAT_FALLBACK = "조금 더 이야기해 줄래요?"
 
 
 class AiMeditationError(Exception):
@@ -190,9 +190,10 @@ def create_session(
         raise AiMeditationError(403, "AI_MED_CONSENT_REQUIRED", "AI 대화 동의가 필요합니다.")
     if _used_count(db, uid) >= max(0, int(settings.ai_meditation_free_sessions)):
         raise AiMeditationError(402, "AI_MED_FREE_LIMIT", "무료 체험을 모두 쓰셨어요.")
-    # 외부 호출(날씨, 최대 약 1.5초)이 DB 트랜잭션 안에서 길어지지 않게 행 생성 전에 끝낸다.
+    # 맥락은 시간만으로 즉시 만든다. 날씨는 캐시 히트일 때만 바로 쓰고, 미스면 백그라운드로 채워 다음 메시지·토큰 때 반영한다(SDD-339 L2-10).
+    new_id = uuid.uuid4()
     try:
-        built = med_context.build_context(context, client_ip=client_ip) if context is not None else None
+        built = med_context.build_context(context, client_ip=client_ip, session_key=str(new_id)) if context is not None else None
     except Exception as exc:  # noqa: BLE001 — 맥락은 부가 기능, 어떤 실패도 세션 생성을 막지 않는다.
         logger.info("[ai_meditation] 맥락 생략: %s", type(exc).__name__)
         built = None
@@ -200,7 +201,7 @@ def create_session(
     if built:
         transcript.append({"role": "meta", "context_line": built["context_line"], "opening_line": built["opening_line"], "at": _now().isoformat()})
     row = AiMeditationSession(
-        id=uuid.uuid4(),
+        id=new_id,
         user_id=uid,
         mode=mode,
         status=STATUS_TALKING,
@@ -381,6 +382,7 @@ def issue_live_token(db: DBSession, user_id: str | uuid.UUID, session_id: str) -
     _require_talking(row)
     if (row.live_token_count or 0) >= MAX_LIVE_TOKENS:
         raise AiMeditationError(429, "AI_MED_TOKEN_LIMIT", "다시 연결할 수 있는 횟수를 넘었어요.")
+    _merge_pending_weather(db, row)
     body, expire = build_token_request_body(
         opening_line=session_opening_line(row), context_line=session_context_line(row)
     )
@@ -424,7 +426,7 @@ _OFFER_ASKS = ("볼까요", "할까요", "해볼래", "해 볼래", "해볼까",
 
 
 # '명상 해 보신 적 있어요?' 같은 경험·취향 질문은 제안이 아니다.
-_NOT_OFFER_HINTS = ("보신 적", "해 보셨", "해보셨", "처음", "해본 적", "해 본 적", "경험", "알고", "뭐예요", "뭔가요")
+_NOT_OFFER_HINTS = ("보신 적", "해 보셨", "해보셨", "처음이세요", "처음이에요", "처음인가요", "처음이신가요", "처음 해", "해본 적", "해 본 적", "경험", "알고", "뭐예요", "뭔가요")
 
 
 def _looks_like_offer(text: str) -> bool:
@@ -466,22 +468,64 @@ def is_clear_consent(text: str) -> bool:
     return bool(words) and all(w in _AFFIRM_WORDS for w in words) and any(w not in _AFFIRM_FILLERS for w in words)
 
 
-# 제안에 대한 답일 때만 쓰는 완화된 동의 — 동의 + 덧붙임("그래, 한번 해볼래. 마음 좀 가라앉혀 줘")도 전환으로 본다.
-_CONSENT_STARTS = ("좋", "그래", "응", "웅", "네", "넵", "넹", "예", "어", "오케이", "ok", "콜", "물론", "당연", "시작", "해볼", "해 볼", "해보", "해 보", "할래", "할게", "하자", "부탁")
-_CONSENT_CUES = ("해볼래", "해 볼래", "해볼게", "해 볼게", "해보자", "해 보자", "시작", "좋아", "좋죠", "좋은데", "그래", "할래", "할게", "하자", "응", "네", "부탁", "해줘", "해 줘")
-_CONTRAST_MARKERS = ("근데", "그런데", "하지만", "그치만", "먼저", "우선", "그전에", "그 전에", "?", "？")
+# 제안에 대한 답일 때만 쓰는 완화된 동의 — 낱말 단위 판정(SDD-339 L3).
+# 부분 문자열 일치는 쓰지 않는다('그래서'⊃'그래', '응급실'⊃'응', '시작이'⊃'시작'). 공백으로 나눈 낱말이 어휘와 정확히 같아야 한다.
+# FE `flow.ts` 의 CONSENT_HEADS·ACTION_WORDS·CONSENT_FILLERS 는 아래 세 집합과 같은 목록이다(공용 표 consent-cases.json 으로 고정).
+CONSENT_HEADS = frozenset(
+    {
+        "좋아", "좋아요", "좋죠", "좋습니다", "좋은데", "응", "응응", "웅", "네", "넵", "넹", "예", "어", "그래", "그래요", "그럼", "그러자",
+        "오케이", "ok", "okay", "콜", "물론", "물론이죠", "당연하지", "당연하죠", "부탁해", "부탁해요",
+    }
+)
+# 첫 낱말 뒤에 '하겠다'는 뜻을 분명히 하는 낱말(요청·청유·의지). '해요'·'해' 처럼 일반 서술에도 쓰이는 낱말은 넣지 않는다.
+CONSENT_ACTIONS = frozenset(
+    {
+        "시작하자", "시작해", "시작해요", "시작해줘", "시작해줄래", "시작할래", "시작할게", "시작할게요", "시작해볼래", "시작해볼게", "시작해볼까",
+        "해볼래", "해볼래요", "해볼게", "해볼게요", "해볼까", "해볼까요", "해보자", "해봐요", "해봐", "해줘", "해주세요", "하자", "할래", "할래요",
+        "할게", "할게요", "가자", "가볼까", "갈래", "부탁해", "부탁해요", "만들어줘", "만들어줄래", "만들어봐",
+    }
+)
+# 동의와 행동 낱말 사이에 끼는 지시어·군더더기.
+CONSENT_FILLERS = frozenset({"명상", "명상을", "명상이", "명상도", "그거", "그걸", "그것", "그럼", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게", "좀", "일단"})
+_CONSENT_LIMIT = 80
+
+
+def _words(text: str) -> list[str]:
+    """소문자화 → 구두점·공백으로 분리한 낱말 목록."""
+    return [w for w in _PUNCT.sub(" ", (text or "").strip().lower()).split() if w]
+
+
+def _has_blocker(raw: str) -> bool:
+    return any(m in raw for m in _REFUSE_MARKERS) or any(m in raw for m in _CONTRAST_MARKERS) or "?" in raw or "？" in raw
+
+
+_CONTRAST_MARKERS = ("근데", "그런데", "하지만", "그치만", "먼저", "우선", "그전에", "그 전에")
+
+
+def _head_then_action(words: list[str]) -> bool:
+    """첫 낱말이 동의 어휘이고, 군더더기를 건너뛴 다음 낱말이 행동 어휘(또는 끝)인가."""
+    if not words or words[0] not in CONSENT_HEADS:
+        return False
+    rest = words[1:]
+    i = 0
+    while i < len(rest) and (rest[i] in CONSENT_FILLERS or rest[i] in CONSENT_HEADS):  # '응 좋아요 시작해 주세요' 처럼 동의가 겹쳐도 된다
+        i += 1
+    if i == len(rest):
+        return True  # '네 명상', '응 지금 바로' 처럼 동의 + 군더더기뿐
+    return rest[i] in CONSENT_ACTIONS
 
 
 def is_consent_to_pending_offer(text: str) -> bool:
-    """직전 AI 턴이 명상 제안일 때, 회원 답이 동의인지 — 엄격 판정 + 동의로 시작하는 짧은 덧붙임 허용. 거절·되묻기·조건은 아님."""
+    """직전 AI 턴이 명상 제안일 때, 회원 답이 동의인지 — 낱말 단위. 거절·되묻기·조건·잡담은 아님.
+
+    ① 완결 동의(모든 낱말이 동의 어휘) 또는 ② 첫 낱말이 동의 어휘 + 바로 뒤(군더더기 제외)가 행동 어휘('그래, 한번 해볼래. 마음 좀…' 처럼 뒤에 덧붙임 허용).
+    """
     if is_clear_consent(text):
         return True
     raw = (text or "").strip().lower()
-    if not raw or len(raw) > 80:
+    if not raw or len(raw) > _CONSENT_LIMIT or _has_blocker(raw):
         return False
-    if any(m in raw for m in _REFUSE_MARKERS) or any(m in raw for m in _CONTRAST_MARKERS):
-        return False
-    return raw.lstrip(" .,!~…").startswith(_CONSENT_STARTS) and any(c in raw for c in _CONSENT_CUES)
+    return _head_then_action(_words(raw))
 
 
 _PROMISE_RE = re.compile(r"(명상[을를]?\s*(만들어\s*(볼게|드릴게|줄게|볼까)|만들게|시작할게|시작해\s*볼게|시작해\s*드릴게|준비할게)|(만들어|시작해)\s*볼게요)")
@@ -492,22 +536,26 @@ def _looks_like_transition_promise(reply: str) -> bool:
     return bool(_PROMISE_RE.search(reply))
 
 
-_EXPLICIT_START = ("해볼래", "해 볼래", "해볼게", "해 볼게", "해보자", "해 보자", "시작해", "시작하자", "시작할래", "시작할게")
+_EXPLICIT_CUES = frozenset({"명상", "명상을", "명상이", "그거", "그걸", "그럼", "한번"})
 
 
 def explicit_start_after_offer(items: list[dict], text: str) -> bool:
-    """이미 명상을 권한 적이 있는 대화에서 회원이 뒤늦게 '그래, 한번 해볼래'처럼 분명히 시작을 청하는가.
+    """이미 명상을 권한 적이 있는 대화에서 회원이 뒤늦게 '그럼 명상 해볼래'처럼 분명히 시작을 청하는가.
 
-    직전 AI 턴이 제안이 아니어도(거절 뒤 재제안 대기 중) 회원 의사가 분명하면 되묻지 않고 전환한다. 되묻기·거절·조건은 제외.
+    '명상' 또는 지시어(그거·그럼·한번)가 있고, 첫 낱말이 동의/요청이며, 행동 낱말이 있을 때만(SDD-339 L3: '시작해서·해볼래' 잡담 제외).
+    되묻기·거절·조건은 제외.
     """
     if not any(i.get("role") == "ai" and i.get("offer") for i in items):
         return False
     raw = (text or "").strip().lower()
-    if not raw or len(raw) > 60 or "?" in raw or "？" in raw:
+    if not raw or len(raw) > 60 or _has_blocker(raw):
         return False
-    if any(m in raw for m in _REFUSE_MARKERS) or any(m in raw for m in _CONTRAST_MARKERS):
+    words = _words(raw)
+    if not words or not any(w in _EXPLICIT_CUES for w in words):
         return False
-    return any(c in raw for c in _EXPLICIT_START)
+    if words[0] not in CONSENT_HEADS and words[0] not in CONSENT_ACTIONS and words[0] not in _EXPLICIT_CUES:
+        return False
+    return any(w in CONSENT_ACTIONS for w in words)
 
 
 _GUIDE_CUES = ("눈을 감", "눈을 살짝", "숨을 들이", "숨을 깊", "코끝", "호흡에 집중", "숨결", "어깨의 힘", "어깨에 힘", "자세를 편", "편안하게 앉")
@@ -589,10 +637,22 @@ def _chat_contents(transcript: list[dict], new_text: str, opening_line: str | No
 _ASK_VERBS = ("하고 싶", "해보고 싶", "해 보고 싶", "해볼래", "해 볼래", "할래", "해줘", "해 줘", "하자", "해보자", "해 보자", "해볼게", "해 볼게")
 
 
+_HELP_CUES = ("뭐 아는 거", "뭐 아는거", "아는 거 있", "아는거 있", "어떻게 하면", "도와줘", "도와 줘", "도와주")
+
+
+def _asks_for_help(t: str) -> bool:
+    """회원이 해결 방법·도움을 청하는 말인가 — '방법'은 물음·요청 맥락일 때만('방법이 없어요' 같은 푸념은 제외)."""
+    if any(c in t for c in _HELP_CUES):
+        return True
+    return "방법" in t and any(k in t for k in ("?", "？", "있을까", "있어", "있나", "알려", "좀", "뭐"))
+
+
 def user_asks_meditation(text: str) -> bool:
-    """회원이 먼저 명상을 해 보고 싶다고 말했는가 — 이 경우엔 횟수와 상관없이 제안으로 받아 준다."""
+    """회원이 먼저 명상 또는 도움을 청했는가 — 이 경우엔 횟수와 상관없이 제안으로 받아 준다."""
     t = (text or "").strip()
-    return "명상" in t and any(v in t for v in _ASK_VERBS) and not any(m in t for m in _REFUSE_MARKERS)
+    if any(m in t for m in _REFUSE_MARKERS):
+        return False
+    return ("명상" in t and any(v in t for v in _ASK_VERBS)) or _asks_for_help(t)
 
 
 _WRAP_CUES = (
@@ -624,9 +684,9 @@ def offer_state(transcript: list[dict], user_text: str = "") -> dict:
     signal = wrap_signal([str(i.get("text", "")) for i in items if i.get("role") == "user"] + [user_text or ""])
     offer_idx = [k for k, i in enumerate(items) if i.get("role") == "ai" and i.get("offer")]
     if len(offer_idx) >= prompts.MAX_OFFERS:
-        return {"allowed": False, "nudge": False, "force": False, "n": n}
+        return {"allowed": False, "nudge": False, "force": False, "n": n, "promote": False}
     if user_asks_meditation(user_text):
-        return {"allowed": True, "nudge": True, "force": True, "n": n}
+        return {"allowed": True, "nudge": True, "force": True, "n": n, "promote": False}
     if not offer_idx:
         return {
             # 최소 3번 + 마무리 신호가 있을 때만(신호가 없어도 NUDGE_AFTER_TURNS 이후엔 허용)
@@ -634,18 +694,27 @@ def offer_state(transcript: list[dict], user_text: str = "") -> dict:
             "nudge": n >= prompts.NUDGE_AFTER_TURNS,
             "force": n >= prompts.FORCE_AFTER_TURNS,
             "n": n,
+            # 제안 금지 턴(신호 없음)에 모델이 명상을 말했을 때: 최소 턴을 채웠다면 삭제 대신 제안으로 승격한다.
+            "promote": n >= prompts.MIN_USER_TURNS_BEFORE_OFFER,
         }
     since = sum(1 for i in items[offer_idx[-1] + 1 :] if i.get("role") == "user") + 1
-    return {"allowed": since >= prompts.REOFFER_GAP_TURNS + 1 and signal, "nudge": False, "force": False, "n": n}
+    gap_ok = since >= prompts.REOFFER_GAP_TURNS + 1
+    return {"allowed": gap_ok and signal, "nudge": False, "force": False, "n": n, "promote": False}
 
 
-def _phase_note(state: dict) -> str:
+def nudge_line(transcript: list[dict]) -> str:
+    """제안 문장 — 회원 답 수로 돌려 가며 고른다(템플릿처럼 들리지 않게). 결정적이라 테스트 가능."""
+    n = sum(1 for i in transcript if i.get("role") == "user")
+    return prompts.NUDGE_LINES[n % len(prompts.NUDGE_LINES)]
+
+
+def _phase_note(state: dict, nudge: str = prompts.NUDGE_LINE) -> str:
     if not state["allowed"]:
         return "(이번 턴 진행 안내: 지금은 명상 이야기를 꺼내지 않는다. 대화를 이어 간다.)"
     if state["nudge"]:
         return (
             f"(이번 턴 진행 안내: 회원 답을 {state['n']}번 들었다. 이번 답에서 직전 말에 먼저 짧게 반응한 뒤, "
-            f'부드럽게 "{prompts.NUDGE_LINE}" 처럼 명상을 권한다.)'
+            f'부드럽게 "{nudge}" 처럼 명상을 권한다.)'
         )
     early = (
         " 아직 이른 편이다. 기본은 이야기를 이어 가고, 회원의 답이 짧아졌거나 지친 기색이 뚜렷하거나 이야기가 일단락됐을 때만 지금 권한다."
@@ -654,7 +723,7 @@ def _phase_note(state: dict) -> str:
     )
     return (
         f"(이번 턴 진행 안내: 회원 답을 {state['n']}번 들었다. 마음·몸 상태가 드러났고 대화가 한숨 돌리는 지점이면 "
-        f'"{prompts.NUDGE_LINE}" 처럼 자연스럽게 잇는다. 아니면 조금 더 이야기를 나눈다.{early})'
+        f'"{nudge}" 처럼 자연스럽게 잇는다. 아니면 조금 더 이야기를 나눈다.{early})'
     )
 
 
@@ -662,6 +731,42 @@ def _strip_offer_sentences(reply: str) -> str:
     """제안이 허용되지 않는 턴에 모델이 명상을 권했다면 그 문장만 덜어 낸다."""
     kept = [s for s in _SENTENCE_SPLIT.split(reply.strip()) if not _looks_like_offer(s)]
     return " ".join(kept).strip()
+
+
+def _clean_reply(reply: str, row: AiMeditationSession) -> str:
+    """글 대화 모델 답 정리 — 금지어·직접 안내·전환 문구·죽은 약속 제거(SDD-339)."""
+    reply = agent_guard.sanitize(reply, fallback=CHAT_FALLBACK)
+    if _looks_like_guidance(reply):
+        # 글 대화에서 AI 가 명상을 직접 안내하면 안 된다(SDD-339 #3). 안내 문장은 버리고 일상 대화로 돌린다.
+        logger.info("[ai_meditation] 글 대화 직접 안내 차단 session=%s", log_id(row.id))
+        reply = CHAT_FALLBACK
+    if prompts.TRANSITION_LINE in reply:
+        # 글 대화에서 모델이 전환 문구를 따라 말해도 제안 없이 생성이 시작되는 것처럼 보이면 안 된다.
+        reply = reply.replace(prompts.TRANSITION_LINE, "").strip(" .,\n") or CHAT_FALLBACK
+    if _looks_like_transition_promise(reply):
+        # 전환은 서버가 동의를 판정해서만 한다 — 모델이 약속만 하고 화면이 안 넘어가는 죽은 약속 제거.
+        kept = [x for x in _SENTENCE_SPLIT.split(reply) if not _looks_like_transition_promise(x)]
+        reply = " ".join(kept).strip(" .,\n") or CHAT_FALLBACK
+    return reply
+
+
+def _merge_pending_weather(db: DBSession, row: AiMeditationSession) -> None:
+    """세션 생성 때 캐시 미스였던 날씨가 백그라운드에서 채워졌다면 context_line 에 반영한다(문자열만 저장).
+
+    프로세스 안 메모리에서만 넘겨받는다 — 다른 프로세스가 처리하면 날씨 없이 간다(날씨는 부가 정보).
+    """
+    weather = med_context.take_pending_weather(str(row.id))
+    if not weather:
+        return
+    items = list(row.transcript or [])
+    for k, item in enumerate(items):
+        if item.get("role") == "meta" and item.get("context_line"):
+            merged = med_context.context_line_with_weather(str(item["context_line"]), weather)
+            if merged != item["context_line"]:
+                items[k] = {**item, "context_line": merged}
+                row.transcript = items
+                db.commit()
+            return
 
 
 def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text: str) -> dict:
@@ -694,34 +799,38 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
             "action": "start_meditation",
         }
 
+    _merge_pending_weather(db, row)
+    transcript_now = list(row.transcript or [])
+    nudge = nudge_line(transcript_now)
     try:
-        state = offer_state(list(row.transcript or []), text)
-        reply = _generate_text(
-            prompts.build_chat_system(session_opening_line(row), session_context_line(row), _phase_note(state), live=False),
-            _chat_contents(list(row.transcript or []), text, session_opening_line(row)),
-            temperature=0.8,
-            max_tokens=512,
-        )
+        state = offer_state(transcript_now, text)
+        system = prompts.build_chat_system(session_opening_line(row), session_context_line(row), _phase_note(state, nudge), live=False)
+        contents = _chat_contents(transcript_now, text, session_opening_line(row))
+        reply = _generate_text(system, contents, temperature=0.8, max_tokens=512)
+        reply = _clean_reply(reply, row)
+        if not state["allowed"] and _looks_like_offer(reply):
+            if state.get("promote"):
+                # 제안 금지 턴이라도 모델이 이미 명상을 권했다면 문장을 지우지 않고 그 턴을 '제안'으로 승격한다
+                # (지우면 회원이 '좋아'라고 답해도 전환이 없는 죽은 순간이 된다 — SDD-339 L2-11).
+                state = {**state, "allowed": True}
+            elif state["n"] < prompts.MIN_USER_TURNS_BEFORE_OFFER:
+                # 너무 이른 턴 — 명상 이야기를 빼고 한 번만 다시 만든다.
+                retry = _generate_text(
+                    prompts.build_chat_system(session_opening_line(row), session_context_line(row), _phase_note({**state, "allowed": False}), live=False)
+                    + "\n(방금 답에 명상 이야기가 섞였다. 이번엔 명상을 언급하지 말고 상대 말에만 반응한다.)",
+                    contents,
+                    temperature=0.8,
+                    max_tokens=512,
+                )
+                reply = _clean_reply(retry, row)
     except LLMUnavailableError:
         db.rollback()
         raise AiMeditationError(503, "AI_MED_LLM_UNAVAILABLE", "지금은 대답하기 어려워요. 잠시 뒤 다시 시도해 주세요.")
 
-    reply = agent_guard.sanitize(reply, fallback=CHAT_FALLBACK)
-    if _looks_like_guidance(reply):
-        # 글 대화에서 AI 가 명상을 직접 안내하면 안 된다(SDD-339 #3). 안내 문장은 버리고 일상 대화로 돌린다.
-        logger.info("[ai_meditation] 글 대화 직접 안내 차단 session=%s", log_id(row.id))
-        reply = CHAT_FALLBACK
-    if prompts.TRANSITION_LINE in reply:
-        # 글 대화에서 모델이 전환 문구를 따라 말해도 제안 없이 생성이 시작되는 것처럼 보이면 안 된다.
-        reply = reply.replace(prompts.TRANSITION_LINE, "").strip(" .,\n") or CHAT_FALLBACK
-    if _looks_like_transition_promise(reply):
-        # 전환은 서버가 동의를 판정해서만 한다 — 모델이 약속만 하고 화면이 안 넘어가는 죽은 약속 제거.
-        kept = [x for x in _SENTENCE_SPLIT.split(reply) if not _looks_like_transition_promise(x)]
-        reply = " ".join(kept).strip(" .,\n") or CHAT_FALLBACK
     if not state["allowed"] and _looks_like_offer(reply):
         reply = _strip_offer_sentences(reply) or CHAT_FALLBACK
     elif state["force"] and not _looks_like_offer(reply):
-        reply = f"{reply} {prompts.NUDGE_LINE}"
+        reply = f"{reply} {nudge}"
     suggest = state["allowed"] and _looks_like_offer(reply)
     ai_item: dict = {"role": "ai", "text": reply}
     if suggest:
@@ -809,7 +918,8 @@ def make_plan(
     if not user_items:
         raise AiMeditationError(422, "AI_MED_EMPTY_TALK", "먼저 오늘 이야기를 들려 주세요.")
     # P0: 마지막 발화의 안전 검사가 끝나기 전에는 만들지 않는다.
-    if last_turn_id and not any(i.get("turn_id") == last_turn_id for i in user_items):
+    # AI 단독 턴이 마지막이어도 통과한다 — 그 턴이 저장돼 있다면 그 앞의 회원 발화는 이미 모두 저장·안전검사를 마친 것이다(항목은 순서대로 쌓인다).
+    if last_turn_id and not any(i.get("turn_id") == last_turn_id for i in transcript if i.get("role") != "meta"):
         raise AiMeditationError(409, "AI_MED_TURN_PENDING", "마지막 이야기를 저장하는 중이에요. 잠시 뒤 다시 시도해 주세요.")
     if any(agent_risk.detect(str(i.get("text", ""))) for i in user_items):
         _stop_for_safety(db, row)
