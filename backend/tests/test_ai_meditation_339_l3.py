@@ -226,3 +226,8 @@ def test_QA339L3_14_제안_문장_변형은_모두_제안_판정이고_회전한
     seen = {svc.nudge_line([{"role": "user", "text": "x"}] * n) for n in range(4)}
     assert seen == set(prompts.NUDGE_LINES)
     assert "군요" not in svc.CHAT_FALLBACK
+
+
+def test_QA339L3_15_회원이_명상_같이_해볼까요_라고_청해도_선요청():
+    assert svc.user_asks_meditation("마음을 가라앉히는 명상을 같이 해볼까요?")
+    assert not svc.user_asks_meditation("명상은 좀 어려워요")
