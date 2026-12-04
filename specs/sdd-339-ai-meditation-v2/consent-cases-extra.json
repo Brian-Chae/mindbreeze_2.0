@@ -1,0 +1,355 @@
+{
+ "_doc": "SDD-339 L3 차등 확장표. 기대값은 BE(is_consent_to_pending_offer·_looks_like_offer)를 실제 실행해 산출. FE·BE 테스트 모두 consent-cases.json 과 함께 읽는다.",
+ "consent_cases": [
+  {
+   "text": "응 그냥 해줘",
+   "expect": "not"
+  },
+  {
+   "text": "네 일단 해볼게요",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아 같이 해보자",
+   "expect": "consent"
+  },
+  {
+   "text": "그래 그렇게 하자",
+   "expect": "consent"
+  },
+  {
+   "text": "응, 어떻게 하면 되는지 알려줘",
+   "expect": "not"
+  },
+  {
+   "text": "그럼 바로 시작해",
+   "expect": "consent"
+  },
+  {
+   "text": "네 근데 좀 이따가요",
+   "expect": "not"
+  },
+  {
+   "text": "좋아 명상해줘",
+   "expect": "not"
+  },
+  {
+   "text": "좋아요 일단 시작해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "네 지금 바로 해볼게요",
+   "expect": "consent"
+  },
+  {
+   "text": "응 명상 해볼래",
+   "expect": "consent"
+  },
+  {
+   "text": "오케이 한번 해보자",
+   "expect": "consent"
+  },
+  {
+   "text": "ㅇㅇ 해줘",
+   "expect": "not"
+  },
+  {
+   "text": "응 좋아 시작해",
+   "expect": "consent"
+  },
+  {
+   "text": "그래 그거 해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "좋은데 해볼까",
+   "expect": "consent"
+  },
+  {
+   "text": "네 부탁해요",
+   "expect": "consent"
+  },
+  {
+   "text": "콜 시작하자",
+   "expect": "consent"
+  },
+  {
+   "text": "물론이죠 해볼게요",
+   "expect": "consent"
+  },
+  {
+   "text": "당연하죠",
+   "expect": "consent"
+  },
+  {
+   "text": "응 먼저 점심 얘기부터",
+   "expect": "not"
+  },
+  {
+   "text": "네 우선 물 좀 마시고요",
+   "expect": "not"
+  },
+  {
+   "text": "좋아 그전에 잠깐만",
+   "expect": "not"
+  },
+  {
+   "text": "그래 나중에 할게",
+   "expect": "not"
+  },
+  {
+   "text": "아니요 괜찮아요",
+   "expect": "not"
+  },
+  {
+   "text": "싫어요 별로",
+   "expect": "not"
+  },
+  {
+   "text": "네 못 하겠어요",
+   "expect": "not"
+  },
+  {
+   "text": "그만할래",
+   "expect": "not"
+  },
+  {
+   "text": "응 이제 시작해줘 고마워",
+   "expect": "consent"
+  },
+  {
+   "text": "네 같이 해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "그래 일단 명상 시작할게",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아 그거 한번 해봐",
+   "expect": "consent"
+  },
+  {
+   "text": "어 그래 해보자",
+   "expect": "consent"
+  },
+  {
+   "text": "네네",
+   "expect": "not"
+  },
+  {
+   "text": "응응 시작해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아좋아",
+   "expect": "consent"
+  },
+  {
+   "text": "응 해요",
+   "expect": "consent"
+  },
+  {
+   "text": "네 해요",
+   "expect": "consent"
+  },
+  {
+   "text": "네 오늘 일 많이 해요",
+   "expect": "not"
+  },
+  {
+   "text": "응 가자",
+   "expect": "consent"
+  },
+  {
+   "text": "그래 갈래",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아 가볼까",
+   "expect": "consent"
+  },
+  {
+   "text": "네 만들어줘",
+   "expect": "consent"
+  },
+  {
+   "text": "응 만들어봐",
+   "expect": "consent"
+  },
+  {
+   "text": "그럼 만들어줄래",
+   "expect": "consent"
+  },
+  {
+   "text": "그래 시작해볼까",
+   "expect": "consent"
+  },
+  {
+   "text": "오케이 그럼 지금 해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "응 나 명상 좋아해",
+   "expect": "not"
+  },
+  {
+   "text": "네 명상 처음이에요",
+   "expect": "not"
+  },
+  {
+   "text": "그래서 어떻게 되는데",
+   "expect": "not"
+  },
+  {
+   "text": "그래도 해볼게",
+   "expect": "not"
+  },
+  {
+   "text": "응급상황이에요",
+   "expect": "not"
+  },
+  {
+   "text": "네가 해줘",
+   "expect": "not"
+  },
+  {
+   "text": "좋아ㅎㅎ 해보자",
+   "expect": "consent"
+  },
+  {
+   "text": "응ㅋㅋ 시작해",
+   "expect": "consent"
+  },
+  {
+   "text": "네 명상해줘 부탁해요",
+   "expect": "not"
+  },
+  {
+   "text": "좋아요 명상 시작해주세요",
+   "expect": "not"
+  },
+  {
+   "text": "그래 지금 이야기로 명상 만들어줘",
+   "expect": "not"
+  },
+  {
+   "text": "응 시작 할게",
+   "expect": "not"
+  },
+  {
+   "text": "네 시작할게요 고마워요",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아 한 번 해볼래",
+   "expect": "consent"
+  },
+  {
+   "text": "OK 해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "Okay 해보자",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아 그렇게 해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "응 그럼요",
+   "expect": "not"
+  },
+  {
+   "text": "네 맞아요",
+   "expect": "not"
+  },
+  {
+   "text": "맞아 해줘",
+   "expect": "not"
+  },
+  {
+   "text": "네 해주세요 지금 바로 부탁해요",
+   "expect": "consent"
+  },
+  {
+   "text": "응 아무거나 해줘",
+   "expect": "not"
+  },
+  {
+   "text": "네 오늘은 쉬고 싶어요",
+   "expect": "not"
+  },
+  {
+   "text": "그래 명상이 도움이 될까",
+   "expect": "not"
+  },
+  {
+   "text": "응 방법 좀 알려줘",
+   "expect": "not"
+  },
+  {
+   "text": "네 시작해 줘 그리고 짧게 해줘",
+   "expect": "consent"
+  },
+  {
+   "text": "좋아 그런데 시간이 없어",
+   "expect": "not"
+  },
+  {
+   "text": "좋아 해봐 해봐",
+   "expect": "consent"
+  }
+ ],
+ "offer_cases": [
+  {
+   "text": "명상 한번 해볼까요?",
+   "expect": true
+  },
+  {
+   "text": "오늘은 명상 어때요?",
+   "expect": true
+  },
+  {
+   "text": "명상 해 보신 적 있어요?",
+   "expect": false
+  },
+  {
+   "text": "명상을 만들어 볼까요? 아니면 더 얘기할까요?",
+   "expect": true
+  },
+  {
+   "text": "많이 힘드셨겠어요. 숨 고르기 명상 해볼래요?",
+   "expect": true
+  },
+  {
+   "text": "명상 경험 있으세요?",
+   "expect": false
+  },
+  {
+   "text": "명상이 뭔가요?",
+   "expect": false
+  },
+  {
+   "text": "오늘 어땠어요?",
+   "expect": false
+  },
+  {
+   "text": "지금 명상 할까요?",
+   "expect": true
+  },
+  {
+   "text": "점심은 드셨어요? 그럼 명상 한번 해 볼까요?",
+   "expect": true
+  },
+  {
+   "text": "명상 처음이세요? 짧게 해볼까요?",
+   "expect": false
+  },
+  {
+   "text": "명상 알고 계세요?",
+   "expect": false
+  }
+ ]
+}

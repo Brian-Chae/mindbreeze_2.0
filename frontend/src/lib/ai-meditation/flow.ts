@@ -123,64 +123,92 @@ export const SUGGEST_AFTER_TURNS = 4;
 /** 전환 안내 고정 문구 — 백엔드 프롬프트(TRANSITION_LINE)와 같은 문장. */
 export const TRANSITION_LINE = '좋아요, 지금 이야기로 명상을 만들어 볼게요';
 
-/** 동의 어휘(핵심). 이 중 하나는 있어야 '동의'로 본다. */
-const CONSENT_TOKENS: ReadonlySet<string> = new Set([
-  '응', '응응', '어', '어어', '네', '넵', '넹', '예', '그래', '그래요', '그러자', '좋아', '좋아요', '좋아용', '좋지', '좋지요', '좋네', '좋네요',
-  '좋습니다', '시작', '시작해', '시작해요', '시작하자', '시작할게', '시작할게요', '시작해줘', '시작해주세요', '시작할래', '시작할래요',
-  '하자', '해', '해요', '해줘', '해주세요', '해볼게', '해볼게요', '해볼래', '해볼래요', '해보자', '해봐요', '해봅시다', '만들어', '만들어줘',
-  '만들어주세요', '오케이', '오케', 'ok', 'okay', 'ㅇㅇ', 'ㅇㅋ', '콜', '부탁해', '부탁해요', '부탁드려요', '그럼요', '당연하죠', '네네', '예예',
+// ── 동의 판정: BE(`ai_meditation_service.py`)가 원본이다. 목록·규칙을 글자 그대로 맞춘다 ──
+// 차등 테스트(tests/ai-meditation-339-consent-parity.test.ts)가 consent-cases(-extra).json 으로 FE·BE 결과 차이 0 을 고정한다.
+// 정규화: 소문자화 후 공백·구두점·'ㅎㅋㅠㅜ' 를 구분자로 낱말 분리(BE `_PUNCT`).
+const PUNCT = /[\s.,!?…~·"'“”‘’()\[\]{}<>:;\-–—/^ㅎㅋㅠㅜ]+/g;
+/** 완결 동의에 쓰이는 낱말 — 문장의 모든 낱말이 여기에 속할 때만 동의(BE `_AFFIRM_WORDS`). */
+const AFFIRM_WORDS: ReadonlySet<string> = new Set([
+  '좋아', '좋아요', '좋죠', '좋습니다', '좋아좋아', '응', '응응', '웅', '네', '넵', '넹', '예', '어', '그래', '그래요',
+  '그러자', '그럼', '시작하자', '시작해', '시작해요', '시작해줘', '시작할래', '시작할게', '시작해볼래', '시작해볼게',
+  '해볼래', '해볼래요', '해볼게', '해볼게요', '해보자', '해봐요', '해요', '해줘', '해주세요', '하자', '할래', '할래요',
+  '할게', '할게요', '부탁해', '부탁해요', '오케이', 'ok', 'okay', '콜', '물론', '물론이죠', '당연하지', '당연하죠',
+  '명상', '명상을', '명상해', '명상할래', '명상하자', '지금', '바로', '이제', '한번', '한', '번', '같이', '그렇게', '좋은데',
 ]);
-/** 단독으로는 동의가 아닌 보조 어휘('지금', '바로' 등). 동의 어휘와 함께일 때만 허용. */
-const FILLER_TOKENS: ReadonlySet<string> = new Set(['바로', '지금', '그럼', '한번', '좀', '그냥', '명상', '명상을', '명상해', '이제', '그거', '그걸', '이걸', '줘', '주세요']);
-/**
- * 동의 어휘 바로 뒤(보조 어휘만 건너뜀)에 와야 '행동 요청'으로 보는 낱말. 부분 문자열 일치가 아니라 낱말 전체 일치.
- * '해요'·'해'는 평서문('요가 매일 해요')과 구분되지 않아 뒤따르는 행동 요청에서는 제외한다.
- */
-const ACTION_WORDS: ReadonlySet<string> = new Set([
-  '시작', '시작해', '시작해요', '시작하자', '시작할게', '시작할게요', '시작해줘', '시작해주세요', '시작할래', '시작할래요',
-  '하자', '해볼게', '해볼게요', '해볼래', '해볼래요', '해볼까', '해볼까요', '해보자', '해봐요', '해봅시다', '해줘', '해주세요',
-  '만들어', '만들어줘', '만들어주세요', '부탁해', '부탁해요', '부탁드려요', '가자', '가요', '가볼까', '가볼까요',
+/** 군더더기만으로는 동의가 아니다(BE `_AFFIRM_FILLERS`). */
+const AFFIRM_FILLERS: ReadonlySet<string> = new Set(['명상', '명상을', '지금', '바로', '이제', '한번', '한', '번', '같이', '그렇게']);
+/** 거절·보류 표지 — 하나라도 있으면 동의가 아니다(BE `_REFUSE_MARKERS`, 부분 문자열 포함). */
+const REFUSE_MARKERS = [
+  '아니', '싫', '말고', '안할', '안 할', '안해', '안 해', '더 얘기', '더 이야기', '얘기 더', '이야기 더', '나중', '다음에',
+  '그만', '잠깐', '잠시', '아직', '괜찮', '됐', '별로', '못', 'no',
+];
+/** 대조·선행 조건 표지(BE `_CONTRAST_MARKERS`). */
+const CONTRAST_MARKERS = ['근데', '그런데', '하지만', '그치만', '먼저', '우선', '그전에', '그 전에'];
+/** BE `CONSENT_HEADS` — 첫 낱말 동의 어휘. */
+const CONSENT_HEADS: ReadonlySet<string> = new Set([
+  '좋아', '좋아요', '좋죠', '좋습니다', '좋은데', '응', '응응', '웅', '네', '넵', '넹', '예', '어', '그래', '그래요', '그럼', '그러자',
+  '오케이', 'ok', 'okay', '콜', '물론', '물론이죠', '당연하지', '당연하죠', '부탁해', '부탁해요',
 ]);
-/** 거절·보류·추가 질문 표지. 하나라도 있으면 동의가 아니다. */
-const REFUSAL_STEMS = ['근데', '그런데', '그치만', '하지만', '말고', '잠깐', '잠시', '더 얘기', '더 이야기', '싫', '글쎄', '나중', '아직', '다음에', '하지 마', '하지마', '안 할', '안할', '안 해', '안해', '됐어', '됐고', '못 하', '못하'];
+/** BE `CONSENT_ACTIONS` — 동의 뒤 행동 요청 낱말(낱말 전체 일치). */
+const CONSENT_ACTIONS: ReadonlySet<string> = new Set([
+  '시작하자', '시작해', '시작해요', '시작해줘', '시작해줄래', '시작할래', '시작할게', '시작할게요', '시작해볼래', '시작해볼게', '시작해볼까',
+  '해볼래', '해볼래요', '해볼게', '해볼게요', '해볼까', '해볼까요', '해보자', '해봐요', '해봐', '해줘', '해주세요', '하자', '할래', '할래요',
+  '할게', '할게요', '가자', '가볼까', '갈래', '부탁해', '부탁해요', '만들어줘', '만들어줄래', '만들어봐',
+]);
+/** BE `CONSENT_FILLERS` — 동의와 행동 낱말 사이의 지시어·군더더기. */
+const CONSENT_FILLERS: ReadonlySet<string> = new Set([
+  '명상', '명상을', '명상이', '명상도', '그거', '그걸', '그것', '그럼', '지금', '바로', '이제', '한번', '한', '번', '같이', '그렇게', '좀', '일단',
+]);
+const CLEAR_CONSENT_LIMIT = 30;
+const CONSENT_LIMIT = 80;
 
-function normalizeUtterance(text: string): string {
-  return text.toLowerCase().replace(/[.,!~…"'’“”()]/g, ' ').replace(/\s+/g, ' ').trim();
+function splitWords(text: string): string[] {
+  return text.trim().toLowerCase().replace(PUNCT, ' ').split(' ').filter(Boolean);
 }
 
-/** 거절·보류·되묻기 표지가 있는가(도구 호출 수락 판정에도 쓴다). */
+/** 거절·대조·되묻기('?') 표지가 있는가(BE `_has_blocker`; 도구 호출 수락 판정에도 쓴다). */
 export function hasRefusalMarker(text: string): boolean {
-  const t = normalizeUtterance(text);
-  if (/[?？]/.test(t)) return true; // '네?' '지금?' 같은 되묻기·추가 질문
-  if (REFUSAL_STEMS.some((m) => t.includes(m))) return true;
-  return t.split(' ').some((tok) => tok === '아니' || tok.startsWith('아니요') || tok.startsWith('아니야') || tok === '아냐' || tok === '노');
+  const raw = text.trim().toLowerCase();
+  return REFUSE_MARKERS.some((m) => raw.includes(m)) || CONTRAST_MARKERS.some((m) => raw.includes(m)) || /[?？]/.test(raw);
+}
+
+/** BE `is_clear_consent` — 30자 이하, 거절·'?' 없고, 모든 낱말이 동의 어휘이며 군더더기만이 아닐 때. */
+function isClearConsent(text: string): boolean {
+  const raw = text.trim().toLowerCase();
+  if (!raw || raw.length > CLEAR_CONSENT_LIMIT) return false;
+  if (REFUSE_MARKERS.some((m) => raw.includes(m)) || /[?？]/.test(raw)) return false;
+  const words = splitWords(raw);
+  return words.length > 0 && words.every((w) => AFFIRM_WORDS.has(w)) && words.some((w) => !AFFIRM_FILLERS.has(w));
+}
+
+/** BE `_head_then_action` — 첫 낱말이 동의 어휘, 군더더기·겹친 동의를 건너뛴 다음이 행동 어휘(또는 끝). */
+function headThenAction(words: string[]): boolean {
+  if (words.length === 0 || !CONSENT_HEADS.has(words[0])) return false;
+  const rest = words.slice(1);
+  let i = 0;
+  while (i < rest.length && (CONSENT_FILLERS.has(rest[i]) || CONSENT_HEADS.has(rest[i]))) i += 1;
+  if (i === rest.length) return true;
+  return CONSENT_ACTIONS.has(rest[i]);
 }
 
 /**
- * 직전 명상 제안에 대한 '완결된 동의' 발화인가(FE·BE 공용 표: specs/sdd-339-ai-meditation-v2/consent-cases.json).
- * 되묻기(물음표)·거절·보류 표지가 있으면 false. 동의 어휘만 있거나, 동의 어휘로 시작하고 행동 요청이 이어지면 true.
+ * 직전 명상 제안에 대한 '완결된 동의' 발화인가 — BE `is_consent_to_pending_offer` 와 같은 알고리즘·어휘.
+ * 공용 표: specs/sdd-339-ai-meditation-v2/consent-cases.json · consent-cases-extra.json.
  */
 export function isConsentUtterance(text: string): boolean {
-  const t = normalizeUtterance(text);
-  if (!t || hasRefusalMarker(t)) return false;
-  const tokens = t.split(' ');
-  if (tokens.length > 10) return false;
-  // 낱말 단위 판정: '그래서'⊃'그래', '응급실'⊃'응', '시작이'⊃'시작' 같은 부분 일치는 동의가 아니다.
-  const strong = tokens.filter((x) => CONSENT_TOKENS.has(x));
-  if (strong.length > 0 && tokens.every((x) => CONSENT_TOKENS.has(x) || FILLER_TOKENS.has(x))) return true;
-  // '그래, 한번 해볼래. 마음 좀 가라앉혀 줘' · '그럼 해볼까' — 동의(또는 '그럼')로 시작하고 바로 이어 행동 요청
-  if (!CONSENT_TOKENS.has(tokens[0]) && tokens[0] !== '그럼') return false;
-  const next = tokens.slice(1).find((x) => !FILLER_TOKENS.has(x));
-  return next !== undefined && ACTION_WORDS.has(next);
+  if (isClearConsent(text)) return true;
+  const raw = text.trim().toLowerCase();
+  if (!raw || raw.length > CONSENT_LIMIT || hasRefusalMarker(raw)) return false;
+  return headThenAction(splitWords(raw));
 }
 
-/** AI 문장이 '명상을 해 볼까요?' 식 제안인가 — 마지막 문장이 권유 어미이고 명상을 말할 때만(일반 질문은 제외). */
+const OFFER_HINTS = ['명상'];
+const OFFER_ASKS = ['볼까요', '할까요', '해볼래', '해 볼래', '해볼까', '해 볼까', '어때요', '어떠세요'];
+/** '명상 해 보신 적 있어요?' 같은 경험·취향 질문은 제안이 아니다. */
+const NOT_OFFER_HINTS = ['보신 적', '해 보셨', '해보셨', '처음이세요', '처음이에요', '처음인가요', '처음이신가요', '처음 해', '해본 적', '해 본 적', '경험', '알고', '뭐예요', '뭔가요'];
+
+/** AI 문장이 명상을 권하는 말인가 — BE `_looks_like_offer` 와 같은 규칙(한 문장 안에 명상 + 권유 어미, 경험 질문 제외). */
 export function isMeditationOffer(aiText: string): boolean {
-  const t = aiText.trim();
-  if (!t.includes('명상')) return false;
-  const last = (t.split(/(?<=[?？.!])\s*/).filter(Boolean).pop() ?? t).trim();
-  if (!last.includes('명상') && !/(만들어|해 ?볼|시작)/.test(last)) return false;
-  // '명상을 해 볼까요, 아니면 이야기를 더 할까요?' — 쉼표로 나뉜 절 중 하나가 권유로 끝나면 제안
-  return last.split(/[,，]/).some((clause) => OFFER_END.test(clause.trim()));
+  return aiText.split(/(?<=[.!?…])\s+/).some((sent) =>
+    OFFER_HINTS.some((h) => sent.includes(h)) && OFFER_ASKS.some((a) => sent.includes(a)) && !NOT_OFFER_HINTS.some((n) => sent.includes(n)));
 }
-const OFFER_END = /(해 ?볼까요|해 ?볼래요|해 ?볼래|해 ?보실래요|해 ?보시겠어요|시작해 ?볼까요|만들어 ?볼까요|만들어 ?드릴까요|해 ?드릴까요|해도 ?될까요|어떠세요)\s*[?？]?\s*$/;
