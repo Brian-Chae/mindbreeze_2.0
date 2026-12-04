@@ -8,6 +8,7 @@ WAV→MP3(ffmpeg, 없으면 WAV 그대로) → S3 업로드 → 구간 준비될
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import logging
 import re
@@ -22,6 +23,11 @@ from app.services import agent_guard, ai_meditation_prompts as prompts
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
 logger = logging.getLogger(__name__)
+
+
+def _log_id(session_id: object) -> str:
+    """로그용 세션 식별자 — sha256 앞 8자(SDD-339 L1-23, UUID 원문은 남기지 않는다)."""
+    return hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:8]
 
 TTS_CONCURRENCY = 4
 TTS_TIMEOUT_SEC = 60.0
@@ -252,6 +258,33 @@ def _load(db, session_id: str, gen: int | None):
     return row
 
 
+def _claim(db, session_id: str, gen: int | None):
+    """(session, gen) 을 원자적으로 한 번만 획득한다 — 중복 배달된 같은 세대는 건너뛴다.
+
+    행 잠금(SELECT … FOR UPDATE) 아래에서 plan.claimed_gen 을 확인·기록한다. gen 이 없는(구형) 호출은 획득 없이 통과.
+    """
+    from app.models.ai_meditation import AiMeditationSession
+
+    row = (
+        db.query(AiMeditationSession)
+        .filter(AiMeditationSession.id == session_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if row is None or row.status != "preparing":
+        return None
+    plan = dict(row.plan or {})
+    if gen is not None:
+        if plan.get("gen") != gen or plan.get("claimed_gen") == gen:
+            return None
+        plan["claimed_gen"] = gen
+        row.plan = plan
+        db.commit()
+        db.refresh(row)
+    return row
+
+
 def _fail(session_id: str, gen: int | None, code: str) -> None:
     from app.core.database import SessionLocal
 
@@ -269,12 +302,13 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
     from app.services import ai_meditation_service as svc
 
     if not settings.ai_meditation_enabled:
+        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_DISABLED)
         _fail(session_id, gen, ERR_DISABLED)
         return {"status": "disabled"}
 
     # 1) 문장 생성 → 구간(오디오 없음) 먼저 저장
     with SessionLocal() as db:
-        row = _load(db, session_id, gen)
+        row = _claim(db, session_id, gen)
         if row is None:
             return {"status": "skipped"}
         transcript, summary, plan = list(row.transcript or []), dict(row.summary or {}), dict(row.plan or {})
@@ -289,6 +323,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         _title, segments = parse_script(raw)
     except LLMUnavailableError as exc:
         logger.warning("[ai_meditation] 문장 생성 실패: %s", exc)
+        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_SCRIPT_FAILED)
         _fail(session_id, gen, ERR_SCRIPT_FAILED)
         return {"status": "failed", "error": ERR_SCRIPT_FAILED}
     if not segments:
@@ -304,7 +339,8 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         db.commit()
 
     # 2) 구간 TTS — index 순서로 제출, 완료될 때마다 구간별 짧은 트랜잭션으로 저장(메인 스레드가 직렬화)
-    prefix = f"ai-meditation/{user_id}/{session_id}"
+    # 세대별 prefix — 구세대의 늦은 업로드가 신세대 파일을 덮어쓰지 못한다(기존 저장 키는 s3_key 그대로 읽힘).
+    prefix = f"ai-meditation/{user_id}/{session_id}" + (f"/g{gen}" if gen else "")
     failed = False
     with ThreadPoolExecutor(max_workers=TTS_CONCURRENCY, thread_name_prefix="ai-med-tts") as pool:
         futures = {pool.submit(synthesize_and_upload, s["index"], s["text"], prefix): s["index"] for s in segments}
@@ -329,6 +365,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
                 ]
                 db.commit()
     if failed:
+        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_TTS_FAILED)
         _fail(session_id, gen, ERR_TTS_FAILED)
         return {"status": "failed", "error": ERR_TTS_FAILED}
 
@@ -337,6 +374,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         if row is not None:
             row.status = "ready"
             db.commit()
+            logger.info("[ai_meditation] 생성 완료 session=%s gen=%s segments=%d", _log_id(session_id), gen, len(segments))
     return {"status": "ready", "segments": len(segments)}
 
 

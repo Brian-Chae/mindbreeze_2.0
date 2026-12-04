@@ -7,6 +7,7 @@ import { flowReducer, initialFlow, eventForApiError, freeCountLabel } from '../s
 import { LiveClient, type LiveMic, type LivePlayer, type LiveSocket, type LiveTurn } from '../src/lib/ai-meditation/live-client';
 import { buildAudioMessage, buildConnectUrl, buildSetupMessage, frameToText, parseServerMessage } from '../src/lib/ai-meditation/live-protocol';
 import { MeditationPlayer, formatClock, type PlayerAudio } from '../src/lib/ai-meditation/player';
+import { SegmentLoader, type LoaderIO } from '../src/lib/ai-meditation/segment-loader';
 import { PcmChunker, base64FromBytes, bytesFromBase64, float32ToPcm16, pcm16ToFloat32 } from '../src/lib/ai-meditation/pcm';
 import { PcmPlayer, type PlayerAudioContext, type PlayerSource } from '../src/lib/ai-meditation/pcm-player';
 import { RippleWaves } from '../src/lib/ai-meditation/waves';
@@ -140,7 +141,7 @@ describe('QA338-33 live-client', () => {
     expect(h.player.clear).toHaveBeenCalledTimes(1);
     expect(h.turns).toHaveLength(0);
     s.recv({ serverContent: { turnComplete: true } }); await tick();
-    expect(h.turns).toEqual([{ user: '어깨가 뭉쳤어요', ai: '아이고, 그렇군요.' }]);
+    expect(h.turns).toEqual([{ user: '어깨가 뭉쳤어요', ai: '아이고, 그렇군요.', id: expect.any(String) }]);
     s.recv({ serverContent: { turnComplete: true } }); await tick();
     expect(h.turns).toHaveLength(1); // 빈 턴은 보내지 않는다
   });
@@ -276,7 +277,9 @@ describe('QA338-35/36 오류 코드 → 화면', () => {
   it('402 → 한도 안내, 403 동의 → 동의 시트, 위기 → 위기 화면', () => {
     expect(eventForApiError(apiErr(402, 'AI_MED_FREE_LIMIT'), 'voice')).toEqual({ type: 'LIMIT' });
     expect(eventForApiError(apiErr(403, 'AI_MED_CONSENT_REQUIRED'), 'text')).toEqual({ type: 'CONSENT_REQUIRED', mode: 'text' });
-    expect(eventForApiError(apiErr(409, 'AI_MED_SESSION_CLOSED'), 'text')).toEqual({ type: 'CRISIS' });
+    // SDD-339 L1-12: 닫힌 세션은 일반 안내(안전 중단 여부는 페이지가 세션 상태로 확인), 위기는 AI_MED_CRISIS 코드
+    expect(eventForApiError(apiErr(409, 'AI_MED_SESSION_CLOSED'), 'text').type).toBe('ERROR');
+    expect(eventForApiError(apiErr(409, 'AI_MED_CRISIS'), 'text')).toEqual({ type: 'CRISIS' });
     expect(flowReducer(initialFlow, { type: 'LIMIT' }).stage).toBe('limit');
     expect(flowReducer(initialFlow, { type: 'CRISIS' }).stage).toBe('crisis');
   });
@@ -307,76 +310,89 @@ class FakeAudio implements PlayerAudio {
 }
 const seg = (i: number, ready = true, pause = 6): AiMedSegment => ({ index: i, text: `문장${i}`, pause_after_s: pause, audio_url: ready ? `https://a/${i}.mp3` : null, duration_s: ready ? 10 : null });
 
+/** 네트워크 없이 즉시 성공하는 로더 입출력. Object URL 은 `blob:<원본 URL>` 로 흉내 낸다. */
+export function fakeLoaderIO(): LoaderIO {
+  return {
+    fetchBlob: async (url) => ({ size: 1, u: url } as unknown as Blob),
+    createUrl: (blob) => `blob:${(blob as unknown as { u: string }).u}`,
+    revokeUrl: () => undefined,
+  };
+}
+
 describe('QA338-37 재생기', () => {
   function setup() {
     vi.useFakeTimers();
     const audio = new FakeAudio(); const bgm = new FakeAudio();
     const changes: string[] = [];
-    const p = new MeditationPlayer({ audio, bgm, onChange: (s) => changes.push(`${s.index}:${s.phase}`) });
-    return { audio, bgm, p, changes };
+    const p = new MeditationPlayer({ audio, bgm, loader: new SegmentLoader(fakeLoaderIO()), onChange: (s) => changes.push(`${s.index}:${s.phase}`) });
+    const settle = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(0); };
+    return { audio, bgm, p, changes, settle };
   }
-  it('구간을 순서대로 재생하고 pause_after_s 만큼 쉰 뒤 다음으로 간다', () => {
-    const { audio, bgm, p } = setup();
+  it('구간을 순서대로 재생하고 pause_after_s 만큼 쉰 뒤 다음으로 간다', async () => {
+    const { audio, bgm, p, settle } = setup();
     p.setSegments([seg(0), seg(1)], { complete: true, totalCount: 2 });
-    p.start();
-    expect(audio.plays).toEqual(['https://a/0.mp3']);
+    p.start(); await settle();
+    expect(audio.plays).toEqual(['blob:https://a/0.mp3']);
     expect(bgm.volume).toBe(0.18);
     expect(bgm.loop).toBe(true);
     expect(bgm.paused).toBe(false);
     audio.onended?.();
     expect(p.getState().phase).toBe('resting');
-    vi.advanceTimersByTime(5900);
+    await vi.advanceTimersByTimeAsync(5900);
     expect(audio.plays).toHaveLength(1);
-    vi.advanceTimersByTime(200);
-    expect(audio.plays).toEqual(['https://a/0.mp3', 'https://a/1.mp3']);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(audio.plays).toEqual(['blob:https://a/0.mp3', 'blob:https://a/1.mp3']);
     audio.onended?.();
-    vi.advanceTimersByTime(6100);
+    await vi.advanceTimersByTimeAsync(6100);
     expect(p.getState().phase).toBe('ended');
     expect(bgm.paused).toBe(true);
   });
-  it('다음 구간이 미준비면 기다렸다가 준비되면 이어 간다', () => {
-    const { audio, p } = setup();
+  it('다음 구간이 미준비면 기다렸다가 준비되면 이어 간다(BGM 도 함께 대기)', async () => {
+    const { audio, bgm, p, settle } = setup();
     p.setSegments([seg(0), seg(1, false)], { complete: false, totalCount: 2 });
-    p.start();
+    p.start(); await settle();
     audio.onended?.();
-    vi.advanceTimersByTime(6100);
+    await vi.advanceTimersByTimeAsync(6100);
     expect(p.getState().phase).toBe('waiting');
+    expect(bgm.paused).toBe(true);
     expect(audio.plays).toHaveLength(1);
     p.setSegments([seg(0), seg(1)], { complete: true, totalCount: 2 });
+    await settle();
     expect(p.getState().phase).toBe('playing');
-    expect(audio.plays[1]).toBe('https://a/1.mp3');
+    expect(bgm.paused).toBe(false);
+    expect(audio.plays[1]).toBe('blob:https://a/1.mp3');
   });
-  it('쉬는 중 일시정지하면 타이머가 멈추고 재개하면 남은 시간만 쉰다', () => {
-    const { audio, p } = setup();
+  it('쉬는 중 일시정지하면 타이머가 멈추고 재개하면 남은 시간만 쉰다', async () => {
+    const { audio, p, settle } = setup();
     p.setSegments([seg(0), seg(1)], { complete: true, totalCount: 2 });
-    p.start(); audio.onended?.();
-    vi.advanceTimersByTime(2000);
+    p.start(); await settle(); audio.onended?.();
+    await vi.advanceTimersByTimeAsync(2000);
     p.pause();
-    vi.advanceTimersByTime(30000);
+    await vi.advanceTimersByTimeAsync(30000);
     expect(audio.plays).toHaveLength(1);
     p.resume();
-    vi.advanceTimersByTime(3900);
+    await vi.advanceTimersByTimeAsync(3900);
     expect(audio.plays).toHaveLength(1);
-    vi.advanceTimersByTime(200);
+    await vi.advanceTimersByTimeAsync(200);
     expect(audio.plays).toHaveLength(2);
   });
-  it('재생 중 일시정지·재개, 전체 시간은 Σ(길이+쉼), 미준비 구간은 평균으로 추정', () => {
-    const { audio, p } = setup();
+  it('재생 중 일시정지·재개, 전체 시간은 Σ(길이+쉼), 미준비 구간은 평균으로 추정', async () => {
+    const { audio, p, settle } = setup();
     p.setSegments([seg(0), seg(1), seg(2, false)], { complete: false, totalCount: 3 });
-    p.start();
+    p.start(); await settle();
     expect(p.getState().total).toBe(10 + 6 + 10 + 6 + (10 + 6));
     audio.currentTime = 4;
     expect(p.getState().elapsed).toBe(4);
     p.pause(); expect(audio.paused).toBe(true); expect(p.getState().phase).toBe('paused');
     p.resume(); expect(audio.paused).toBe(false); expect(p.getState().phase).toBe('playing');
   });
-  it('이전/다음 구간 건너뛰기', () => {
-    const { audio, p } = setup();
+  it('이전/다음 구간 건너뛰기', async () => {
+    const { audio, p, settle } = setup();
     p.setSegments([seg(0), seg(1), seg(2)], { complete: true, totalCount: 3 });
-    p.start();
-    p.skip(1); expect(p.getState().index).toBe(1);
-    p.skip(-1); expect(p.getState().index).toBe(0);
-    expect(audio.plays.at(-1)).toBe('https://a/0.mp3');
+    p.start(); await settle();
+    p.skip(1); await settle(); expect(p.getState().index).toBe(1);
+    p.skip(-1); await settle(); expect(p.getState().index).toBe(0);
+    expect(audio.plays.at(-1)).toBe('blob:https://a/0.mp3');
   });
   it('시계 표기', () => { expect(formatClock(252)).toBe('4:12'); expect(formatClock(-3)).toBe('0:00'); });
 });

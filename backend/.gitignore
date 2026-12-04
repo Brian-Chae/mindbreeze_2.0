@@ -1,2 +1,4 @@
 venv/\n__pycache__/\n*.pyc\n.env
 uploads/
+# SDD-339: DB-IP City Lite mmdb(서버에서 update_dbip.sh 로 받는다)
+data/

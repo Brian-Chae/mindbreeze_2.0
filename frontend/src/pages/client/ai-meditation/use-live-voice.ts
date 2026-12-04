@@ -1,7 +1,7 @@
 // SDD-338 F2/F4 — 음성 대화 훅. LiveClient 를 세션에 붙이고 화면용 상태(자막·말하는 쪽·시간)를 만든다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  aiMedErrorCode, getAiMedLiveToken, postAiMedUtterances, type AiMedLiveToken,
+  aiMedErrorCode, getAiMedLiveToken, postAiMedUtterances, type AiMedLiveToken, type AiMedUtterance,
 } from '../../../lib/api/ai-meditation';
 import { LiveClient, type LiveFailReason, type LiveTurn } from '../../../lib/ai-meditation/live-client';
 import type { MicCapture } from '../../../lib/ai-meditation/mic-capture';
@@ -9,12 +9,18 @@ import type { PcmPlayer } from '../../../lib/ai-meditation/pcm-player';
 import { SUGGEST_AFTER_TURNS, VOICE_LIMIT_SECONDS } from '../../../lib/ai-meditation/flow';
 
 export interface VoiceHandles { mic: MicCapture; player: PcmPlayer }
+/** 전환 컨트롤러가 음성 세션을 닫고 미저장 발화를 확인할 때 쓰는 손잡이. */
+export interface VoiceControl { stop: () => void; flush: () => Promise<VoiceFlushResult> }
+/** failed=저장하지 못한 발화가 남음(이 상태로는 안전 확인이 안 됐으므로 명상을 만들지 않는다), lastTurnId=마지막 저장 확인 턴. */
+export interface VoiceFlushResult { stop: boolean; failed: boolean; lastTurnId?: string }
 export type VoiceStatus = 'connecting' | 'live' | 'failed' | 'ended';
 
 interface Args {
   sessionId: string;
   handles: VoiceHandles;
   onCrisis: () => void;
+  /** 회원이 명상 제안에 동의했다(도구 호출/전사). 받는 쪽이 전환을 한 번만 실행한다. */
+  onConsent?: (path: 'tool' | 'transcript', userText: string, control: VoiceControl) => void;
 }
 
 export interface LiveVoiceView {
@@ -30,9 +36,19 @@ export interface LiveVoiceView {
   getLevel: () => number;
   toggleMute: () => void;
   stop: () => void;
+  /** stop 이후 저장 큐를 비우고(실패분 재전송) 안전 결과를 돌려준다. */
+  flush: () => Promise<VoiceFlushResult>;
 }
 
-export function useLiveVoice({ sessionId, handles, onCrisis }: Args): LiveVoiceView {
+const toItems = (t: LiveTurn): AiMedUtterance[] => [
+  ...(t.user ? [{ role: 'user' as const, text: t.user }] : []),
+  ...(t.ai ? [{ role: 'ai' as const, text: t.ai }] : []),
+];
+
+/** 서버 게이트(last_turn_id)에 알릴 ID — 회원 발화가 있는 턴만. AI 말만 있는 턴은 회원 항목이 없어 서버가 찾지 못한다(L2-05). */
+export const memberTurnId = (t: LiveTurn): string | undefined => (t.id && t.user ? t.id : undefined);
+
+export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args): LiveVoiceView {
   const [status, setStatus] = useState<VoiceStatus>('connecting');
   const [failReason, setFailReason] = useState<LiveFailReason | null>(null);
   const [speaker, setSpeaker] = useState<'listen' | 'speak'>('listen');
@@ -46,10 +62,77 @@ export function useLiveVoice({ sessionId, handles, onCrisis }: Args): LiveVoiceV
   const clientRef = useRef<LiveClient | null>(null);
   const crisisRef = useRef(onCrisis);
   crisisRef.current = onCrisis;
+  const consentRef = useRef(onConsent);
+  consentRef.current = onConsent;
+  // 발화 저장은 순서를 지킨다. 전환 중 컴포넌트가 사라져도 큐는 끝까지 간다.
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const safetyStopRef = useRef(false);
+  const cancelledRef = useRef(false);
+
+  /** 저장에 실패한 턴(같은 turn_id 로 다시 보내면 서버가 한 번만 저장한다). */
+  const unsavedRef = useRef<LiveTurn[]>([]);
+  const lastSavedIdRef = useRef<string | undefined>(undefined);
+
+  /** 한 턴을 저장한다. 성공이면 true. 안전 중단(stop)이면 대화를 닫고 위기 화면으로 보낸다. */
+  const saveTurn = useCallback(async (t: LiveTurn): Promise<boolean> => {
+    const items = toItems(t);
+    if (items.length === 0) return true;
+    try {
+      const res = await postAiMedUtterances(sessionId, items, t.id);
+      const memberId = memberTurnId(t);
+      if (memberId) lastSavedIdRef.current = memberId;
+      if (res.stop) {
+        safetyStopRef.current = true;
+        if (!cancelledRef.current) {
+          clientRef.current?.close();
+          setStatus('ended');
+          crisisRef.current();
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [sessionId]);
+
+  /** 한 턴(또는 미저장 조각)을 순서대로 저장한다. 실패한 턴은 보관했다가 flush 에서 다시 보낸다. */
+  const enqueueSave = useCallback((t: LiveTurn): void => {
+    if (toItems(t).length === 0) return;
+    queueRef.current = queueRef.current.then(async () => {
+      const ok = await saveTurn(t);
+      if (!ok) unsavedRef.current = [...unsavedRef.current, t];
+    });
+  }, [saveTurn]);
+
+  const stop = useCallback(() => {
+    const client = clientRef.current;
+    // 끝나지 않은 마지막 발화(예: 동의 "좋아")도 저장 큐에 올린 뒤 닫는다.
+    const pending = client?.consumeTurn();
+    if (pending) enqueueSave(pending);
+    client?.close();
+    clientRef.current = null;
+    setStatus('ended');
+  }, [enqueueSave]);
+
+  const flush = useCallback(async (): Promise<VoiceFlushResult> => {
+    await queueRef.current;
+    // 앞서 실패한 발화를 순서대로 다시 저장한다. 하나라도 못 보내면 failed — 안전 확인 없이 명상을 만들지 않는다.
+    const retry = unsavedRef.current;
+    unsavedRef.current = [];
+    for (let i = 0; i < retry.length; i += 1) {
+      if (!(await saveTurn(retry[i]))) {
+        unsavedRef.current = retry.slice(i);
+        break;
+      }
+    }
+    return { stop: safetyStopRef.current, failed: unsavedRef.current.length > 0, lastTurnId: lastSavedIdRef.current };
+  }, [saveTurn]);
+  const controlRef = useRef<VoiceControl>({ stop, flush });
+  controlRef.current = { stop, flush };
 
   useEffect(() => {
     let cancelled = false;
-    let queue: Promise<void> = Promise.resolve();
+    cancelledRef.current = false;
     // StrictMode 의 mount→cleanup→mount 에서 마이크·재생기가 먼저 닫히지 않게 시작을 한 틱 미룬다.
     const startTimer = setTimeout(() => {
       const client = new LiveClient({
@@ -66,26 +149,16 @@ export function useLiveVoice({ sessionId, handles, onCrisis }: Args): LiveVoiceV
         onReady: () => { if (!cancelled) setStatus('live'); },
         onSpeaker: (s) => { speakerRef.current = s; if (!cancelled) setSpeaker(s); },
         onTranscript: (t) => { if (!cancelled) setTurn(t); },
+        onConsent: (path, userText) => {
+          if (cancelled) return;
+          consentRef.current?.(path, userText, controlRef.current);
+        },
         onTurn: (t) => {
           if (cancelled) return;
           setLast((prev) => ({ user: t.user || prev.user, ai: t.ai || prev.ai }));
           setTurn({ user: '', ai: '' });
           if (t.user) setTurns((n) => n + 1);
-          const items = [
-            ...(t.user ? [{ role: 'user' as const, text: t.user }] : []),
-            ...(t.ai ? [{ role: 'ai' as const, text: t.ai }] : []),
-          ];
-          // 발화 저장은 순서를 지킨다. 저장 실패는 대화를 막지 않는다.
-          queue = queue.then(async () => {
-            try {
-              const res = await postAiMedUtterances(sessionId, items);
-              if (res.stop && !cancelled) {
-                client.close();
-                setStatus('ended');
-                crisisRef.current();
-              }
-            } catch { /* 저장 실패는 무시하고 대화를 이어 간다 */ }
-          });
+          enqueueSave(t);
         },
         onFail: (reason) => {
           if (cancelled) return;
@@ -98,11 +171,12 @@ export function useLiveVoice({ sessionId, handles, onCrisis }: Args): LiveVoiceV
     }, 0);
     return () => {
       cancelled = true;
+      cancelledRef.current = true;
       clearTimeout(startTimer);
       clientRef.current?.close();
       clientRef.current = null;
     };
-  }, [sessionId, handles]);
+  }, [sessionId, handles, enqueueSave]);
 
   // 대화 시간(연결되어 있는 동안) — 6분을 넘기면 연결을 닫고 명상 권유 상태로 둔다.
   useEffect(() => {
@@ -126,12 +200,6 @@ export function useLiveVoice({ sessionId, handles, onCrisis }: Args): LiveVoiceV
     });
   }, [handles]);
 
-  const stop = useCallback(() => {
-    clientRef.current?.close();
-    clientRef.current = null;
-    setStatus('ended');
-  }, []);
-
   const getLevel = useCallback(
     () => (speakerRef.current === 'speak' ? handles.player.getLevel() : handles.mic.getLevel()),
     [handles],
@@ -144,6 +212,6 @@ export function useLiveVoice({ sessionId, handles, onCrisis }: Args): LiveVoiceV
   return {
     status, failReason, speaker, muted, seconds, turns,
     suggest: overLimit || turns >= SUGGEST_AFTER_TURNS,
-    caption, getLevel, toggleMute, stop,
+    caption, getLevel, toggleMute, stop, flush,
   };
 }

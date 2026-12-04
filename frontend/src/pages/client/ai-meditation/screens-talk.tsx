@@ -19,7 +19,7 @@ export function VoiceScreen(props: {
       : failed ? '연결이 끊겼어요'
         : voice.muted ? '마이크가 꺼져 있어요'
           : speaking ? '이야기하는 중' : '듣고 있어요';
-  const micLabel = voice.muted ? '마이크 켜기' : speaking ? '말하기' : '말하는 중';
+  const micLabel = voice.muted ? '마이크 켜기' : speaking ? 'AI가 말하는 중' : '말해 주세요';
   return (
     <>
       <div className="aim-scrim aim-scrim--talk" />
@@ -89,7 +89,7 @@ export function TextScreen(props: {
         {props.suggest && (
           <div className="aim-ready">
             <b>오늘 이야기로 만든 명상</b>
-            <span>이야기를 바탕으로 맞춤 명상을 만들어 드려요</span>
+            <small>이야기를 바탕으로 맞춤 명상을 만들어 드려요</small>
             <div>
               <button type="button" className="aim-go" onClick={() => props.onPlan()} disabled={props.busy}>시작하기</button>
               <button type="button" className="aim-alt" onClick={() => props.onPlan(5)} disabled={props.busy}>5분만</button>
@@ -103,6 +103,40 @@ export function TextScreen(props: {
           onChange={(e) => setDraft(e.target.value)} disabled={props.sending} />
         <button type="submit" className="aim-send" aria-label="보내기" disabled={props.sending || !draft.trim()}><Icon name="send" /></button>
       </form>
+    </>
+  );
+}
+
+// SDD-339 — 명상 전환 화면(시안 transition). 동의 발화를 받은 뒤 plan 요청이 나가는 동안 보인다.
+export interface TransitionScreenProps { userLine: string; aiLine: string; status: 'saving' | 'creating' | 'blocked'; onManualStart?: () => void; /** 닫기(홈). 주면 오른쪽 위에 닫기 버튼을 보인다. */ onClose?: () => void }
+
+const TRANSITION_STATUS: Record<TransitionScreenProps['status'], string> = {
+  saving: '이야기를 저장하고 있어요',
+  creating: '명상을 만들고 있어요. 잠시 후 준비 화면으로 이동해요',
+  blocked: '자동으로 넘어가지 못했어요. 아래 버튼으로 이어가 주세요',
+};
+
+export function TransitionScreen(p: TransitionScreenProps) {
+  return (
+    <>
+      <div className="aim-scrim aim-scrim--talk" />
+      <div className="aim-bar"><span className="aim-micro">AI 명상 / 명상 전환</span>{p.onClose ? <button type="button" className="aim-ib" aria-label="닫기" onClick={p.onClose}><Icon name="x" /></button> : <span />}</div>
+      <WaveCanvas mode="speak" breath scale={0.85} seed={8} height={160} />
+      <div className="aim-mid" data-testid="aim-transition" data-status={p.status}>
+        <p className="aim-eye">대화를 마쳤어요</p>
+        <h1 className="aim-h1">명상으로 이어갈게요</h1>
+        <div className="aim-chat">
+          {p.userLine && <div className="aim-bub aim-bub--me"><b>나</b><p>{p.userLine}</p></div>}
+          <div className="aim-bub"><b>AI 명상 친구</b><p>{p.aiLine}</p></div>
+        </div>
+      </div>
+      <div className="aim-spacer" />
+      <div className="aim-bot">
+        <p className="aim-wait" role="status">{TRANSITION_STATUS[p.status]}</p>
+        {p.status === 'blocked' && p.onManualStart && (
+          <button type="button" className="aim-cta" onClick={p.onManualStart}>명상 시작</button>
+        )}
+      </div>
     </>
   );
 }

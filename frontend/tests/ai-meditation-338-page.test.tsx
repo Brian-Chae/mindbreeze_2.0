@@ -28,6 +28,7 @@ vi.mock('../src/lib/ai-meditation/pcm-player', () => ({
 vi.mock('../src/lib/ai-meditation/live-client', () => ({
   LiveClient: class {
     close = vi.fn();
+    consumeTurn() { return null; }
     constructor(public opts: Record<string, (...a: unknown[]) => unknown>) { m.live.last = this as never; }
     start() { this.opts.onReady?.(); return Promise.resolve(); }
   },
@@ -54,7 +55,13 @@ const readySession: AiMedSession = {
 const err = (status: number, code: string) => new ApiError(status, 'x', { detail: { code } });
 
 class StubAudio {
-  src = ''; currentTime = 0; duration = 5; volume = 1; loop = false; onended: (() => void) | null = null; onerror: (() => void) | null = null;
+  private source = '';
+  // 첫 구간 canplay 확인(probe)이 통과하도록 src 지정 즉시 canplay 를 낸다.
+  get src(): string { return this.source; }
+  set src(v: string) { this.source = v; queueMicrotask(() => this.oncanplay?.()); }
+  oncanplay: (() => void) | null = null; onloadedmetadata: (() => void) | null = null; preload = '';
+  removeAttribute() { this.source = ''; } load() {}
+  currentTime = 0; duration = 5; volume = 1; loop = false; onended: (() => void) | null = null; onerror: (() => void) | null = null;
   play() { queueMicrotask(() => this.onended?.()); return Promise.resolve(); }
   pause() {}
 }
@@ -63,6 +70,10 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
   vi.stubGlobal('Audio', StubAudio);
+  // 낭독 구간은 fetch → Blob → Object URL 로 재생한다.
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, blob: async () => new Blob(['x']) })));
+  URL.createObjectURL = vi.fn(() => 'blob:fake');
+  URL.revokeObjectURL = vi.fn();
   m.api.getAiMedStatus.mockResolvedValue({ consented: true, free_total: 3, free_used: 0, free_left: 3 });
   m.api.getAiMedSession.mockResolvedValue(readySession);
   m.api.finishAiMed.mockResolvedValue({ ...readySession, status: 'done' });
@@ -105,7 +116,7 @@ describe('QA338-31 플래그', () => {
     vi.stubEnv('VITE_AI_MEDITATION_ENABLED', 'true');
     await act(async () => root.render(createElement(MemoryRouter, null, createElement(AiMeditationHomeCard))));
     expect(container.querySelector('[data-testid="ai-meditation-card"]')?.getAttribute('href')).toBe('/app/ai');
-    expect(container.textContent).toContain('오늘 하루, AI와 이야기해 볼까요?');
+    expect(container.textContent).toContain('오늘 이야기로 만드는 나만의 명상');
   });
   it('App 라우트는 빌드 상수 플래그가 켜졌을 때만 등록된다', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
@@ -151,9 +162,9 @@ describe('QA338-34 글 대화 → 명상 준비 → 재생 → 마침', () => {
     expect(container.textContent).toContain('아이고, 고생했어요.');
     expect(container.textContent).toContain('오늘 이야기로 만든 명상');
     await click('시작하기');
-    expect(m.api.planAiMed).toHaveBeenCalledWith('s1', undefined);
+    expect(m.api.planAiMed).toHaveBeenCalledWith('s1', undefined, undefined);
     expect(stage()).toBe('preparing');
-    await flush();
+    await flush(); await flush();
     expect(container.textContent).toContain('피곤한 하루');
     await click('명상 시작');
     await flush();
@@ -172,7 +183,7 @@ describe('QA338-34 글 대화 → 명상 준비 → 재생 → 마침', () => {
     await mount();
     await click('글로 할게요');
     await typeAndSend('안녕');
-    await click('시작하기'); await flush(); await click('명상 시작'); await flush();
+    await click('시작하기'); await flush(); await flush(); await click('명상 시작'); await flush();
     await click('직접 쓸게요');
     const input = container.querySelector('input[aria-label="지금 느낌 한 마디"]') as HTMLInputElement;
     expect(input.maxLength).toBe(40);
@@ -254,8 +265,8 @@ describe('음성 대화', () => {
     m.api.postAiMedUtterances.mockResolvedValue({ stop: false, crisis: false });
     await act(async () => { m.live.last!.opts.onTurn({ user: '어깨가 뭉쳤어요', ai: '아이고' }); });
     await flush();
-    expect(m.api.postAiMedUtterances).toHaveBeenCalledWith('s1', [{ role: 'user', text: '어깨가 뭉쳤어요' }, { role: 'ai', text: '아이고' }]);
-    await click('끝내기');
+    expect(m.api.postAiMedUtterances).toHaveBeenCalledWith('s1', [{ role: 'user', text: '어깨가 뭉쳤어요' }, { role: 'ai', text: '아이고' }], undefined);
+    await click('끝내기'); await flush();
     expect(m.api.planAiMed).toHaveBeenCalled();
     expect(stage()).toBe('preparing');
   });

@@ -4,7 +4,7 @@
 남의 세션 id 는 404(존재 숨김). 오류는 `{"detail": {"code", "message"}}`.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session as DBSession
 
 from app.api.deps import require_roles
@@ -70,12 +70,15 @@ def post_consent(
 
 @router.post("/sessions", response_model=AiMedSessionResponse, status_code=status.HTTP_201_CREATED)
 def create_session(
+    request: Request,
     payload: CreateSessionRequest,
     current_user: dict = Depends(_client_only),
     db: DBSession = Depends(get_db),
 ):
     try:
-        return svc.serialize_session(svc.create_session(db, current_user["id"], payload.mode))
+        # 클라이언트 IP 는 지역 추정에만 쓰고 저장·로그하지 않는다(다른 엔드포인트와 같은 방식).
+        client_ip = request.client.host if request.client else None
+        return svc.serialize_session(svc.create_session(db, current_user["id"], payload.mode, payload.context, client_ip))
     except AiMeditationError as exc:
         _raise(exc)
 
@@ -96,7 +99,13 @@ def utterances(
     db: DBSession = Depends(get_db),
 ):
     try:
-        return svc.add_utterances(db, current_user["id"], session_id, [i.model_dump() for i in payload.items])
+        return svc.add_utterances(
+            db,
+            current_user["id"],
+            session_id,
+            [i.model_dump() for i in payload.items],
+            turn_id=payload.turn_id,
+        )
     except AiMeditationError as exc:
         _raise(exc)
 
@@ -122,7 +131,13 @@ def plan(
     db: DBSession = Depends(get_db),
 ):
     try:
-        row = svc.make_plan(db, current_user["id"], session_id, payload.minutes if payload else None)
+        row = svc.make_plan(
+            db,
+            current_user["id"],
+            session_id,
+            payload.minutes if payload else None,
+            last_turn_id=payload.last_turn_id if payload else None,
+        )
         return svc.serialize_session(row)
     except AiMeditationError as exc:
         _raise(exc)
