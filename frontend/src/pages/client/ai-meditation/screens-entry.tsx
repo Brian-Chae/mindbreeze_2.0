@@ -1,5 +1,5 @@
 // SDD-338 F4 — 시작·동의·마침·위기·한도·오류 화면(표현 전용).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AiMedSession } from '../../../lib/api/ai-meditation';
 import { FEELING_CHIPS, FEELING_MAX } from '../../../lib/ai-meditation/flow';
@@ -25,7 +25,7 @@ export function StartScreen(props: {
       </div>
       <div className="aim-spacer" />
       {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
-      <div className="aim-bot">
+      <div className="aim-bot aim-bot--row">
         <button type="button" className="aim-cta" onClick={props.onVoice} disabled={props.busy}><b><Icon name="mic" /></b>말로 시작하기</button>
         <button type="button" className="aim-ghost" onClick={props.onText} disabled={props.busy}><b><Icon name="kbd" /></b>글로 할게요</button>
         <p className="aim-note"><b><Icon name="shield" small /></b>AI와 나누는 대화예요 · {props.freeLabel}</p>
@@ -34,10 +34,48 @@ export function StartScreen(props: {
   );
 }
 
+/** 시트 밖 모든 요소를 inert 로 만들고 닫을 때 되돌린다(포커스 가둠). 반환 함수가 복구. */
+function lockOutside(sheet: HTMLElement): () => void {
+  const locked: HTMLElement[] = [];
+  let node: HTMLElement | null = sheet;
+  while (node && node !== document.body) {
+    const parent: HTMLElement | null = node.parentElement;
+    if (!parent) break;
+    for (const sib of Array.from(parent.children)) {
+      if (sib !== node && sib instanceof HTMLElement && !sib.hasAttribute('inert')) { sib.setAttribute('inert', ''); locked.push(sib); }
+    }
+    node = parent;
+  }
+  return () => { locked.forEach((el) => el.removeAttribute('inert')); };
+}
+
 export function ConsentSheet(props: { busy: boolean; error: string | null; onAgree: () => void; onCancel: () => void }) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const cancelRef = useRef(props.onCancel);
+  cancelRef.current = props.onCancel;
+  // 열릴 때 첫 버튼으로 포커스, 배경 inert, 닫으면 열기 전 포커스(시작 버튼)로 복귀.
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const unlock = lockOutside(sheet);
+    sheet.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+    // 시작 버튼은 시트가 열린 동안 비활성이라, 닫힌 뒤 다음 틱(활성화 후)에 복귀한다.
+    return () => { unlock(); window.setTimeout(() => { if (opener && opener.isConnected) opener.focus(); }, 0); };
+  }, []);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'Escape') { e.stopPropagation(); if (!props.busy) cancelRef.current(); return; }
+    if (e.key !== 'Tab') return;
+    const items = Array.from(sheetRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)') ?? []);
+    if (items.length === 0) { e.preventDefault(); return; }
+    const first = items[0]; const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !sheetRef.current?.contains(active))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !sheetRef.current?.contains(active))) { e.preventDefault(); first.focus(); }
+  };
   return (
-    <div className="aim-sheet-bg" role="dialog" aria-modal="true" aria-label="AI 대화 동의">
-      <div className="aim-sheet">
+    <div className="aim-sheet-bg" role="dialog" aria-modal="true" aria-label="AI 대화 동의" onKeyDown={onKeyDown}>
+      <div className="aim-sheet" ref={sheetRef}>
         <h2>AI와 나누는 대화예요</h2>
         <ul>
           <li>사람이 아닌 AI가 듣고 답해요. 의료적인 판단이나 처방은 하지 않아요.</li>

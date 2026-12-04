@@ -11,9 +11,9 @@ vi.mock('../src/lib/api/ai-meditation', async (original) => ({ ...(await origina
 import { getMobileMenuTabs } from '../src/lib/mobile-menu-swipe';
 import { buildMemberNavItems } from '../src/components/ui-v2/ui-v2-member-sidebar';
 import { AimLayout, AIM_STEPS, type AimStage } from '../src/pages/client/ai-meditation/aim-layout';
-import { CrisisScreen } from '../src/pages/client/ai-meditation/screens-entry';
-import { TransitionScreen } from '../src/pages/client/ai-meditation/screens-talk';
-import { NarrationFailureScreen } from '../src/pages/client/ai-meditation/screens-meditation';
+import { ConsentSheet, CrisisScreen, StartScreen } from '../src/pages/client/ai-meditation/screens-entry';
+import { TransitionScreen, VoiceScreen } from '../src/pages/client/ai-meditation/screens-talk';
+import { NarrationFailureScreen, PlayerScreen, PrepScreen } from '../src/pages/client/ai-meditation/screens-meditation';
 import { AiMeditationHomeCard } from '../src/pages/client/ai-meditation/home-card';
 
 let container: HTMLDivElement; let root: Root;
@@ -59,9 +59,10 @@ describe('SDD-339 AimLayout', () => {
     expect(items.map((li) => li.textContent?.replace(/^(✓|\d)/, ''))).toEqual([...AIM_STEPS]);
     expect(items.map((li) => li.getAttribute('data-state'))).toEqual(['done', 'done', 'active', 'todo', 'todo', 'todo']);
   });
-  it('재생 중에는 패널에 자막, 안전 안내 문장은 있고 상담전화 버튼은 없다', () => {
+  it('재생 중에도 패널에는 낭독 자막을 중복 표시하지 않고, 안전 안내 문장은 있고 상담전화 버튼은 없다', () => {
     render(createElement(AimLayout, { stage: 'playing', side: { ...baseSide, stepIndex: 1, captions: { current: '숨을 천천히 내쉽니다.' } } }, null));
-    expect(container.querySelector('[data-testid="aim-panel-captions"]')?.textContent).toContain('숨을 천천히 내쉽니다.');
+    expect(container.querySelector('[data-testid="aim-panel-captions"]')).toBeNull();
+    expect(container.querySelector('[data-testid="aim-panel"]')?.textContent).not.toContain('숨을 천천히 내쉽니다.');
     expect(container.querySelector('[data-testid="aim-panel"]')?.textContent).toContain('내 목소리 원본은 저장하지 않아요');
     expect(container.textContent).not.toContain('상담전화 안내');
   });
@@ -118,3 +119,78 @@ describe('SDD-339 화면 조각', () => {
     expect(card?.textContent).toContain('무료 2회 남음');
   });
 });
+
+describe('SDD-339 루프2 UI', () => {
+  const session = {
+    id: 's1', status: 'ready', plan: { title: '어깨 힘 빼기', minutes: 5 }, summary: { tags: ['피곤한 하루'] },
+    segments_total: 3, segments_ready: 1, segments: [{ text: '앞 문장' }, { text: '지금 문장' }, { text: '다음 문장입니다' }],
+  } as never;
+  const playerState = { phase: 'playing', index: 1, elapsed: 30, total: 300 } as never;
+
+  it('L1-07 준비 화면: busy(길이 변경 중)이면 시작 버튼 비활성, 두 버튼은 한 줄 컨테이너', () => {
+    const base = { session, canStart: true, notice: null, onStart: () => undefined, onChangeMinutes: () => undefined, onClose: () => undefined };
+    render(createElement(PrepScreen, { ...base, busy: false }));
+    expect(container.querySelector<HTMLButtonElement>('button.aim-cta')?.disabled).toBe(false);
+    expect(container.querySelector('.aim-prep-bot--row')).not.toBeNull();
+    render(createElement(PrepScreen, { ...base, busy: true }));
+    expect(container.querySelector<HTMLButtonElement>('button.aim-cta')?.disabled).toBe(true);
+  });
+  it('시안 playing: 글자 버튼(이전 문장·일시정지·다음 문장) + 마치기, 자막은 무대에 한 번', () => {
+    const onSkip = vi.fn(); const onToggle = vi.fn(); const onClose = vi.fn();
+    render(createElement(PlayerScreen, { session, state: playerState, getLevel: () => 0, onToggle, onSkip, onClose }));
+    const names = [...container.querySelectorAll('.aim-ctrl2 button')].map((b) => b.textContent);
+    expect(names).toEqual(['이전 문장', '일시정지', '다음 문장']);
+    act(() => { [...container.querySelectorAll<HTMLButtonElement>('.aim-ctrl2 button')].forEach((b) => b.click()); });
+    expect(onSkip).toHaveBeenNthCalledWith(1, -1); expect(onSkip).toHaveBeenNthCalledWith(2, 1); expect(onToggle).toHaveBeenCalledOnce();
+    act(() => { [...container.querySelectorAll<HTMLButtonElement>('.aim-bar button')].find((b) => b.textContent === '마치기')?.click(); });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(container.querySelector('.aim-c')?.textContent).toBe('지금 문장');
+    expect(container.querySelector('.aim-lyr')?.nextElementSibling?.className).toBe('aim-prog');
+  });
+  it('L1-20 마이크 라벨: AI가 말할 때 \'AI가 말하는 중\', 내 차례 \'말해 주세요\'', () => {
+    const voice = (speaker: 'speak' | 'listen') => ({ status: 'live', speaker, muted: false, seconds: 3, caption: {}, suggest: false, getLevel: () => 0, toggleMute: () => undefined }) as never;
+    render(createElement(VoiceScreen, { voice: voice('speak'), onText: () => undefined, onFinish: () => undefined, onClose: () => undefined, busy: false }));
+    expect(container.querySelector('.aim-rb--big em')?.textContent).toBe('AI가 말하는 중');
+    render(createElement(VoiceScreen, { voice: voice('listen'), onText: () => undefined, onFinish: () => undefined, onClose: () => undefined, busy: false }));
+    expect(container.querySelector('.aim-rb--big em')?.textContent).toBe('말해 주세요');
+  });
+  it('L1-19 전환 화면: onClose 가 있으면 닫기 버튼', () => {
+    const onClose = vi.fn();
+    render(createElement(TransitionScreen, { userLine: '좋아.', aiLine: 'x', status: 'saving', onClose }));
+    act(() => { container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]')?.click(); });
+    expect(onClose).toHaveBeenCalledOnce();
+    render(createElement(TransitionScreen, { userLine: '좋아.', aiLine: 'x', status: 'saving' }));
+    expect(container.querySelector('button')).toBeNull();
+  });
+  it('L1-17 동의 시트: 첫 버튼 포커스, Tab 순환, 배경 inert, 닫으면 복원·Esc 취소', () => {
+    const onCancel = vi.fn();
+    render(createElement('div', null,
+      createElement('button', { id: 'outside' }, '바깥'),
+      createElement(ConsentSheet, { busy: false, error: null, onAgree: () => undefined, onCancel })));
+    const sheetButtons = [...container.querySelectorAll<HTMLButtonElement>('.aim-sheet button')];
+    expect(document.activeElement).toBe(sheetButtons[0]);
+    expect(container.querySelector('#outside')?.hasAttribute('inert')).toBe(true);
+    sheetButtons[1].focus();
+    const bg = container.querySelector('.aim-sheet-bg') as HTMLElement;
+    act(() => { bg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(sheetButtons[0]);
+    sheetButtons[0].focus();
+    act(() => { bg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(sheetButtons[1]);
+    act(() => { bg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(onCancel).toHaveBeenCalledOnce();
+    render(createElement('div', null, createElement('button', { id: 'outside' }, '바깥')));
+    expect(container.querySelector('#outside')?.hasAttribute('inert')).toBe(false);
+  });
+  it('start 두 버튼은 가로 정렬용 컨테이너(aim-bot--row)', () => {
+    render(createElement(StartScreen, { name: '하늘', freeLabel: '무료 3회', notice: null, busy: false, onVoice: () => undefined, onText: () => undefined, onClose: () => undefined }));
+    expect(container.querySelector('.aim-bot--row')?.querySelectorAll('button').length).toBe(2);
+  });
+  it('L1-22 홈 배너 링크에 aria-label 을 덮어쓰지 않는다', async () => {
+    vi.stubEnv('VITE_AI_MEDITATION_ENABLED', 'true');
+    render(createElement(AiMeditationHomeCard));
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector('[data-testid="ai-meditation-card"]')?.hasAttribute('aria-label')).toBe(false);
+  });
+});
+

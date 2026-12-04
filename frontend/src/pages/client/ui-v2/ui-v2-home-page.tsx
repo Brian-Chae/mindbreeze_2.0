@@ -58,8 +58,6 @@ export function UiV2HomePage() {
   return (
     <UiV2ClientShell toolbarExtra={<UiV2ToolbarCode />} title="나에게 돌아오는 시간" subtitle={`${name ?? '내담자'}님, 오늘의 클래스와 기록을 만나보세요.`}>
       <div className="cs-structure u2-member-home"><MemberClassStyles /><div className="mc-stack mh-home">
-        {/* SDD-338: dev 는 D안 홈을 쓰므로 AI 명상 진입 카드도 여기 둔다(플래그 꺼지면 렌더 안 함) */}
-        <AiMeditationHomeCard />
         {/* 다음 일정 — 운영과 같은 내용(입장 가능/다음 일정·즉석·영역·회차·지도사·시각), 표현만 자연 배경 */}
         <section className="u2-card u2-hero u2-hero--nature" data-testid="class-hero" aria-label="다음 일정" data-area={next?.area} style={{ backgroundImage: `linear-gradient(160deg,rgba(37,16,56,.35),rgba(37,16,56,.72) 55%,rgba(37,16,56,.92)),url(${heroBackdrop(next?.sessionId ?? 'home')})` }}>
           <UiV2ArcRing variant="hero" />
@@ -74,6 +72,8 @@ export function UiV2HomePage() {
             {model.nextIsComplete && <><p className="u2-muted mh-hero-meta">코치가 클래스를 열거나 일정을 잡으면 이곳에 가장 가까운 일정이 보여요.</p><Link className="u2-primary" to="/app/classes">클래스 보기<span aria-hidden="true" style={{ marginLeft: 'auto' }}>↗</span></Link></>}
           </>}
         </section>
+        {/* SDD-339: AI 명상 배너는 일정 카드 바로 아래(두 홈·전 너비 공통 순서)(플래그 꺼지면 렌더 안 함) */}
+        <AiMeditationHomeCard />
         {upcoming.length > 0 && <section className="mh-upcoming" data-testid="home-upcoming" aria-label="이어서 예정된 일정"><h2 className="mh-upcoming__title">이어서 예정된 일정 {model.upcoming.length}건</h2>
           {upcoming.map((item) => <Link key={item.sessionId} className="mh-upcoming__row" to={item.area === 'meditation' ? `/app/classes/${encodeURIComponent(item.parentId)}` : counselingPath('member', item.parentId as RelationshipId)}><span><b><ReadField value={memberValue(item.title)} /></b><small><ReadField value={memberDate(displayField(item.scheduledAt))} /></small></span><em>보기</em></Link>)}
           {model.upcoming.length > upcoming.length && <Link className="mh-upcoming__more" to="/app/classes">전체 클래스 보기</Link>}

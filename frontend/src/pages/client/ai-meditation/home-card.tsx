@@ -20,7 +20,7 @@ export function AiMeditationHomeCard() {
   }, [enabled]);
   if (!enabled) return null;
   return (
-    <Link to="/app/ai" className="aim-home-card" data-testid="ai-meditation-card" aria-label="AI 명상 시작">
+    <Link to="/app/ai" className="aim-home-card" data-testid="ai-meditation-card">
       <span className="aim-home-card__glow" aria-hidden="true" />
       <span className="aim-home-card__text">
         <span className="aim-home-card__eyebrow">AI 명상 친구</span>

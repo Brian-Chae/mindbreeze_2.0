@@ -26,7 +26,7 @@ export interface AimSideInfo {
   minutes?: 5 | 10;
   /** 명상 구성 6단계 중 현재(0~5), 모르면 undefined */
   stepIndex?: number;
-  /** 재생 중 자막 */
+  /** 재생 중 자막(본문 무대에서만 보이고 패널에는 중복 표시하지 않는다) */
   captions?: { prev?: string; current?: string; next?: string };
   /** 남은 무료 횟수 */
   freeLeft?: number | null;
@@ -52,8 +52,6 @@ function stepState(stage: AimStage, index: number, stepIndex: number | undefined
 }
 
 function SidePanel({ stage, side }: { stage: AimStage; side: AimSideInfo }) {
-  const { captions } = side;
-  const showCaptions = stage === 'playing' && captions && (captions.prev || captions.current || captions.next);
   return (
     <aside className="aim-panel" aria-label="오늘의 명상" data-testid="aim-panel">
       <div className="aim-panel__head">
@@ -80,14 +78,6 @@ function SidePanel({ stage, side }: { stage: AimStage; side: AimSideInfo }) {
           })}
         </ol>
       </section>
-      {showCaptions && (
-        <section className="aim-panel__cap" aria-hidden="true" data-testid="aim-panel-captions">
-          <h3>지금 낭독</h3>
-          {captions.prev && <p className="aim-cp">{captions.prev}</p>}
-          {captions.current && <p className="aim-cc">{captions.current}</p>}
-          {captions.next && <p className="aim-cn">{captions.next}</p>}
-        </section>
-      )}
       <footer>
         <h3>안전 안내</h3>
         <p>대화는 글로만 저장하고, 내 목소리 원본은 저장하지 않아요.</p>

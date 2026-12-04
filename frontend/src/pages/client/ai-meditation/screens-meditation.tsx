@@ -19,7 +19,7 @@ export function PrepScreen(props: {
     <>
       <div className="aim-scrim aim-scrim--prep" />
       <div className="aim-bar"><span className="aim-micro">AI 명상 / 명상 준비</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button></div>
-      <WaveCanvas mode="speak" breath scale={0.85} seed={6} height={200} />
+      <WaveCanvas mode="speak" breath scale={0.85} seed={6} height={160} />
       <div className="aim-prep">
         <p className="aim-eye">명상 준비</p>
         <h2>오늘 이야기로<br />명상을 만들고 있어요</h2>
@@ -34,8 +34,8 @@ export function PrepScreen(props: {
       </div>
       <div className="aim-spacer" />
       {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
-      <div className="aim-prep-bot">
-        <button type="button" className="aim-cta" onClick={props.onStart} disabled={!props.canStart}>{props.canStart ? '명상 시작' : '준비하고 있어요'}</button>
+      <div className="aim-prep-bot aim-prep-bot--row">
+        <button type="button" className="aim-cta" onClick={props.onStart} disabled={!props.canStart || props.busy}><b aria-hidden="true"><Icon name="play" small /></b>{props.canStart ? '명상 시작' : '준비하고 있어요'}</button>
         <button type="button" className="aim-ghost aim-ghost--sm" onClick={() => props.onChangeMinutes(other)} disabled={props.busy}>
           {other === 5 ? '5분으로 줄이기' : '10분으로 늘리기'}
         </button>
@@ -61,25 +61,27 @@ export function PlayerScreen(props: {
     <>
       <div className="aim-scrim aim-scrim--med" />
       <div className="aim-bar">
-        <button type="button" className="aim-ib" aria-label="뒤로" onClick={props.onClose}><Icon name="chev" /></button>
-        <span className="aim-ttl">{session.plan?.title ?? 'AI 맞춤 명상'}</span>
         <button type="button" className="aim-ib" aria-label={captions ? '자막 끄기' : '자막 켜기'} aria-pressed={captions} onClick={() => setCaptions((c) => !c)}><Icon name="cc" /></button>
+        <span className="aim-ttl">{session.plan?.title ?? 'AI 맞춤 명상'}</span>
+        <button type="button" className="aim-end-btn" onClick={props.onClose}>마치기</button>
       </div>
       {(session.summary?.tags?.length ?? 0) > 0 && <p className="aim-why">{session.summary?.tags.map((t) => <span key={t}>{t}</span>)}</p>}
+      <WaveCanvas mode="speak" calm scale={0.9} seed={7} height={130} source={props.getLevel} />
+      <div className="aim-spacer" />
       <div className={`aim-lyr${captions ? '' : ' aim-lyr--off'}`} aria-live="polite">
         {prev && <p className="aim-p">{prev.text}</p>}
         {cur && <p className="aim-c">{cur.text}</p>}
         {next && <p className="aim-n">{next.text}</p>}
       </div>
-      <WaveCanvas mode="speak" calm scale={0.9} seed={7} height={130} source={props.getLevel} />
       <div className="aim-prog">
+        <p className="aim-nowread"><i aria-hidden="true" />낭독 중{session.plan ? ` · ${session.plan.title} · ${session.plan.minutes}분` : ''}</p>
         {waiting && <p className="aim-waiting" role="status">다음 부분을 준비하고 있어요</p>}
         <div className="aim-pbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></div>
         <div className="aim-time"><span>{formatClock(state.elapsed)}</span><span>{formatClock(state.total)}</span></div>
         <div className="aim-ctrl2">
-          <button type="button" aria-label="이전 문장" onClick={() => props.onSkip(-1)}><Icon name="back" /></button>
-          <button type="button" className="aim-big" aria-label={paused ? '이어서 듣기' : '일시정지'} onClick={props.onToggle}><Icon name={paused ? 'play' : 'pause'} /></button>
-          <button type="button" aria-label="다음 문장" onClick={() => props.onSkip(1)}><Icon name="fwd" /></button>
+          <button type="button" className="aim-tb" onClick={() => props.onSkip(-1)}>이전 문장</button>
+          <button type="button" className="aim-tb aim-tb--main" onClick={props.onToggle}>{paused ? '이어서 듣기' : '일시정지'}</button>
+          <button type="button" className="aim-tb" onClick={() => props.onSkip(1)}>다음 문장</button>
         </div>
       </div>
     </>
