@@ -131,9 +131,16 @@ const CONSENT_TOKENS: ReadonlySet<string> = new Set([
   '만들어주세요', '오케이', '오케', 'ok', 'okay', 'ㅇㅇ', 'ㅇㅋ', '콜', '부탁해', '부탁해요', '부탁드려요', '그럼요', '당연하죠', '네네', '예예',
 ]);
 /** 단독으로는 동의가 아닌 보조 어휘('지금', '바로' 등). 동의 어휘와 함께일 때만 허용. */
-const FILLER_TOKENS: ReadonlySet<string> = new Set(['바로', '지금', '그럼', '한번', '좀', '그냥', '명상', '명상을', '명상해', '이제']);
-/** 문장 안에 있으면 동의 뒤에 이어지는 행동 요청으로 보는 낱말. */
-const ACTION_STEMS = ['시작', '해볼', '해보', '해봐', '하자', '해요', '해줘', '해주', '만들', '부탁'];
+const FILLER_TOKENS: ReadonlySet<string> = new Set(['바로', '지금', '그럼', '한번', '좀', '그냥', '명상', '명상을', '명상해', '이제', '그거', '그걸', '이걸', '줘', '주세요']);
+/**
+ * 동의 어휘 바로 뒤(보조 어휘만 건너뜀)에 와야 '행동 요청'으로 보는 낱말. 부분 문자열 일치가 아니라 낱말 전체 일치.
+ * '해요'·'해'는 평서문('요가 매일 해요')과 구분되지 않아 뒤따르는 행동 요청에서는 제외한다.
+ */
+const ACTION_WORDS: ReadonlySet<string> = new Set([
+  '시작', '시작해', '시작해요', '시작하자', '시작할게', '시작할게요', '시작해줘', '시작해주세요', '시작할래', '시작할래요',
+  '하자', '해볼게', '해볼게요', '해볼래', '해볼래요', '해볼까', '해볼까요', '해보자', '해봐요', '해봅시다', '해줘', '해주세요',
+  '만들어', '만들어줘', '만들어주세요', '부탁해', '부탁해요', '부탁드려요', '가자', '가요', '가볼까', '가볼까요',
+]);
 /** 거절·보류·추가 질문 표지. 하나라도 있으면 동의가 아니다. */
 const REFUSAL_STEMS = ['근데', '그런데', '그치만', '하지만', '말고', '잠깐', '잠시', '더 얘기', '더 이야기', '싫', '글쎄', '나중', '아직', '다음에', '하지 마', '하지마', '안 할', '안할', '안 해', '안해', '됐어', '됐고', '못 하', '못하'];
 
@@ -158,10 +165,13 @@ export function isConsentUtterance(text: string): boolean {
   if (!t || hasRefusalMarker(t)) return false;
   const tokens = t.split(' ');
   if (tokens.length > 10) return false;
+  // 낱말 단위 판정: '그래서'⊃'그래', '응급실'⊃'응', '시작이'⊃'시작' 같은 부분 일치는 동의가 아니다.
   const strong = tokens.filter((x) => CONSENT_TOKENS.has(x));
   if (strong.length > 0 && tokens.every((x) => CONSENT_TOKENS.has(x) || FILLER_TOKENS.has(x))) return true;
-  // '그래, 한번 해볼래. 마음 좀 가라앉혀 줘' — 동의로 시작하고 행동 요청이 이어지는 짧은 발화
-  return CONSENT_TOKENS.has(tokens[0]) && ACTION_STEMS.some((a) => t.includes(a));
+  // '그래, 한번 해볼래. 마음 좀 가라앉혀 줘' · '그럼 해볼까' — 동의(또는 '그럼')로 시작하고 바로 이어 행동 요청
+  if (!CONSENT_TOKENS.has(tokens[0]) && tokens[0] !== '그럼') return false;
+  const next = tokens.slice(1).find((x) => !FILLER_TOKENS.has(x));
+  return next !== undefined && ACTION_WORDS.has(next);
 }
 
 /** AI 문장이 '명상을 해 볼까요?' 식 제안인가 — 마지막 문장이 권유 어미이고 명상을 말할 때만(일반 질문은 제외). */
@@ -170,5 +180,7 @@ export function isMeditationOffer(aiText: string): boolean {
   if (!t.includes('명상')) return false;
   const last = (t.split(/(?<=[?？.!])\s*/).filter(Boolean).pop() ?? t).trim();
   if (!last.includes('명상') && !/(만들어|해 ?볼|시작)/.test(last)) return false;
-  return /(해 ?볼까요|해 ?볼래요|해 ?볼래|해 ?보실래요|해 ?보시겠어요|시작해 ?볼까요|만들어 ?볼까요|만들어 ?드릴까요|해 ?드릴까요|해도 ?될까요|어떠세요)\s*[?？]?\s*$/.test(last);
+  // '명상을 해 볼까요, 아니면 이야기를 더 할까요?' — 쉼표로 나뉜 절 중 하나가 권유로 끝나면 제안
+  return last.split(/[,，]/).some((clause) => OFFER_END.test(clause.trim()));
 }
+const OFFER_END = /(해 ?볼까요|해 ?볼래요|해 ?볼래|해 ?보실래요|해 ?보시겠어요|시작해 ?볼까요|만들어 ?볼까요|만들어 ?드릴까요|해 ?드릴까요|해도 ?될까요|어떠세요)\s*[?？]?\s*$/;

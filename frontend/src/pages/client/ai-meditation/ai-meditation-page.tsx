@@ -31,14 +31,15 @@ const BG: Record<Stage, string> = {
 const GREETING = '안녕하세요, 저는 AI예요. 오늘 하루는 어땠어요? 편하게 이야기해 주세요.';
 const MIC_FALLBACK_NOTICE = '마이크를 쓸 수 없어서 글로 이야기해요.';
 const FAILED_MESSAGE = '명상을 만들지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
-const FINISH_SAVE_FAILED = '소감을 저장하지 못했어요. 다시 눌러 저장하거나, 한 번 더 누르면 저장하지 않고 홈으로 가요.';
+const VOICE_SAVE_FAILED = '방금 말을 저장하지 못했어요. 글로 한 번 더 보내 주시면 이어서 명상을 만들 수 있어요.';
+const FINISH_SAVE_FAILED = '소감을 저장하지 못했어요. 다시 눌러 저장하거나, 저장하지 않고 홈으로 갈 수 있어요.';
 
 interface VoiceStageProps {
   sessionId: string;
   handles: VoiceHandles;
   busy: boolean;
   onCrisis: () => void;
-  onText: () => void;
+  onText: (control: VoiceControl) => void;
   onFinish: (hasTurns: boolean, control: VoiceControl) => void;
   onConsent: (path: 'tool' | 'transcript', userText: string, control: VoiceControl) => void;
   onClose: () => void;
@@ -50,7 +51,7 @@ function VoiceStage(props: VoiceStageProps) {
     sessionId: props.sessionId, handles: props.handles, onCrisis: props.onCrisis, onConsent: props.onConsent,
   });
   return (
-    <VoiceScreen voice={voice} busy={props.busy} onText={props.onText} onClose={props.onClose}
+    <VoiceScreen voice={voice} busy={props.busy} onText={() => props.onText({ stop: voice.stop, flush: voice.flush })} onClose={props.onClose}
       onFinish={() => props.onFinish(voice.turns > 0, { stop: voice.stop, flush: voice.flush })} />
   );
 }
@@ -75,6 +76,8 @@ export default function AiMeditationPage() {
   const [sending, setSending] = useState(false);
   const [suggest, setSuggest] = useState(false);
   const [prepNotice, setPrepNotice] = useState<string | null>(null);
+  /** 음성→글 전환 때 마지막 발화를 저장하지 못한 상태 — 다음 글 전송이 성공할 때까지 명상 생성을 막는다. */
+  const voiceSaveFailedRef = useRef(false);
   const [finishError, setFinishError] = useState<string | null>(null);
   const finishFailedRef = useRef(false);
   const [pollEpoch, setPollEpoch] = useState(0);
@@ -231,14 +234,27 @@ export default function AiMeditationPage() {
     dispatch({ type: 'CONSENT_CANCEL' });
   };
 
-  const switchToText = useCallback(async (): Promise<void> => {
+  const switchToText = useCallback(async (control?: VoiceControl): Promise<void> => {
     // 같은 세션에서 글 대화로 이어간다 — 서버는 음성 세션에서도 글 메시지를 받고,
     // 지금까지의 음성 전사를 맥락으로 쓴다(무료 횟수 추가 차감 없음).
+    // 전환 전에 마이크를 닫고 진행 중·미저장 발화를 저장해 안전 검사 없이 빠지는 말이 없게 한다(L2-04).
+    let saveFailed = false;
+    if (control) {
+      control.stop();
+      try {
+        const r = await control.flush();
+        if (!mounted.current) return;
+        if (r.stop) { dispatch({ type: 'CRISIS' }); return; }
+        saveFailed = r.failed;
+      } catch { saveFailed = true; }
+    }
+    voiceSaveFailedRef.current = saveFailed;
     setVoiceHandles(null);
     if (!session) { await openTextSession('글로 이어서 이야기해요.'); return; }
     setMessages([]);
     msgId.current = 0;
     addMessage('ai', '좋아요, 여기서부터는 글로 이어서 이야기해요.');
+    if (saveFailed) addMessage('err', VOICE_SAVE_FAILED);
     dispatch({ type: 'SWITCH_TO_TEXT' });
   }, [session, openTextSession, addMessage]);
 
@@ -313,6 +329,7 @@ export default function AiMeditationPage() {
       const res = await postAiMedMessage(session.id, text);
       if (!mounted.current) return;
       if (res.crisis || res.stop) { dispatch({ type: 'CRISIS' }); return; }
+      voiceSaveFailedRef.current = false;
       // 서버가 동의를 판정하면 같은 전환 함수로 넘긴다(고정 문구는 전환 화면이 보여 준다).
       if (res.action === 'start_meditation') { transition.start('text', { userLine: text }); return; }
       addMessage('ai', res.reply);
@@ -440,7 +457,7 @@ export default function AiMeditationPage() {
     case 'voice':
       body = session && voiceHandles ? (
         <VoiceStage key={session.id} sessionId={session.id} handles={voiceHandles} busy={busy}
-          onCrisis={() => dispatch({ type: 'CRISIS' })} onText={() => { void switchToText(); }}
+          onCrisis={() => dispatch({ type: 'CRISIS' })} onText={(control) => { void switchToText(control); }}
           onConsent={(path, userText, control) => transition.start(path, { voice: control, userLine: userText })}
           onFinish={finishVoice} onClose={goHome} />
       ) : <StartScreen name={name} busy freeLabel="" notice={null} onVoice={() => undefined} onText={() => undefined} onClose={goHome} />;
@@ -448,7 +465,10 @@ export default function AiMeditationPage() {
     case 'text':
       body = (
         <TextScreen messages={messages} sending={sending} suggest={suggest} notice={flow.notice} busy={busy || transition.view.active}
-          onSend={(t) => { void sendText(t); }} onPlan={(m) => transition.start('button', { minutes: m })} onClose={goHome} />
+          onSend={(t) => { void sendText(t); }} onPlan={(m) => {
+            if (voiceSaveFailedRef.current) { addMessage('err', VOICE_SAVE_FAILED); return; }
+            transition.start('button', { minutes: m });
+          }} onClose={goHome} />
       );
       break;
     case 'transition':
@@ -479,8 +499,8 @@ export default function AiMeditationPage() {
     case 'done':
       body = (
         <>
-          <DoneScreen session={session} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }} />
-          {finishError && <p className="aim-notice" role="alert">{finishError}</p>}
+          <DoneScreen session={session} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }}
+            saveError={finishError ?? undefined} onLeaveWithoutSave={finishError ? goHome : undefined} />
         </>
       );
       break;

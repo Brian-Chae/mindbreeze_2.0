@@ -290,3 +290,54 @@ describe('L1-18 소감 저장 실패', () => {
     expect(container.textContent).toContain('회원 홈');
   });
 });
+
+// ── 루프 3: L2-04 음성→글 전환 저장 · L2-14 소감 저장 실패 DoneScreen 전달 ──
+describe('L2-04 음성→글 전환 전에 마지막 발화를 저장한다', () => {
+  it('진행 중 턴을 저장하고, 저장 실패면 글 화면에 안내하며 명상 만들기를 막는다', async () => {
+    await startVoice();
+    expect(stage()).toBe('voice');
+    m.pending.turn = { user: '요즘 잠이 안 와요', ai: '', id: 't-9' };
+    m.api.postAiMedUtterances.mockRejectedValue(new Error('net'));
+    await click('글로'); await mp3Ready();
+    expect(m.live.last!.close).toHaveBeenCalled();
+    expect(m.api.postAiMedUtterances).toHaveBeenCalled();
+    expect(stage()).toBe('text');
+    expect(container.textContent).toContain('방금 말을 저장하지 못했어요');
+    // 막힘: 명상 만들기를 눌러도 plan 을 호출하지 않는다
+    const make = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('시작하기'));
+    if (make) { await act(async () => { (make as HTMLButtonElement).click(); }); await flush(); }
+    expect(m.api.planAiMed).not.toHaveBeenCalled();
+  });
+  it('저장에 성공하면 안내 없이 글 화면으로 간다', async () => {
+    await startVoice();
+    m.pending.turn = { user: '피곤해요', ai: '', id: 't-1' };
+    await click('글로'); await mp3Ready();
+    expect(stage()).toBe('text');
+    expect(container.textContent).not.toContain('방금 말을 저장하지 못했어요');
+  });
+});
+
+describe('L2-05 last_turn_id 는 회원 글이 있는 턴만', () => {
+  it('AI 말만 있는 턴 ID 는 보내지 않는다', async () => {
+    const { memberTurnId } = await import('../src/pages/client/ai-meditation/use-live-voice');
+    expect(memberTurnId({ id: 'r-3', user: '', ai: '안녕하세요' })).toBeUndefined();
+    expect(memberTurnId({ id: 'r-4', user: '피곤해요', ai: '' })).toBe('r-4');
+  });
+});
+
+describe('L2-14 소감 저장 실패 안내는 DoneScreen 안에 있다', () => {
+  it('형제 aim-notice 없이 saveError·저장하지 않고 홈으로 버튼이 나온다', async () => {
+    await toPreparing();
+    await click('명상 시작'); await mp3Ready();
+    m.api.finishAiMed.mockRejectedValue(new Error('net'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    await mp3Ready();
+    await act(async () => { (container.querySelector('button[aria-label="닫기"]') as HTMLButtonElement).click(); });
+    await mp3Ready();
+    expect(container.querySelector('.aim-notice')).toBeNull();
+    expect(container.querySelector('.aim-savefail')?.textContent).toContain('소감을 저장하지 못했어요');
+    expect(container.textContent).toContain('저장하지 않고 홈으로');
+    await click('저장하지 않고 홈으로');
+    expect(container.textContent).toContain('회원 홈');
+  });
+});

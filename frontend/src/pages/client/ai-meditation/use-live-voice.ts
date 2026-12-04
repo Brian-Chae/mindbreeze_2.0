@@ -45,6 +45,9 @@ const toItems = (t: LiveTurn): AiMedUtterance[] => [
   ...(t.ai ? [{ role: 'ai' as const, text: t.ai }] : []),
 ];
 
+/** 서버 게이트(last_turn_id)에 알릴 ID — 회원 발화가 있는 턴만. AI 말만 있는 턴은 회원 항목이 없어 서버가 찾지 못한다(L2-05). */
+export const memberTurnId = (t: LiveTurn): string | undefined => (t.id && t.user ? t.id : undefined);
+
 export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args): LiveVoiceView {
   const [status, setStatus] = useState<VoiceStatus>('connecting');
   const [failReason, setFailReason] = useState<LiveFailReason | null>(null);
@@ -76,7 +79,8 @@ export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args):
     if (items.length === 0) return true;
     try {
       const res = await postAiMedUtterances(sessionId, items, t.id);
-      if (t.id) lastSavedIdRef.current = t.id;
+      const memberId = memberTurnId(t);
+      if (memberId) lastSavedIdRef.current = memberId;
       if (res.stop) {
         safetyStopRef.current = true;
         if (!cancelledRef.current) {
