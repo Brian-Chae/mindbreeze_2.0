@@ -4,6 +4,7 @@
 // BGM·쉼을 멈추고 → 새 URL 로 자동 1회 재시도 → 재실패면 failed(수동 재시도). 실패 구간을 조용히 건너뛰지 않는다.
 import type { AiMedSegment } from '../api/ai-meditation';
 import { aimLog } from './aim-log';
+import type { BgmChannel } from './bgm-engine';
 import { LoadError, SegmentLoader, type LoadFailReason } from './segment-loader';
 
 /** 테스트에서 가짜로 바꿀 수 있는 최소 오디오 표면. */
@@ -48,7 +49,8 @@ export interface RefreshedSegments {
 
 export interface MeditationPlayerDeps {
   audio: PlayerAudio;
-  bgm?: PlayerAudio | null;
+  /** 배경음 — 음량·루프는 채널(BgmEngine)이 소유한다. 재생기는 켜고·끄고·끝맺음 페이드만 부른다. */
+  bgm?: BgmChannel | null;
   /** 구간 음원 로더(없으면 기본 fetch 로더). 첫 구간을 미리 받아 둔 로더를 넘길 수 있다. */
   loader?: SegmentLoader;
   /** 실패 시 세션을 다시 읽어 새 서명 URL 을 받는다. null/throw 면 복구 불가. */
@@ -59,7 +61,10 @@ export interface MeditationPlayerDeps {
   onChange?: (state: PlayerState) => void;
 }
 
-export const BGM_VOLUME = 0.18;
+/** 마지막 구간에서 배경음을 줄이기 시작해 이 초만큼 여유를 두고 사라지게 한다. */
+const BGM_FADE_TAIL_S = 4;
+/** 명상이 끝난 뒤 남은 배경음을 걷어 내는 시간. */
+const BGM_END_FADE_S = 3;
 const DEFAULT_SEGMENT_SECONDS = 10;
 
 const isNotAllowed = (e: unknown): boolean => (e as { name?: string } | null)?.name === 'NotAllowedError';
@@ -106,7 +111,6 @@ export class MeditationPlayer {
     d.audio.onended = () => this.handleEnded();
     // 미디어 오류는 ended 가 아니다 — 실패로 다룬다.
     d.audio.onerror = () => this.handleFailure(this.index, this.attempt, 'media');
-    if (d.bgm) { d.bgm.loop = true; d.bgm.volume = BGM_VOLUME; }
   }
 
   /** 폴링 결과 반영. complete=false 면 아직 구간이 더 생길 수 있다. generation 이 바뀌면 이전 세대 재생을 버린다. */
@@ -303,6 +307,7 @@ export class MeditationPlayer {
   private onPlayStarted(i: number, token: number): void {
     if (this.destroyed || token !== this.attempt) return;
     if (this.bgmHeld) { this.bgmHeld = false; this.playBgm(); }
+    this.maybeFadeBgm(i);
     if (this.recovering) {
       this.recovering = false;
       aimLog({ event: 'narration', index: i, attempt: 1, reason: 'media', result: 'recovered' });
@@ -411,7 +416,14 @@ export class MeditationPlayer {
   private end(): void {
     this.cancelTimer();
     this.phase = 'ended';
-    this.d.bgm?.pause();
+    const b = this.d.bgm;
+    if (b?.fadeOut) {
+      // 뚝 끊지 않고 서서히 걷어 낸 뒤 멈춘다.
+      b.fadeOut(BGM_END_FADE_S);
+      this.setTimer(() => { if (this.phase === 'ended') b.pause(); }, (BGM_END_FADE_S + 1) * 1000);
+    } else {
+      b?.pause();
+    }
     this.loader.abortAll();
     this.emit();
   }
@@ -420,10 +432,19 @@ export class MeditationPlayer {
     if (this.timer !== null) { this.clearTimer(this.timer); this.timer = null; }
   }
 
+  /** 마지막 구간 낭독이 시작되면 배경음을 그 구간 길이에 걸쳐 서서히 줄인다(끝나갈 때 자연스럽게 사라지게). */
+  private maybeFadeBgm(i: number): void {
+    const b = this.d.bgm;
+    if (!b?.fadeOut || !this.complete || i !== this.segs.length - 1) return;
+    const seg = this.segs[i];
+    const dur = Number.isFinite(this.d.audio.duration) && this.d.audio.duration > 0
+      ? this.d.audio.duration : (seg?.duration_s ?? this.avgDuration());
+    b.fadeOut(dur + (seg?.pause_after_s ?? 0) + BGM_FADE_TAIL_S);
+  }
+
   private playBgm(): void {
     const b = this.d.bgm;
     if (!b) return;
-    b.volume = BGM_VOLUME;
     try { void b.play(); } catch { /* 자동재생 차단은 무시 */ }
   }
 

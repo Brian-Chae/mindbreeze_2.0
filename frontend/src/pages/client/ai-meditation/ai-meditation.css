@@ -193,12 +193,42 @@ canvas.aim-pf{display:block;width:100%;pointer-events:none;flex:none}
 /* ③ 진행 */
 .aim-why{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 24px 0;flex:none}
 .aim-root .aim-why span{font-size:13px;padding:4px 11px;border-radius:9999px;background:#303540;border:1px solid var(--aim-line);color:var(--aim-body)}
-.aim-lyr{padding:0 0 0 18px;margin:12px 44px 16px;border-left:2px solid var(--aim-pale);flex:none;max-height:260px;overflow-y:auto}
-.aim-root .aim-lyr p{margin:0 0 20px;line-height:1.5;word-break:keep-all}
-.aim-root .aim-lyr .aim-p{font-size:15px;color:var(--aim-muted)}
-.aim-root .aim-lyr .aim-c{font-size:24px;font-weight:620;color:var(--aim-ink)}
-.aim-root .aim-lyr .aim-n{font-size:15px;color:var(--aim-body)}
+/* 자막 — 지금 문장만 또렷하게, 앞뒤 문장은 흐름만 느껴질 만큼 옅게. 문장이 바뀔 때 아래에서 천천히 떠오른다. */
+.aim-lyr{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  margin:8px 40px 20px;padding:4px 0;flex:none;min-height:212px;text-align:center;overflow:hidden;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 22%,#000 78%,transparent 100%);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 22%,#000 78%,transparent 100%)}
+.aim-root .aim-lyr p{margin:0;max-width:30em;word-break:keep-all;overflow-wrap:break-word;text-wrap:balance}
+.aim-root .aim-lyr .aim-p,.aim-root .aim-lyr .aim-n{font-size:15px;line-height:1.5;color:var(--aim-muted);
+  display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;filter:blur(.6px)}
+.aim-root .aim-lyr .aim-p{opacity:.2;animation:aim-lyr-up 1.1s cubic-bezier(.22,.61,.36,1) both}
+.aim-root .aim-lyr .aim-n{opacity:.08;animation:aim-lyr-next 1.4s ease both}
+.aim-root .aim-lyr .aim-c{font-size:24px;line-height:1.55;font-weight:600;letter-spacing:-.01em;color:var(--aim-ink);
+  text-shadow:0 0 24px rgba(210,174,252,.28),0 1px 2px rgba(0,0,0,.35);animation:aim-lyr-in 1.2s cubic-bezier(.22,.61,.36,1) both}
+@keyframes aim-lyr-in{from{opacity:0;transform:translateY(14px);filter:blur(5px)}to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes aim-lyr-up{from{opacity:.75;transform:translateY(14px)}to{opacity:.2;transform:none}}
+@keyframes aim-lyr-next{from{opacity:0}to{opacity:.08}}
 .aim-lyr--off{visibility:hidden}
+
+/* 배경음 패널 */
+.aim-bar{position:relative}
+.aim-bar-l{display:flex;gap:8px;flex:none}
+.aim-snd{position:absolute;top:calc(100% + 10px);left:0;z-index:6;width:300px;max-width:calc(100vw - 32px);padding:16px 16px 14px;border-radius:18px;
+  background:#1A232Af2;border:1px solid var(--aim-line);box-shadow:0 18px 40px rgba(0,0,0,.45);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  animation:aim-snd-in .22s ease both}
+@keyframes aim-snd-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.aim-snd-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.aim-root .aim-snd-row b{font-size:15px;font-weight:600;color:var(--aim-ink)}
+.aim-root .aim-snd-row span{font-size:13px;color:var(--aim-muted);font-variant-numeric:tabular-nums}
+.aim-root .aim-snd-vol{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:0;cursor:pointer;border-radius:9999px;
+  background:linear-gradient(var(--aim-pale),var(--aim-pale)) 0 50%/var(--aim-vol,50%) 6px no-repeat,linear-gradient(#ffffff2e,#ffffff2e) 0 50%/100% 6px no-repeat}
+.aim-root .aim-snd-vol::-webkit-slider-runnable-track{height:6px;background:transparent}
+.aim-root .aim-snd-vol::-moz-range-track{height:6px;background:transparent}
+.aim-root .aim-snd-vol::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:var(--aim-ink);border:0;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.aim-root .aim-snd-vol::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--aim-ink);border:0}
+.aim-snd-tracks{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.aim-root .aim-snd-chip{min-height:44px;padding:8px 14px;border-radius:9999px;border:1px solid #ffffff38;background:transparent;color:var(--aim-body);font-size:13px;font-weight:500}
+.aim-root .aim-snd-chip[aria-pressed="true"]{background:var(--aim-btn);border-color:var(--aim-btn);color:var(--aim-p);font-weight:700}
 .aim-root .aim-waiting{font-size:13px;color:var(--aim-lav);text-align:center;margin:0 0 8px}
 .aim-prog{margin:0 var(--aim-mx);flex:none;padding:20px 0 24px}
 .aim-root .aim-nowread{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--aim-mint);margin:0 0 10px}
@@ -290,7 +320,8 @@ canvas.aim-pf{display:block;width:100%;pointer-events:none;flex:none}
   .aim-root .aim-ctrl2 .aim-tb{padding:10px 6px;font-size:13px}
   .aim-root .aim-notice{margin-left:20px;margin-right:20px}
   .aim-thread{margin:8px 12px 0}.aim-inp{margin:8px 12px 0}
-  .aim-lyr{margin-left:20px;margin-right:20px}
+  .aim-lyr{margin-left:20px;margin-right:20px;min-height:188px;gap:14px}
+  .aim-root .aim-lyr .aim-p,.aim-root .aim-lyr .aim-n{font-size:13px}
   .aim-root .aim-h1,.aim-root .aim-prep h2,.aim-root .aim-end h2,.aim-root .aim-info h2{font-size:24px}
   .aim-root .aim-cap .aim-live,.aim-root .aim-lyr .aim-c{font-size:18px}
   .aim-ctrl{gap:28px;padding-bottom:36px}
