@@ -112,7 +112,7 @@ def test_QA339T_09_긴_이야기가_이어지면_3턴이어도_제안_안함_신
 
 def test_QA339T_10_프롬프트_톤_규칙():
     sysmsg = prompts.build_chat_system("안녕", "금요일 저녁 7시 · 서울 · 맑음", live=False)
-    for must in ("되풀이하지 않는다", "~는군요", "마무리되는 신호", "가벼운 한마디", "지어내지", "시/도 이름"):
+    for must in ("되풀이·요약하지 않는다", "~군요", "빈 공감 금지", "알맹이", "마무리되는 신호", "가벼운 한마디", "지어내지", "시/도 이름"):
         assert must in sysmsg, must
     assert "강남구" not in sysmsg
 

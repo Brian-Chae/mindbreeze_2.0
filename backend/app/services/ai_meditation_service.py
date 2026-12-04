@@ -464,6 +464,8 @@ _REFUSE_MARKERS = (
 
 # 보조용언 띄어쓰기 정규화('해 볼게요→해볼게요', '해 줘→해줘', '만들어 주세요→만들어주세요') — 낱말 분리 전에 적용한다.
 _AUX_SPACE = re.compile(r"(해|만들어)\s+(볼게요|볼게|볼래요|볼래|볼까요|볼까|보자|봐요|봐|줘|주세요|줄래요|줄래)")
+# '해 보고 싶어요'·'하고 싶어' 같은 바람 표현도 한 낱말로 붙인다('지금 바로 해보고 싶어요' = 동의).
+_WANT_SPACE = re.compile(r"(해\s*보고|하고)\s+(싶어요|싶어|싶습니다)")
 # '준비됐어' 의 '됐'은 거절 표지('됐어요')와 겹치므로 한 낱말로 바꿔 둔다.
 _READY_RE = re.compile(r"준비\s*됐(어요|어|습니다)?")
 _HOWTO_RE = re.compile(r"^어떻게 (하면|해야|하는)( \S+){0,4} (알려줘|알려주세요|알려줄래|알려줄래요|가르쳐줘|가르쳐주세요)$")
@@ -472,6 +474,7 @@ _HOWTO_RE = re.compile(r"^어떻게 (하면|해야|하는)( \S+){0,4} (알려줘
 def _prep(text: str) -> str:
     """판정 전 정규화 — 소문자화·보조용언 붙이기·'준비됐어'·'괜찮아요 해볼게요' 의 앞 '괜찮아요'(뒤가 동의/행동 낱말일 때만 제거)."""
     raw = _AUX_SPACE.sub(r"\1\2", (text or "").strip().lower())
+    raw = _WANT_SPACE.sub(lambda m: re.sub(r"\s+", "", m.group(0)), raw)
     raw = _READY_RE.sub("준비완료", raw)
     head, _, tail = raw.partition(" ")
     if head.strip(".,!~") in ("괜찮아요", "괜찮아", "괜찮습니다") and tail:
@@ -510,10 +513,11 @@ CONSENT_ACTIONS = frozenset(
         "해볼래", "해볼래요", "해볼게", "해볼게요", "해볼까", "해볼까요", "해보자", "해봐요", "해봐", "해줘", "해주세요", "하자", "할래", "할래요",
         "할게", "할게요", "가자", "가볼까", "갈래", "부탁해", "부탁해요", "만들어줘", "만들어줄래", "만들어봐",
         "시작해주세요", "해주세요", "만들어주세요", "만들어줄래요", "진행해", "진행해줘", "진행해주세요", "진행해요", "진행할게요", "ㄱㄱ", "부탁드려요", "부탁드립니다", "준비완료",
+        "해보고싶어요", "해보고싶어", "해보고싶습니다", "하고싶어요", "하고싶어",
     }
 )
 # 동의와 행동 낱말 사이에 끼는 지시어·군더더기.
-CONSENT_FILLERS = frozenset({"명상", "명상을", "명상이", "명상도", "그거", "그걸", "그것", "그럼", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게", "좀", "일단", "우리"})
+CONSENT_FILLERS = frozenset({"명상", "명상을", "명상이", "명상도", "그거", "그걸", "그것", "그럼", "지금", "바로", "이제", "한번", "한", "번", "같이", "그렇게", "좀", "일단", "우리", "빨리", "얼른", "어서"})
 _CONSENT_LIMIT = 80
 
 
@@ -523,7 +527,7 @@ def _words(text: str) -> list[str]:
 
 
 def _has_blocker(raw: str) -> bool:
-    raw = _prep(raw)
+    raw = _prep(raw).replace("편안", "편함")  # '편안해졌으면' 의 '안해' 가 거절 표지로 잡히지 않게
     return any(m in raw for m in _REFUSE_MARKERS) or any(m in raw for m in _CONTRAST_MARKERS) or "?" in raw or "？" in raw
 
 
@@ -764,6 +768,28 @@ def _phase_note(state: dict, nudge: str = prompts.NUDGE_LINE) -> str:
     )
 
 
+_REASK_RE = re.compile(r"^\s*\S{1,4}\s*[?？]")
+
+
+def _model_took_consent(row: AiMeditationSession, text: str, reply: str) -> bool:
+    """직전 AI 턴이 제안이고, 모델이 회원 답을 동의로 받아 전환 문장(또는 전환 약속·직접 안내)을 말했는가.
+
+    회원 답에 거절·대조·되묻기 표지가 있거나 80자를 넘으면 모델 판단을 따르지 않는다.
+    """
+    if not _last_ai_offer(row):
+        return False
+    raw = _prep(text or "").replace("편안", "편함")
+    if not raw or len(raw) > _CONSENT_LIMIT:
+        return False
+    if any(m in raw for m in _REFUSE_MARKERS) or any(m in raw for m in _CONTRAST_MARKERS):
+        return False
+    if ("?" in raw or "？" in raw) and (not _words(raw) or _words(raw)[0] not in CONSENT_HEADS or _REASK_RE.match(raw)):
+        # 물음표는 '좋아요, 어떻게 시작하면 될까요?' 처럼 동의로 시작할 때만 허용한다('네? 무슨 명상이요?' 는 되묻기).
+        return False
+    said = (reply or "").strip()
+    return prompts.TRANSITION_LINE in said or _looks_like_transition_promise(said) or _looks_like_guidance(said)
+
+
 def _strip_offer_sentences(reply: str) -> str:
     """제안이 허용되지 않는 턴에 모델이 명상을 권했다면 그 문장만 덜어 낸다."""
     kept = [s for s in _SENTENCE_SPLIT.split(reply.strip()) if not _looks_like_offer(s)]
@@ -779,7 +805,9 @@ def _clean_reply(reply: str, row: AiMeditationSession) -> str:
         reply = CHAT_FALLBACK
     if prompts.TRANSITION_LINE in reply:
         # 글 대화에서 모델이 전환 문구를 따라 말해도 제안 없이 생성이 시작되는 것처럼 보이면 안 된다.
-        reply = reply.replace(prompts.TRANSITION_LINE, "").strip(" .,\n") or CHAT_FALLBACK
+        # 모델은 회원이 명상을 원한다고 본 것이므로, 버리지 말고 제안 문장으로 바꿔 다음 '네'에 바로 넘어가게 한다.
+        rest = reply.replace(prompts.TRANSITION_LINE, "").strip(" .,\n")
+        reply = f"{rest} {prompts.NUDGE_LINE}".strip() if rest else prompts.NUDGE_LINE
     if _looks_like_transition_promise(reply):
         # 전환은 서버가 동의를 판정해서만 한다 — 모델이 약속만 하고 화면이 안 넘어가는 죽은 약속 제거.
         kept = [x for x in _SENTENCE_SPLIT.split(reply) if not _looks_like_transition_promise(x)]
@@ -844,6 +872,20 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
         system = prompts.build_chat_system(session_opening_line(row), session_context_line(row), _phase_note(state, nudge), live=False)
         contents = _chat_contents(transcript_now, text, session_opening_line(row))
         reply = _generate_text(system, contents, temperature=0.8, max_tokens=512)
+        if _model_took_consent(row, text, reply):
+            # 낱말 규칙이 놓친 긴 동의('좋아요, 지금 머리를 좀 비우고 싶어요')를 모델이 동의로 받아 전환 문장을 말했다.
+            # 음성 경로(모델 도구 호출)와 같이 모델 판단을 따르되, 거절·대조·되묻기 표지가 있으면 따르지 않는다.
+            _append_transcript(row, [{"role": "user", "text": text}, {"role": "ai", "text": prompts.TRANSITION_LINE}])
+            row.turn_count = (row.turn_count or 0) + 1
+            db.commit()
+            logger.info("[ai_meditation] 전환 동의 수락(글·모델 판단) session=%s", log_id(row.id))
+            return {
+                "reply": prompts.TRANSITION_LINE,
+                "stop": False,
+                "crisis": False,
+                "suggest_meditation": False,
+                "action": "start_meditation",
+            }
         reply = _clean_reply(reply, row)
         if not state["allowed"] and _looks_like_offer(reply):
             if state.get("promote"):
