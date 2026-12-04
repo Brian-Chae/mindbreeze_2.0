@@ -81,6 +81,8 @@ export class MeditationPlayer {
   private attempt = 0;
   private loading = false;
   private recovering = false;
+  /** 복구 중 일시정지됨 — 재개할 때 복구부터 다시 한다. */
+  private recoveryPaused = false;
   private needsGesture = false;
   private failure: PlayerFailure | null = null;
   /** 자동 재시도를 이미 쓴 구간. 수동 재시도만 다시 연다. */
@@ -124,13 +126,20 @@ export class MeditationPlayer {
   /** 사용자 제스처(시작 버튼) 안에서 호출. */
   start(): void {
     if (this.phase !== 'idle') return;
-    this.playBgm();
+    this.bgmHeld = true; // 낭독 play() 가 성공한 뒤에 BGM 을 시작한다(낭독이 막히면 BGM 만 들리지 않게)
     this.playIndex(0);
   }
 
   pause(): void {
     if (this.phase === 'paused' || this.phase === 'idle' || this.phase === 'ended' || this.phase === 'failed') return;
     this.resumePhase = this.phase;
+    // 진행 중이던 받기·복구 콜백이 늦게 끝나 일시정지를 덮어쓰지 않게 시도 번호를 올린다. 재개 때 다시 시작한다.
+    if ((this.phase === 'playing' && this.loading) || this.recovering) {
+      this.attempt += 1;
+      if (this.recovering) this.recoveryPaused = true;
+      this.loading = false;
+      this.resumePhase = 'waiting';
+    }
     if (this.phase === 'playing') this.d.audio.pause();
     if (this.phase === 'resting') {
       this.cancelTimer();
@@ -144,16 +153,22 @@ export class MeditationPlayer {
   resume(): void {
     if (this.phase !== 'paused') return;
     this.needsGesture = false;
-    this.playBgm();
     const from = this.resumePhase;
     if (from === 'playing') {
+      this.bgmHeld = true; // 낭독 재생이 시작되면 BGM 도 이어 튼다
       this.phase = 'playing';
       // 아직 받는 중이면 받기가 끝날 때 재생을 시작한다.
       if (!this.loading) this.tryPlay(this.index, this.attempt);
       this.emit();
     } else if (from === 'resting') {
+      this.playBgm();
       this.startRest(this.restRemainingMs);
+    } else if (this.recoveryPaused) {
+      this.recoveryPaused = false;
+      this.bgmHeld = true;
+      this.beginRecovery(this.index);
     } else {
+      this.bgmHeld = true;
       this.phase = 'waiting';
       this.playIndex(this.index);
     }
@@ -166,6 +181,7 @@ export class MeditationPlayer {
     this.attempt += 1;
     this.loading = false;
     this.recovering = false;
+    this.recoveryPaused = false;
     this.needsGesture = false;
     this.failure = null;
     this.cancelTimer();
@@ -212,6 +228,7 @@ export class MeditationPlayer {
     this.needsGesture = false;
     this.failure = null;
     this.autoRetried.clear();
+    this.recoveryPaused = false;
     this.cancelTimer();
     this.d.audio.pause();
     this.d.bgm?.pause();
@@ -273,7 +290,6 @@ export class MeditationPlayer {
   private tryPlay(i: number, token: number): void {
     let result: Promise<void> | void;
     try { result = this.d.audio.play(); } catch (e) { this.onPlayRejected(e, i, token); return; }
-    if (this.bgmHeld) { this.bgmHeld = false; this.playBgm(); }
     if (result && typeof (result as Promise<void>).then === 'function') {
       (result as Promise<void>).then(
         () => { this.onPlayStarted(i, token); },
@@ -286,6 +302,7 @@ export class MeditationPlayer {
 
   private onPlayStarted(i: number, token: number): void {
     if (this.destroyed || token !== this.attempt) return;
+    if (this.bgmHeld) { this.bgmHeld = false; this.playBgm(); }
     if (this.recovering) {
       this.recovering = false;
       aimLog({ event: 'narration', index: i, attempt: 1, reason: 'media', result: 'recovered' });

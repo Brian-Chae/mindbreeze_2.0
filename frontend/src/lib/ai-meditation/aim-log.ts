@@ -14,6 +14,7 @@ export type AimNarrationEvent = {
 export type AimLogEvent = AimTransitionEvent | AimNarrationEvent;
 
 export function aimLog(payload: AimLogEvent): void {
-  if (!import.meta.env.DEV) return;
+  // dev 배포는 `vite build --mode dev` 라 DEV 가 false 다 — MODE 로도 판정한다(prod 빌드는 둘 다 아님).
+  if (!(import.meta.env.DEV || import.meta.env.MODE === 'dev')) return;
   console.info('[aim]', payload);
 }

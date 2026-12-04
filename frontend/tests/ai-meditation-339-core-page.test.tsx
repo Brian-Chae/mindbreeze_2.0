@@ -117,7 +117,7 @@ describe('SDD-339 전환 — 글', () => {
     await click('글로 할게요');
     await typeAndSend('좋아');
     expect(m.api.planAiMed).toHaveBeenCalledTimes(1);
-    expect(m.api.planAiMed).toHaveBeenCalledWith('s1', undefined);
+    expect(m.api.planAiMed).toHaveBeenCalledWith('s1', undefined, undefined);
     expect(stage()).toBe('preparing');
   });
   it('action 이 없으면(거절·일반 대화) 전환하지 않는다', async () => {

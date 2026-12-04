@@ -45,6 +45,8 @@ export interface AiMedSession {
   feeling: string | null;
   /** SDD-339: 생성 세대(5↔10분 재생성마다 증가). 서버가 안 내려주면 undefined → 0 취급. */
   generation?: number;
+  /** SDD-339: 서버가 시간·날씨 맥락으로 만든 첫 인사. 글 대화의 첫 AI 말풍선에 쓴다(없으면 기존 문구). */
+  opening_line?: string | null;
 }
 
 export interface AiMedLiveToken {
@@ -81,11 +83,14 @@ export type AiMedErrorCode =
   | 'AI_MED_MODE_MISMATCH'
   | 'AI_MED_SESSION_CLOSED'
   | 'AI_MED_EMPTY_TALK'
-  | 'AI_MED_LLM_UNAVAILABLE';
+  | 'AI_MED_LLM_UNAVAILABLE'
+  | 'AI_MED_CRISIS'
+  | 'AI_MED_TURN_PENDING';
 
 const KNOWN_CODES: readonly string[] = [
   'AI_MEDITATION_DISABLED', 'AI_MED_CONSENT_REQUIRED', 'AI_MED_FREE_LIMIT', 'AI_MED_TOKEN_LIMIT',
   'AI_MED_MODE_MISMATCH', 'AI_MED_SESSION_CLOSED', 'AI_MED_EMPTY_TALK', 'AI_MED_LLM_UNAVAILABLE',
+  'AI_MED_CRISIS', 'AI_MED_TURN_PENDING',
 ];
 
 /** ApiError 에서 detail.code 를 꺼낸다(없거나 모르는 값이면 null). */
@@ -103,7 +108,28 @@ const BASE = '/ai-meditation';
 
 export const getAiMedStatus = () => apiClient.get<AiMedStatusInfo>(`${BASE}/status`);
 export const agreeAiMed = () => apiClient.post<{ consented: boolean }>(`${BASE}/consent`, { agree: true });
-export const createAiMedSession = (mode: AiMedMode) => apiClient.post<AiMedSession>(`${BASE}/sessions`, { mode });
+/** 세션 생성 때 보내는 맥락(로컬 시각·시간대만). 위치는 보내지 않는다 — 서버가 요청 IP 로 대략 지역을 추정한다. */
+export interface AiMedContext { local_time: string; tz: string }
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** 로컬 ISO 8601 + 오프셋(예: 2026-12-04T21:05:09+09:00). */
+export function localIsoWithOffset(d: Date): string {
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const abs = Math.abs(off);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+    + `${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+
+export function buildAiMedContext(now: Date = new Date()): AiMedContext {
+  let tz = 'Asia/Seoul';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch { /* 기본값 */ }
+  return { local_time: localIsoWithOffset(now), tz };
+}
+
+export const createAiMedSession = (mode: AiMedMode) =>
+  apiClient.post<AiMedSession>(`${BASE}/sessions`, { mode, context: buildAiMedContext() });
 export const getAiMedLiveToken = (id: string) =>
   apiClient.post<AiMedLiveToken>(`${BASE}/sessions/${encodeURIComponent(id)}/live-token`);
 /** turnId 는 같은 턴 재전송을 서버가 한 번만 저장하게 하는 멱등 키(선택). */
@@ -114,8 +140,12 @@ export const postAiMedUtterances = (id: string, items: AiMedUtterance[], turnId?
   );
 export const postAiMedMessage = (id: string, text: string) =>
   apiClient.post<AiMedMessageResult>(`${BASE}/sessions/${encodeURIComponent(id)}/messages`, { text });
-export const planAiMed = (id: string, minutes?: 5 | 10) =>
-  apiClient.post<AiMedSession>(`${BASE}/sessions/${encodeURIComponent(id)}/plan`, minutes ? { minutes } : {});
+/** lastTurnId: 마지막으로 저장된 대화 턴의 멱등 키 — 서버가 저장 누락(AI_MED_TURN_PENDING)을 막는 데 쓴다. */
+export const planAiMed = (id: string, minutes?: 5 | 10, lastTurnId?: string) =>
+  apiClient.post<AiMedSession>(
+    `${BASE}/sessions/${encodeURIComponent(id)}/plan`,
+    { ...(minutes ? { minutes } : {}), ...(lastTurnId ? { last_turn_id: lastTurnId } : {}) },
+  );
 export const getAiMedSession = (id: string) =>
   apiClient.get<AiMedSession>(`${BASE}/sessions/${encodeURIComponent(id)}`);
 export const finishAiMed = (id: string, feeling?: string) =>

@@ -67,7 +67,7 @@ async function liveHarness() {
   const onConsent = vi.fn(); const turns: { user: string; ai: string; id?: string }[] = [];
   const client = new LiveClient({
     getToken: async () => ({ token: 't', model: 'm', ws_url: 'wss://x/ws', expires_at: '', voice: 'v' }),
-    player, mic, onTurn: (t) => turns.push(t), onFail: vi.fn(), onConsent,
+    player, mic, onTurn: (t) => turns.push(t), onFail: vi.fn(), onConsent, settleMs: 15,
     createSocket: (url) => { const s = new FakeSocket(url); sockets.push(s); return s; },
   });
   await client.start();
@@ -120,7 +120,7 @@ describe('LiveClient — 명상 전환', () => {
     await h.offer();
     h.s.recv(audioMsg('AAAA')); await tick();
     expect(h.player.enqueue).not.toHaveBeenCalled(); // 아직 판정 전 — 재생하지 않는다
-    h.s.recv(said('응')); await tick();
+    h.s.recv(said('응')); await new Promise((r) => setTimeout(r, 40));
     expect(h.onConsent).toHaveBeenCalledWith('transcript', '응');
     expect(h.player.enqueue).not.toHaveBeenCalled();
   });
@@ -159,7 +159,7 @@ function steps(over: Partial<TransitionSteps<string>> = {}) {
   const base: TransitionSteps<string> = {
     enter: (p) => { log.push(`enter:${p}`); },
     teardown: () => { log.push('teardown'); },
-    flush: async () => { log.push('flush'); return { stop: false }; },
+    flush: async () => { log.push('flush'); return { stop: false, failed: false }; },
     plan: async (m) => { log.push(`plan:${m ?? '-'}`); return 'S'; },
     onStatus: (s) => { log.push(`status:${s}`); },
     onPlanned: (s) => { log.push(`planned:${s}`); },
@@ -191,10 +191,11 @@ describe('TransitionController — 세션당 단일 전환', () => {
     expect(log).toContain('crisis');
     expect(log.some((l) => l.startsWith('plan:'))).toBe(false);
   });
-  it('저장이 실패해도 생성은 진행된다', async () => {
+  it('저장 실패(L1-01)는 생성하지 않고 blocked — 안전 확인 없이 명상을 만들지 않는다', async () => {
     const { log, steps: st } = steps({ flush: async () => { throw new Error('net'); } });
     await new TransitionController(st).run('button');
-    expect(log).toContain('planned:S');
+    expect(log.some((l) => l.startsWith('plan:'))).toBe(false);
+    expect(log.at(-1)).toBe('status:blocked');
   });
   it('plan 실패 → blocked(수동 버튼) → retry 로 한 번 더, 성공 뒤에는 잠금', async () => {
     let n = 0;

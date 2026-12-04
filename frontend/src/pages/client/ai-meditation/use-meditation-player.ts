@@ -18,6 +18,8 @@ export interface MeditationPlayerView {
   /** 첫 구간 준비가 반복 실패(안내 문구용). */
   firstFailed: boolean;
   failure: PlayerFailure | null;
+  /** 길이 변경 요청 중(true)에는 구세대 첫 구간으로 시작되지 않도록 firstReady 를 즉시 false 로 둔다. 실패·완료 뒤 false 로 풀어 다시 확인. */
+  holdStart: (hold: boolean) => void;
   /** 사용자 제스처 안에서 호출. */
   begin: () => void;
   toggle: () => void;
@@ -35,7 +37,9 @@ function isComplete(s: AiMedSession): boolean {
 
 export function useMeditationPlayer(session: AiMedSession | null, enabled: boolean, onEnded: () => void): MeditationPlayerView {
   const [state, setState] = useState<PlayerState>(IDLE);
-  const [firstReady, setFirstReady] = useState(false);
+  const [firstReadyRaw, setFirstReady] = useState(false);
+  const [held, setHeld] = useState(false);
+  const firstReady = firstReadyRaw && !held;
   const [firstFailed, setFirstFailed] = useState(false);
   const playerRef = useRef<MeditationPlayer | null>(null);
   const loaderRef = useRef<SegmentLoader | null>(null);
@@ -47,6 +51,10 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
   const generation = session?.generation ?? 0;
   const sessionId = session?.id ?? null;
   const firstUrl = session?.segments[0]?.audio_url ?? null;
+  // 폴링마다 서명 URL 이 바뀌어도 첫 구간을 다시 받지 않도록, 효과 의존성에는 '있다/없다'만 쓰고 URL 은 ref 로 읽는다.
+  const hasFirstUrl = firstUrl !== null;
+  const firstUrlRef = useRef(firstUrl);
+  firstUrlRef.current = firstUrl;
   const generationRef = useRef(generation);
 
   const getLoader = (): SegmentLoader => {
@@ -72,15 +80,16 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     loaderRef.current?.abortAll();
     setFirstReady(false);
     setFirstFailed(false);
+    setHeld(false);
   }, [generation]);
 
   // 시작 전: 첫 구간을 받아 Blob + canplay 를 확인한다. 준비 화면에서 오래 기다려도 이 Blob 은 만료되지 않는다.
   useEffect(() => {
-    if (!enabled || !sessionId || !firstUrl || playerRef.current) return undefined;
+    const startUrl = firstUrlRef.current;
+    if (!enabled || !sessionId || !startUrl || playerRef.current || held) return undefined;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const loader = getLoader();
-    setFirstReady(false); // URL·세대가 바뀌었을 수 있으니 다시 확인(같은 URL 이면 캐시로 곧바로 true)
     const attempt = async (url: string, tries: number): Promise<void> => {
       try {
         await loader.load(0, url, { probe: true });
@@ -100,9 +109,9 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
         }, FIRST_RETRY_MS);
       }
     };
-    void attempt(firstUrl, 1);
+    void attempt(startUrl, 1);
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
-  }, [enabled, sessionId, firstUrl, generation]);
+  }, [enabled, sessionId, hasFirstUrl, generation, held]);
 
   const refreshSegments = useCallback(async (): Promise<RefreshedSegments | null> => {
     const id = sessionRef.current?.id;
@@ -154,13 +163,21 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  // 페이지를 떠나면 요청을 끊고 Blob URL·오디오를 정리한다.
-  useEffect(() => () => {
-    playerRef.current?.destroy();
-    playerRef.current = null;
-    loaderRef.current?.abortAll();
-    loaderRef.current = null;
-  }, []);
+  // 재생 단계를 벗어나거나(위기·오류·마침) 다른 세션이 되면 재생기를 정리한다 — 소리가 남지 않고 새 명상이 다시 시작될 수 있다.
+  useEffect(() => {
+    if (!enabled || !sessionId) return undefined;
+    return () => {
+      playerRef.current?.destroy();
+      playerRef.current = null;
+      loaderRef.current?.abortAll();
+      loaderRef.current = null;
+      phaseRef.current = 'idle';
+      setState(IDLE);
+      setFirstReady(false);
+      setFirstFailed(false);
+      setHeld(false);
+    };
+  }, [enabled, sessionId]);
 
   const toggle = useCallback(() => {
     const p = playerRef.current;
@@ -169,6 +186,10 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
   }, []);
   const skip = useCallback((delta: -1 | 1) => playerRef.current?.skip(delta), []);
   const retry = useCallback(() => playerRef.current?.retry(), []);
+  const holdStart = useCallback((hold: boolean) => {
+    setHeld(hold);
+    if (hold) setFirstReady(false);
+  }, []);
 
   const getLevel = useCallback((): number => {
     if (phaseRef.current !== 'playing') return 0;
@@ -177,5 +198,5 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     return 0.38 + 0.2 * Math.sin(t * 4.1) * Math.sin(t * 0.9 + 1);
   }, []);
 
-  return { state, firstReady, firstFailed, failure: state.failure, begin, toggle, skip, retry, getLevel };
+  return { state, firstReady, firstFailed, failure: state.failure, holdStart, begin, toggle, skip, retry, getLevel };
 }

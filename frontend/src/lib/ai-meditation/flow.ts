@@ -76,7 +76,10 @@ export function flowReducer(state: FlowState, event: FlowEvent): FlowState {
   }
 }
 
-/** API 오류를 화면 이벤트로 바꾼다. mode 는 동의 시트 뒤에 이어 갈 방식. */
+/** mode 는 동의 시트 뒤에 이어 갈 방식. */
+export const SESSION_CLOSED_MESSAGE = '이 명상은 이미 닫혔어요. 처음으로 돌아가 다시 시작해 주세요.';
+
+/** API 오류를 화면 이벤트로 바꾼다(아래 주석 참조). */
 export function eventForApiError(error: unknown, mode: 'voice' | 'text'): FlowEvent {
   const code = aiMedErrorCode(error);
   switch (code) {
@@ -84,8 +87,11 @@ export function eventForApiError(error: unknown, mode: 'voice' | 'text'): FlowEv
       return { type: 'LIMIT' };
     case 'AI_MED_CONSENT_REQUIRED':
       return { type: 'CONSENT_REQUIRED', mode };
-    case 'AI_MED_SESSION_CLOSED':
+    case 'AI_MED_CRISIS':
       return { type: 'CRISIS' };
+    case 'AI_MED_SESSION_CLOSED':
+      // 닫힌 이유가 안전 중단인지는 세션 상태를 읽어야 안다(페이지가 확인). 기본은 일반 안내.
+      return { type: 'ERROR', message: SESSION_CLOSED_MESSAGE };
     case 'AI_MED_TOKEN_LIMIT':
     case 'AI_MED_MODE_MISMATCH':
       return { type: 'SWITCH_TO_TEXT', notice: '음성 연결이 어려워 글로 이어가요.' };
@@ -117,28 +123,52 @@ export const SUGGEST_AFTER_TURNS = 4;
 /** 전환 안내 고정 문구 — 백엔드 프롬프트(TRANSITION_LINE)와 같은 문장. */
 export const TRANSITION_LINE = '좋아요, 지금 이야기로 명상을 만들어 볼게요';
 
+/** 동의 어휘(핵심). 이 중 하나는 있어야 '동의'로 본다. */
 const CONSENT_TOKENS: ReadonlySet<string> = new Set([
   '응', '응응', '어', '어어', '네', '넵', '넹', '예', '그래', '그래요', '그러자', '좋아', '좋아요', '좋아용', '좋지', '좋지요', '좋네', '좋네요',
   '좋습니다', '시작', '시작해', '시작해요', '시작하자', '시작할게', '시작할게요', '시작해줘', '시작해주세요', '시작할래', '시작할래요',
   '하자', '해', '해요', '해줘', '해주세요', '해볼게', '해볼게요', '해볼래', '해볼래요', '해보자', '해봐요', '해봅시다', '만들어', '만들어줘',
-  '만들어주세요', '오케이', '오케', 'ok', 'okay', 'ㅇㅇ', 'ㅇㅋ', '콜', '부탁해', '부탁해요', '부탁드려요', '바로', '지금', '그럼', '그럼요',
-  '당연하죠', '네네', '예예',
+  '만들어주세요', '오케이', '오케', 'ok', 'okay', 'ㅇㅇ', 'ㅇㅋ', '콜', '부탁해', '부탁해요', '부탁드려요', '그럼요', '당연하죠', '네네', '예예',
 ]);
+/** 단독으로는 동의가 아닌 보조 어휘('지금', '바로' 등). 동의 어휘와 함께일 때만 허용. */
+const FILLER_TOKENS: ReadonlySet<string> = new Set(['바로', '지금', '그럼', '한번', '좀', '그냥', '명상', '명상을', '명상해', '이제']);
+/** 문장 안에 있으면 동의 뒤에 이어지는 행동 요청으로 보는 낱말. */
+const ACTION_STEMS = ['시작', '해볼', '해보', '해봐', '하자', '해요', '해줘', '해주', '만들', '부탁'];
+/** 거절·보류·추가 질문 표지. 하나라도 있으면 동의가 아니다. */
+const REFUSAL_STEMS = ['근데', '그런데', '그치만', '하지만', '말고', '잠깐', '잠시', '더 얘기', '더 이야기', '싫', '글쎄', '나중', '아직', '다음에', '하지 마', '하지마', '안 할', '안할', '안 해', '안해', '됐어', '됐고', '못 하', '못하'];
 
-/**
- * 직전 명상 제안에 대한 '완결된 동의' 발화인가.
- * 모든 어절이 동의 어휘일 때만 true — '응 근데', '아니 더 얘기할래', '잠깐' 같은 거절·추가 질문은 false.
- */
-export function isConsentUtterance(text: string): boolean {
-  const tokens = text.toLowerCase().replace(/[.,!?~…"'’“”()]/g, ' ').split(/\s+/).filter(Boolean);
-  if (tokens.length === 0 || tokens.length > 5) return false;
-  return tokens.every((t) => CONSENT_TOKENS.has(t));
+function normalizeUtterance(text: string): string {
+  return text.toLowerCase().replace(/[.,!~…"'’“”()]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** AI 문장이 '명상을 해 볼까요?' 식 제안인가(질문형 + 명상 언급). */
+/** 거절·보류·되묻기 표지가 있는가(도구 호출 수락 판정에도 쓴다). */
+export function hasRefusalMarker(text: string): boolean {
+  const t = normalizeUtterance(text);
+  if (/[?？]/.test(t)) return true; // '네?' '지금?' 같은 되묻기·추가 질문
+  if (REFUSAL_STEMS.some((m) => t.includes(m))) return true;
+  return t.split(' ').some((tok) => tok === '아니' || tok.startsWith('아니요') || tok.startsWith('아니야') || tok === '아냐' || tok === '노');
+}
+
+/**
+ * 직전 명상 제안에 대한 '완결된 동의' 발화인가(FE·BE 공용 표: specs/sdd-339-ai-meditation-v2/consent-cases.json).
+ * 되묻기(물음표)·거절·보류 표지가 있으면 false. 동의 어휘만 있거나, 동의 어휘로 시작하고 행동 요청이 이어지면 true.
+ */
+export function isConsentUtterance(text: string): boolean {
+  const t = normalizeUtterance(text);
+  if (!t || hasRefusalMarker(t)) return false;
+  const tokens = t.split(' ');
+  if (tokens.length > 10) return false;
+  const strong = tokens.filter((x) => CONSENT_TOKENS.has(x));
+  if (strong.length > 0 && tokens.every((x) => CONSENT_TOKENS.has(x) || FILLER_TOKENS.has(x))) return true;
+  // '그래, 한번 해볼래. 마음 좀 가라앉혀 줘' — 동의로 시작하고 행동 요청이 이어지는 짧은 발화
+  return CONSENT_TOKENS.has(tokens[0]) && ACTION_STEMS.some((a) => t.includes(a));
+}
+
+/** AI 문장이 '명상을 해 볼까요?' 식 제안인가 — 마지막 문장이 권유 어미이고 명상을 말할 때만(일반 질문은 제외). */
 export function isMeditationOffer(aiText: string): boolean {
   const t = aiText.trim();
   if (!t.includes('명상')) return false;
-  const lastSentence = t.split(/(?<=[?？.!])\s*/).filter(Boolean).pop() ?? t;
-  return /(\?|？|까요|ㄹ래요|할래|괜찮|어때|어떨까)\s*$/.test(lastSentence.trim()) || /(해 ?볼까요|해 ?볼래요|시작해 ?볼까요|만들어 ?드릴까요)/.test(t);
+  const last = (t.split(/(?<=[?？.!])\s*/).filter(Boolean).pop() ?? t).trim();
+  if (!last.includes('명상') && !/(만들어|해 ?볼|시작)/.test(last)) return false;
+  return /(해 ?볼까요|해 ?볼래요|해 ?볼래|해 ?보실래요|해 ?보시겠어요|시작해 ?볼까요|만들어 ?볼까요|만들어 ?드릴까요|해 ?드릴까요|해도 ?될까요|어떠세요)\s*[?？]?\s*$/.test(last);
 }

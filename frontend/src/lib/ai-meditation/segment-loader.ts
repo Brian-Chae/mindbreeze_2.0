@@ -74,11 +74,13 @@ export class SegmentLoader {
   /** 이미 받아 둔 Object URL(동기 재생 시작용). */
   peek(index: number): string | null { return this.cache.get(index)?.objectUrl ?? null; }
 
-  /** 구간 음원을 받아 Object URL 을 돌려준다. 같은 구간·같은 URL 은 한 번만 받는다. */
+  /**
+   * 구간 음원을 받아 Object URL 을 돌려준다. 같은 구간은 URL 이 달라도(폴링마다 다시 서명됨) 한 번만 받는다.
+   * 실패한 항목은 캐시에서 빠지므로 복구 때는 새 URL 로 다시 받는다.
+   */
   load(index: number, url: string, opts: { probe?: boolean } = {}): Promise<string> {
     const hit = this.cache.get(index);
-    if (hit && hit.url === url) return hit.promise;
-    if (hit) this.release(index);
+    if (hit) return hit.promise;
     const ctrl = new AbortController();
     this.controllers.add(ctrl);
     const entry: Entry = { url, objectUrl: null, promise: Promise.resolve('') };
@@ -87,6 +89,8 @@ export class SegmentLoader {
         const blob = await this.io.fetchBlob(url, ctrl.signal);
         if (ctrl.signal.aborted) throw new DOMException('aborted', 'AbortError');
         const objectUrl = this.io.createUrl(blob);
+        // 받는 동안 항목이 해제됐다면(abortAll·release) 만든 Object URL 을 바로 돌려준다 — 누수 방지.
+        if (this.cache.get(index) !== entry) { this.io.revokeUrl(objectUrl); throw new DOMException('released', 'AbortError'); }
         entry.objectUrl = objectUrl;
         if (opts.probe && this.io.probe) await this.io.probe(objectUrl);
         if (ctrl.signal.aborted) throw new DOMException('aborted', 'AbortError');

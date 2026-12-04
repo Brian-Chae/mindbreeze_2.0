@@ -1,7 +1,7 @@
 // SDD-338 F2/F4 — 음성 대화 훅. LiveClient 를 세션에 붙이고 화면용 상태(자막·말하는 쪽·시간)를 만든다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  aiMedErrorCode, getAiMedLiveToken, postAiMedUtterances, type AiMedLiveToken,
+  aiMedErrorCode, getAiMedLiveToken, postAiMedUtterances, type AiMedLiveToken, type AiMedUtterance,
 } from '../../../lib/api/ai-meditation';
 import { LiveClient, type LiveFailReason, type LiveTurn } from '../../../lib/ai-meditation/live-client';
 import type { MicCapture } from '../../../lib/ai-meditation/mic-capture';
@@ -10,7 +10,9 @@ import { SUGGEST_AFTER_TURNS, VOICE_LIMIT_SECONDS } from '../../../lib/ai-medita
 
 export interface VoiceHandles { mic: MicCapture; player: PcmPlayer }
 /** 전환 컨트롤러가 음성 세션을 닫고 미저장 발화를 확인할 때 쓰는 손잡이. */
-export interface VoiceControl { stop: () => void; flush: () => Promise<{ stop: boolean }> }
+export interface VoiceControl { stop: () => void; flush: () => Promise<VoiceFlushResult> }
+/** failed=저장하지 못한 발화가 남음(이 상태로는 안전 확인이 안 됐으므로 명상을 만들지 않는다), lastTurnId=마지막 저장 확인 턴. */
+export interface VoiceFlushResult { stop: boolean; failed: boolean; lastTurnId?: string }
 export type VoiceStatus = 'connecting' | 'live' | 'failed' | 'ended';
 
 interface Args {
@@ -34,9 +36,14 @@ export interface LiveVoiceView {
   getLevel: () => number;
   toggleMute: () => void;
   stop: () => void;
-  /** stop 이후 저장 큐를 비우고 안전 결과(stop 여부)를 돌려준다. */
-  flush: () => Promise<{ stop: boolean }>;
+  /** stop 이후 저장 큐를 비우고(실패분 재전송) 안전 결과를 돌려준다. */
+  flush: () => Promise<VoiceFlushResult>;
 }
+
+const toItems = (t: LiveTurn): AiMedUtterance[] => [
+  ...(t.user ? [{ role: 'user' as const, text: t.user }] : []),
+  ...(t.ai ? [{ role: 'ai' as const, text: t.ai }] : []),
+];
 
 export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args): LiveVoiceView {
   const [status, setStatus] = useState<VoiceStatus>('connecting');
@@ -59,27 +66,39 @@ export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args):
   const safetyStopRef = useRef(false);
   const cancelledRef = useRef(false);
 
-  /** 한 턴(또는 미저장 조각)을 순서대로 저장한다. 저장 실패는 대화를 막지 않는다. */
-  const enqueueSave = useCallback((t: LiveTurn): void => {
-    const items = [
-      ...(t.user ? [{ role: 'user' as const, text: t.user }] : []),
-      ...(t.ai ? [{ role: 'ai' as const, text: t.ai }] : []),
-    ];
-    if (items.length === 0) return;
-    queueRef.current = queueRef.current.then(async () => {
-      try {
-        const res = await postAiMedUtterances(sessionId, items, t.id);
-        if (res.stop) {
-          safetyStopRef.current = true;
-          if (!cancelledRef.current) {
-            clientRef.current?.close();
-            setStatus('ended');
-            crisisRef.current();
-          }
+  /** 저장에 실패한 턴(같은 turn_id 로 다시 보내면 서버가 한 번만 저장한다). */
+  const unsavedRef = useRef<LiveTurn[]>([]);
+  const lastSavedIdRef = useRef<string | undefined>(undefined);
+
+  /** 한 턴을 저장한다. 성공이면 true. 안전 중단(stop)이면 대화를 닫고 위기 화면으로 보낸다. */
+  const saveTurn = useCallback(async (t: LiveTurn): Promise<boolean> => {
+    const items = toItems(t);
+    if (items.length === 0) return true;
+    try {
+      const res = await postAiMedUtterances(sessionId, items, t.id);
+      if (t.id) lastSavedIdRef.current = t.id;
+      if (res.stop) {
+        safetyStopRef.current = true;
+        if (!cancelledRef.current) {
+          clientRef.current?.close();
+          setStatus('ended');
+          crisisRef.current();
         }
-      } catch { /* 저장 실패는 무시하고 대화를 이어 간다 */ }
-    });
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }, [sessionId]);
+
+  /** 한 턴(또는 미저장 조각)을 순서대로 저장한다. 실패한 턴은 보관했다가 flush 에서 다시 보낸다. */
+  const enqueueSave = useCallback((t: LiveTurn): void => {
+    if (toItems(t).length === 0) return;
+    queueRef.current = queueRef.current.then(async () => {
+      const ok = await saveTurn(t);
+      if (!ok) unsavedRef.current = [...unsavedRef.current, t];
+    });
+  }, [saveTurn]);
 
   const stop = useCallback(() => {
     const client = clientRef.current;
@@ -91,10 +110,19 @@ export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args):
     setStatus('ended');
   }, [enqueueSave]);
 
-  const flush = useCallback(async (): Promise<{ stop: boolean }> => {
+  const flush = useCallback(async (): Promise<VoiceFlushResult> => {
     await queueRef.current;
-    return { stop: safetyStopRef.current };
-  }, []);
+    // 앞서 실패한 발화를 순서대로 다시 저장한다. 하나라도 못 보내면 failed — 안전 확인 없이 명상을 만들지 않는다.
+    const retry = unsavedRef.current;
+    unsavedRef.current = [];
+    for (let i = 0; i < retry.length; i += 1) {
+      if (!(await saveTurn(retry[i]))) {
+        unsavedRef.current = retry.slice(i);
+        break;
+      }
+    }
+    return { stop: safetyStopRef.current, failed: unsavedRef.current.length > 0, lastTurnId: lastSavedIdRef.current };
+  }, [saveTurn]);
   const controlRef = useRef<VoiceControl>({ stop, flush });
   controlRef.current = { stop, flush };
 

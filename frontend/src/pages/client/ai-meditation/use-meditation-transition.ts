@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../lib/api/client';
 import {
-  getAiMedSession, planAiMed, type AiMedSession,
+  aiMedErrorCode, getAiMedSession, planAiMed, type AiMedSession,
 } from '../../../lib/api/ai-meditation';
 import {
-  planWithRecovery, TransitionController, type TransitionPath, type TransitionStatus,
+  planWithRecovery, TransitionController, type FailedHandling, type TransitionPath, type TransitionStatus,
 } from '../../../lib/ai-meditation/transition';
 import type { VoiceControl } from './use-live-voice';
 
@@ -29,8 +29,8 @@ interface Args {
   onEnter: () => void;
   onPlanned: (s: AiMedSession) => void;
   onCrisis: () => void;
-  /** plan 실패를 화면에서 직접 처리했으면 true. */
-  onFailed: (e: unknown) => boolean;
+  /** plan 실패 처리: true=화면에서 처리·세션 종료, 'reset'=처리했고 다시 전환 가능, false=수동 '명상 만들기' 버튼. */
+  onFailed: (e: unknown) => FailedHandling;
 }
 
 const INACTIVE: TransitionView = { active: false, status: 'saving', userLine: '' };
@@ -57,9 +57,10 @@ export function useMeditationTransition(args: Args): {
     const ctl = new TransitionController<AiMedSession>({
       enter: () => live(() => { setView((v) => ({ ...v, active: true, status: 'saving' })); argsRef.current.onEnter(); }),
       teardown: () => { try { voiceRef.current?.stop(); } catch { /* 이미 닫힘 */ } },
-      flush: async () => (voiceRef.current ? voiceRef.current.flush() : { stop: false }),
-      plan: (minutes) => planWithRecovery(
-        () => planAiMed(id, minutes),
+      flush: async () => (voiceRef.current ? voiceRef.current.flush() : { stop: false, failed: false }),
+      isTurnPending: (e) => aiMedErrorCode(e) === 'AI_MED_TURN_PENDING',
+      plan: (minutes, lastTurnId) => planWithRecovery(
+        () => planAiMed(id, minutes, lastTurnId),
         () => getAiMedSession(id),
         (e) => e instanceof ApiError,
       ),

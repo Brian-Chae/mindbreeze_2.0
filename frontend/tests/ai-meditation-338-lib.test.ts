@@ -277,7 +277,9 @@ describe('QA338-35/36 오류 코드 → 화면', () => {
   it('402 → 한도 안내, 403 동의 → 동의 시트, 위기 → 위기 화면', () => {
     expect(eventForApiError(apiErr(402, 'AI_MED_FREE_LIMIT'), 'voice')).toEqual({ type: 'LIMIT' });
     expect(eventForApiError(apiErr(403, 'AI_MED_CONSENT_REQUIRED'), 'text')).toEqual({ type: 'CONSENT_REQUIRED', mode: 'text' });
-    expect(eventForApiError(apiErr(409, 'AI_MED_SESSION_CLOSED'), 'text')).toEqual({ type: 'CRISIS' });
+    // SDD-339 L1-12: 닫힌 세션은 일반 안내(안전 중단 여부는 페이지가 세션 상태로 확인), 위기는 AI_MED_CRISIS 코드
+    expect(eventForApiError(apiErr(409, 'AI_MED_SESSION_CLOSED'), 'text').type).toBe('ERROR');
+    expect(eventForApiError(apiErr(409, 'AI_MED_CRISIS'), 'text')).toEqual({ type: 'CRISIS' });
     expect(flowReducer(initialFlow, { type: 'LIMIT' }).stage).toBe('limit');
     expect(flowReducer(initialFlow, { type: 'CRISIS' }).stage).toBe('crisis');
   });

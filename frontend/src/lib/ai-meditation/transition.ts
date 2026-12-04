@@ -5,19 +5,27 @@ import { aimLog, type AimTransitionEvent } from './aim-log';
 export type TransitionPath = AimTransitionEvent['path'];
 export type TransitionStatus = 'saving' | 'creating' | 'blocked';
 
+/** 미저장 발화 저장 결과. failed=저장 실패(생성 금지), lastTurnId=마지막으로 저장이 확인된 턴 ID. */
+export interface FlushResult { stop: boolean; failed?: boolean; lastTurnId?: string }
+
+/** onFailed 반환: true=세션이 끝나 잠금 유지, 'reset'=잠금 해제(글 대화로 돌아가 다시 전환 가능), false=수동 '명상 만들기' 버튼. */
+export type FailedHandling = boolean | 'reset';
+
 export interface TransitionSteps<S> {
   /** 전환 화면을 연다(stage transition). */
   enter(path: TransitionPath): void;
   /** 마이크·소켓·음성 큐를 닫는다(동기). 이후 모델 음성은 나오지 않는다. */
   teardown(): void;
-  /** 미저장 발화를 저장하고 안전 결과를 돌려준다. */
-  flush(): Promise<{ stop: boolean }>;
-  plan(minutes?: 5 | 10): Promise<S>;
+  /** 미저장 발화를 저장(실패분 재전송)하고 안전 결과를 돌려준다. */
+  flush(): Promise<FlushResult>;
+  plan(minutes?: 5 | 10, lastTurnId?: string): Promise<S>;
   onStatus(status: TransitionStatus): void;
   onPlanned(session: S): void;
   onCrisis(): void;
-  /** plan 실패. 화면에서 직접 처리했으면 true(수동 버튼 없이 종료), 아니면 false(수동 '명상 만들기'). */
-  onFailed(error: unknown): boolean;
+  /** plan 실패. 처리 방식은 FailedHandling 참조. */
+  onFailed(error: unknown): FailedHandling;
+  /** plan 이 '마지막 발화 저장 미확인'(AI_MED_TURN_PENDING)으로 거절됐는가 → 저장을 다시 확인하고 한 번만 재시도. */
+  isTurnPending?(error: unknown): boolean;
 }
 
 export class TransitionController<S> {
@@ -43,7 +51,7 @@ export class TransitionController<S> {
     return true;
   }
 
-  /** 수동 '명상 만들기'(plan 실패 뒤). 음성은 이미 닫혀 있으므로 저장 확인부터 다시 한다. */
+  /** 수동 '명상 만들기'(저장·plan 실패 뒤). 음성은 이미 닫혀 있으므로 저장 확인부터 다시 한다. */
   async retry(): Promise<boolean> {
     if (this.running || this.finished) return false;
     this.running = true;
@@ -51,30 +59,60 @@ export class TransitionController<S> {
     return true;
   }
 
-  private async execute(): Promise<void> {
+  private block(result: 'blocked' | 'failed'): void {
+    this.running = false;
+    aimLog({ event: 'transition', path: this.path, result });
+    this.steps.onStatus('blocked');
+  }
+
+  /** 저장 확인. 위기(stop)면 위기 화면, 저장 실패면 blocked, 통과하면 마지막 턴 ID. */
+  private async confirmSaved(): Promise<{ ok: true; lastTurnId?: string } | { ok: false }> {
     const s = this.steps;
     s.onStatus('saving');
-    // 저장 실패가 명상 생성을 막지는 않는다(서버가 가진 발화로 생성).
-    const { stop } = await s.flush().catch(() => ({ stop: false }));
-    if (stop) {
+    let res: FlushResult;
+    try { res = await s.flush(); } catch { res = { stop: false, failed: true }; }
+    if (res.stop) {
       this.finished = true;
       this.running = false;
       aimLog({ event: 'transition', path: this.path, result: 'blocked' });
       s.onCrisis();
-      return;
+      return { ok: false };
     }
+    // 마지막 발화 저장이 확인되지 않으면 안전 검사를 거치지 않은 것이므로 생성하지 않는다(같은 턴을 다시 저장).
+    if (res.failed) { this.block('blocked'); return { ok: false }; }
+    return { ok: true, lastTurnId: res.lastTurnId };
+  }
+
+  private async execute(): Promise<void> {
+    const s = this.steps;
+    const saved = await this.confirmSaved();
+    if (!saved.ok) return;
+    let lastTurnId = saved.lastTurnId;
     s.onStatus('creating');
-    try {
-      const session = await s.plan(this.minutes);
-      this.finished = true;
-      this.running = false;
-      aimLog({ event: 'transition', path: this.path, result: 'accepted' });
-      s.onPlanned(session);
-    } catch (e) {
-      this.running = false;
-      aimLog({ event: 'transition', path: this.path, result: 'failed' });
-      const handled = s.onFailed(e);
-      if (handled) this.finished = true; else s.onStatus('blocked');
+    let pendingRetried = false;
+    for (;;) {
+      try {
+        const session = await s.plan(this.minutes, lastTurnId);
+        this.finished = true;
+        this.running = false;
+        aimLog({ event: 'transition', path: this.path, result: 'accepted' });
+        s.onPlanned(session);
+        return;
+      } catch (e) {
+        if (s.isTurnPending?.(e) && !pendingRetried) {
+          pendingRetried = true;
+          const again = await this.confirmSaved();
+          if (!again.ok) return;
+          lastTurnId = again.lastTurnId;
+          s.onStatus('creating');
+          continue;
+        }
+        const handled = s.onFailed(e);
+        if (handled === true) { this.finished = true; this.running = false; aimLog({ event: 'transition', path: this.path, result: 'failed' }); return; }
+        if (handled === 'reset') { this.running = false; aimLog({ event: 'transition', path: this.path, result: 'failed' }); return; }
+        this.block('failed');
+        return;
+      }
     }
   }
 }

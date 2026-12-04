@@ -3,11 +3,11 @@ import { useCallback, useEffect, useReducer, useRef, useState, type CSSPropertie
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import {
-  agreeAiMed, aiMedErrorCode, createAiMedSession, finishAiMed, getAiMedStatus, planAiMed, postAiMedMessage,
+  agreeAiMed, aiMedErrorCode, createAiMedSession, finishAiMed, getAiMedSession, getAiMedStatus, planAiMed, postAiMedMessage,
   type AiMedSession, type AiMedStatusInfo,
 } from '../../../lib/api/ai-meditation';
 import {
-  eventForApiError, flowReducer, freeCountLabel, initialFlow, TRANSITION_LINE, type Stage,
+  eventForApiError, flowReducer, freeCountLabel, initialFlow, SESSION_CLOSED_MESSAGE, TRANSITION_LINE, type Stage,
 } from '../../../lib/ai-meditation/flow';
 import { FEELING_MAX } from '../../../lib/ai-meditation/flow';
 import { MicCapture } from '../../../lib/ai-meditation/mic-capture';
@@ -31,6 +31,7 @@ const BG: Record<Stage, string> = {
 const GREETING = '안녕하세요, 저는 AI예요. 오늘 하루는 어땠어요? 편하게 이야기해 주세요.';
 const MIC_FALLBACK_NOTICE = '마이크를 쓸 수 없어서 글로 이야기해요.';
 const FAILED_MESSAGE = '명상을 만들지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
+const FINISH_SAVE_FAILED = '소감을 저장하지 못했어요. 다시 눌러 저장하거나, 한 번 더 누르면 저장하지 않고 홈으로 가요.';
 
 interface VoiceStageProps {
   sessionId: string;
@@ -74,9 +75,12 @@ export default function AiMeditationPage() {
   const [sending, setSending] = useState(false);
   const [suggest, setSuggest] = useState(false);
   const [prepNotice, setPrepNotice] = useState<string | null>(null);
+  const [finishError, setFinishError] = useState<string | null>(null);
+  const finishFailedRef = useRef(false);
   const [pollEpoch, setPollEpoch] = useState(0);
   const genRef = useRef(0);
   const minutesLock = useRef(false);
+  const holdStartRef = useRef<(hold: boolean) => void>(() => undefined);
   const pendingHandles = useRef<VoiceHandles | null>(null);
   const msgId = useRef(0);
   const mounted = useRef(true);
@@ -124,7 +128,7 @@ export default function AiMeditationPage() {
       setSession(s);
       setMessages([]);
       msgId.current = 0;
-      addMessage('ai', GREETING);
+      addMessage('ai', s.opening_line?.trim() || GREETING);
       setSuggest(false);
       void refreshStatus();
       dispatch(micNotice
@@ -246,6 +250,19 @@ export default function AiMeditationPage() {
     dispatch({ type: 'SWITCH_TO_TEXT' });
   }, [addMessage]);
 
+  /**
+   * 닫힌 세션(AI_MED_SESSION_CLOSED): 실제 상태를 읽어 안전 중단일 때만 위기 화면, 나머지는 일반 안내.
+   * (다른 탭에서 끝났거나 실패한 세션에 109 안내를 띄우지 않는다.)
+   */
+  const resolveClosed = useCallback(async (sessionId: string | null): Promise<void> => {
+    let stoppedForSafety = false;
+    if (sessionId) {
+      try { stoppedForSafety = (await getAiMedSession(sessionId)).status === 'stopped_safety'; } catch { /* 확인 실패 → 일반 안내 */ }
+    }
+    if (!mounted.current) return;
+    dispatch(stoppedForSafety ? { type: 'CRISIS' } : { type: 'ERROR', message: SESSION_CLOSED_MESSAGE });
+  }, []);
+
   // 버튼·도구 호출·동의 전사·글 응답이 모두 이 하나의 전환 함수로 모인다(세션당 1회).
   const transition = useMeditationTransition({
     sessionId: session?.id ?? null,
@@ -262,8 +279,11 @@ export default function AiMeditationPage() {
     onFailed: (e) => {
       if (!mounted.current) return true;
       const code = aiMedErrorCode(e);
-      if (code === 'AI_MED_EMPTY_TALK') { backToText('이야기를 조금 더 나눠 주세요. 그러면 명상을 만들 수 있어요.'); return true; }
-      if (code === 'AI_MED_FREE_LIMIT' || code === 'AI_MED_SESSION_CLOSED' || code === 'AI_MED_CONSENT_REQUIRED' || code === 'AI_MEDITATION_DISABLED') {
+      // 이야기가 부족한 경우는 세션이 끝난 게 아니다 — 글 대화로 돌아가 다시 전환할 수 있게 잠금을 푼다.
+      if (code === 'AI_MED_EMPTY_TALK') { backToText('이야기를 조금 더 나눠 주세요. 그러면 명상을 만들 수 있어요.'); return 'reset'; }
+      if (code === 'AI_MED_CRISIS') { dispatch({ type: 'CRISIS' }); return true; }
+      if (code === 'AI_MED_SESSION_CLOSED') { void resolveClosed(session?.id ?? null); return true; }
+      if (code === 'AI_MED_FREE_LIMIT' || code === 'AI_MED_CONSENT_REQUIRED' || code === 'AI_MEDITATION_DISABLED') {
         dispatch(eventForApiError(e, session?.mode ?? 'text'));
         return true;
       }
@@ -302,18 +322,21 @@ export default function AiMeditationPage() {
       const code = aiMedErrorCode(e);
       if (code === 'AI_MED_LLM_UNAVAILABLE' || code === null) {
         addMessage('err', '지금 답이 늦어지고 있어요. 방금 한 말을 한 번 더 보내 주세요.');
+      } else if (code === 'AI_MED_SESSION_CLOSED') {
+        void resolveClosed(session.id);
       } else {
         dispatch(eventForApiError(e, 'text'));
       }
     } finally {
       if (mounted.current) setSending(false);
     }
-  }, [session, addMessage, transition]);
+  }, [session, addMessage, transition, resolveClosed]);
 
   const changeMinutes = useCallback(async (minutes: 5 | 10): Promise<void> => {
     if (!session || minutesLock.current) return;
     minutesLock.current = true;
     setBusy(true);
+    holdStartRef.current(true); // 응답 전에 구세대 첫 구간으로 시작되지 않게 시작 버튼을 즉시 잠근다
     try {
       const s = await planAiMed(session.id, minutes);
       if (!mounted.current) return;
@@ -323,7 +346,7 @@ export default function AiMeditationPage() {
       setPrepNotice(null);
       setPollEpoch((n) => n + 1);
     } catch {
-      if (mounted.current) setPrepNotice('길이를 바꾸지 못했어요. 이대로 진행할게요.');
+      if (mounted.current) { setPrepNotice('길이를 바꾸지 못했어요. 이대로 진행할게요.'); holdStartRef.current(false); }
     } finally {
       minutesLock.current = false;
       if (mounted.current) setBusy(false);
@@ -345,6 +368,7 @@ export default function AiMeditationPage() {
   const player = useMeditationPlayer(
     session, flow.stage === 'preparing' || flow.stage === 'playing' || flow.stage === 'failed', onEnded,
   );
+  holdStartRef.current = player.holdStart;
   // 낭독 구간 실패는 '낭독을 불러오지 못했어요' 화면으로, 복구되면 재생 화면으로 돌아간다.
   const playerPhase = player.state.phase;
   useEffect(() => {
@@ -354,7 +378,14 @@ export default function AiMeditationPage() {
   const finishAndHome = useCallback(async (feeling: string): Promise<void> => {
     if (session) {
       setBusy(true);
-      try { await finishAiMed(session.id, feeling.slice(0, FEELING_MAX) || undefined); } catch { /* 저장 실패여도 홈으로 */ }
+      try {
+        await finishAiMed(session.id, feeling.slice(0, FEELING_MAX) || undefined);
+      } catch {
+        if (!mounted.current) return;
+        setBusy(false);
+        // 처음 실패하면 입력을 지키려고 머문다. 한 번 더 누르면 저장하지 않고 홈으로 간다.
+        if (!finishFailedRef.current) { finishFailedRef.current = true; setFinishError(FINISH_SAVE_FAILED); return; }
+      }
     }
     goHome();
   }, [session, goHome]);
@@ -365,6 +396,8 @@ export default function AiMeditationPage() {
     setVoiceHandles(null);
     setSession(null);
     setStartNotice(null);
+    setFinishError(null);
+    finishFailedRef.current = false;
     dispatch({ type: 'RESET' });
     void refreshStatus();
   };
@@ -421,7 +454,7 @@ export default function AiMeditationPage() {
     case 'transition':
       body = (
         <TransitionScreen userLine={transition.view.userLine} aiLine={TRANSITION_LINE} status={transition.view.status}
-          onManualStart={transition.retry} />
+          onManualStart={transition.retry} onClose={goHome} />
       );
       break;
     case 'preparing':
@@ -444,7 +477,12 @@ export default function AiMeditationPage() {
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
       break;
     case 'done':
-      body = <DoneScreen session={session} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }} />;
+      body = (
+        <>
+          <DoneScreen session={session} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }} />
+          {finishError && <p className="aim-notice" role="alert">{finishError}</p>}
+        </>
+      );
       break;
     case 'crisis':
       body = <CrisisScreen onHome={goHome} />;

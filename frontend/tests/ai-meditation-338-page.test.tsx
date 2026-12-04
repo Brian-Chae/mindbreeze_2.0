@@ -162,7 +162,7 @@ describe('QA338-34 글 대화 → 명상 준비 → 재생 → 마침', () => {
     expect(container.textContent).toContain('아이고, 고생했어요.');
     expect(container.textContent).toContain('오늘 이야기로 만든 명상');
     await click('시작하기');
-    expect(m.api.planAiMed).toHaveBeenCalledWith('s1', undefined);
+    expect(m.api.planAiMed).toHaveBeenCalledWith('s1', undefined, undefined);
     expect(stage()).toBe('preparing');
     await flush(); await flush();
     expect(container.textContent).toContain('피곤한 하루');
