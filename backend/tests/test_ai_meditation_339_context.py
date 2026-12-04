@@ -300,7 +300,7 @@ def test_QA339C_14_글_대화_모델에_맥락과_진행안내가_전달(client)
 
 def test_QA339C_15_대화_프롬프트_규칙_문자열():
     sysmsg = prompts.build_chat_system("안녕", "금요일 저녁 7시")
-    for must in ("질문으로 끝낼 필요 없다", "3번 연속", "지어내지", "퇴근길에", "이번 턴 진행 안내에 적힌 제안 문장", "최소 3번", "최대 2번",
+    for must in ("빈 공감 금지", "2번 이어졌다면", "지어내지", "퇴근길에", "이번 턴 진행 안내에 적힌 제안 문장", "최소 3번", "최대 2번",
                  "한 번만 되묻고", "109", "지금 상황(참고만): 금요일 저녁 7시", "위치를 보니", "나열하지 않는다"):
         assert must in sysmsg, must
     assert "4번" not in prompts.CHAT_SYSTEM.split("전환 규칙")[0].split("명상 제안 타이밍")[1][:60]
@@ -415,7 +415,7 @@ def test_QA339C_23_동의_전환_기존_로직_유지(client):
 def test_QA339C_24_글_프롬프트는_전환_도구_규칙_없음_음성은_있음():
     text_sys = prompts.build_chat_system("안녕", None, None, live=False)
     assert "start_meditation" not in text_sys and "시스템이 따로 처리" in text_sys
-    assert "되풀이하지 않는다" in text_sys and "지어내지" in text_sys
+    assert "되풀이·요약하지 않는다" in text_sys and "지어내지" in text_sys
     live_sys = prompts.build_chat_system("안녕", None, None)
     assert "start_meditation" in live_sys and prompts.TRANSITION_LINE in live_sys
 
@@ -468,3 +468,51 @@ def test_QA339C_29_글_대화에서_모델이_명상을_직접_안내하면_차�
     sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
     out, _ = _say(client, m["h"], sid, "어떻게 하는 건데?", "편하게 앉아 눈을 감고 숨을 깊게 들이쉬어 보세요.")
     assert out["reply"] == svc.CHAT_FALLBACK and out["action"] is None
+
+
+def _offer_then(client, email):
+    m = _member_consented(client, email)
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    _say(client, m["h"], sid, "피로가 누적돼서 어깨랑 허리가 아파", "둘 다 아프면 앉아 있기도 불편하죠. 오래 앉아 계셨어요?")
+    _say(client, m["h"], sid, "응 하루 종일 컴퓨터 앞에", "화면 보다 보면 어깨가 올라가 있더라고요.")
+    out, _ = _say(client, m["h"], sid, "이제 좀 쉬고 싶어", f"누우니 좀 낫죠. {OFFER}")
+    assert out["suggest_meditation"] is True
+    return m, sid
+
+
+def test_QA339C_40_긴_동의를_모델이_받아_전환문장을_말하면_전환(client):
+    m, sid = _offer_then(client, "aim339c-longyes@test.com")
+    text = "좋아요, 지금 머리를 좀 비우고 싶어요."
+    assert svc.is_consent_to_pending_offer(text) is False  # 낱말 규칙은 놓치는 문장
+    out, _ = _say(client, m["h"], sid, text, prompts.TRANSITION_LINE)
+    assert out["action"] == "start_meditation" and out["reply"] == prompts.TRANSITION_LINE
+
+
+def test_QA339C_41_거절_표지가_있으면_모델이_전환문장을_말해도_전환_안함(client):
+    m, sid = _offer_then(client, "aim339c-longno@test.com")
+    out, _ = _say(client, m["h"], sid, "좋아요 근데 다음에 할래요", prompts.TRANSITION_LINE)
+    assert out["action"] is None and prompts.TRANSITION_LINE not in out["reply"]
+
+
+def test_QA339C_42_제안_없으면_모델_전환문장은_무시(client):
+    m = _member_consented(client, "aim339c-nooffer2@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    out, _ = _say(client, m["h"], sid, "좋아요 머리 좀 비우고 싶어요", prompts.TRANSITION_LINE)
+    assert out["action"] is None
+
+
+def test_QA339C_43_빈_공감_금지_규칙이_글_음성_프롬프트에_있다():
+    for live in (True, False):
+        sysmsg = prompts.build_chat_system("안녕", "금요일 저녁 8시", live=live)
+        for must in ("빈 공감 금지", "알맹이", "다른 활동을 권하지 않는다", "내 몸·생활"):
+            assert must in sysmsg, must
+    assert "이 한 문장만 말한다" in prompts.build_chat_system(live=False)
+
+
+def test_QA339C_44_동의로_시작한_질문은_모델_판단을_따르고_되묻기는_막는다(client):
+    m, sid = _offer_then(client, "aim339c-yesq@test.com")
+    out, _ = _say(client, m["h"], sid, "좋아요, 마음을 좀 가라앉히고 싶었어요. 어떻게 하면 될까요?", prompts.TRANSITION_LINE)
+    assert out["action"] == "start_meditation"
+    m2, sid2 = _offer_then(client, "aim339c-reask@test.com")
+    out2, _ = _say(client, m2["h"], sid2, "네? 무슨 명상이요?", prompts.TRANSITION_LINE)
+    assert out2["action"] is None
