@@ -126,7 +126,7 @@ export const TRANSITION_LINE = '좋아요, 지금 이야기로 명상을 만들�
 // ── 동의 판정: BE(`ai_meditation_service.py`)가 원본이다. 목록·규칙을 글자 그대로 맞춘다 ──
 // 차등 테스트(tests/ai-meditation-339-consent-parity.test.ts)가 consent-cases(-extra).json 으로 FE·BE 결과 차이 0 을 고정한다.
 // 정규화: 소문자화 후 공백·구두점·'ㅎㅋㅠㅜ' 를 구분자로 낱말 분리(BE `_PUNCT`).
-const PUNCT = /[\s.,!?…~·"'“”‘’()\[\]{}<>:;\-–—/^ㅎㅋㅠㅜ]+/g;
+const PUNCT = /[\s.,!?…~·"'“”‘’()[\]{}<>:;\-–—/^ㅎㅋㅠㅜ]+/g;
 /** 완결 동의에 쓰이는 낱말 — 문장의 모든 낱말이 여기에 속할 때만 동의(BE `_AFFIRM_WORDS`). */
 const AFFIRM_WORDS: ReadonlySet<string> = new Set([
   '좋아', '좋아요', '좋죠', '좋습니다', '좋아좋아', '응', '응응', '웅', '네', '넵', '넹', '예', '어', '그래', '그래요',
