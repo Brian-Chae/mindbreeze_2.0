@@ -156,7 +156,8 @@ def test_approval_enqueues_client_email(client, setup_email, monkeypatch):
     from app.services import report_email_service, report_service
     db, session, participant = setup_email
     from app.models.user import User
-    db.add(User(id=session.host_id, email="approval-sdd216@example.com", password_hash="unused", name="승인 지도사", role="counselor", status="active"))
+    # SDD-340: 자동 승인 진행자는 개별 생성(tasks.report) 직후 자동 승인되므로, 수동 승인 경로를 보려면 끈다.
+    db.add(User(id=session.host_id, email="approval-sdd216@example.com", password_hash="unused", name="승인 지도사", role="counselor", status="active", auto_approve_report=False))
     db.commit()
     client.post(f"/api/v1/sessions/{session.id}/report-email", json=request_body(participant))
     report = db.query(Report).one()

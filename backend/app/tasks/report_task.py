@@ -549,6 +549,23 @@ def generate_report_inline(report_id: str, db: DBSession) -> Report | None:
         _release_generation_lock(report_id, token)
 
 
+def generate_and_auto_approve(report_id: str, db: DBSession) -> Report | None:
+    """SDD-340: 개별 생성(tasks.report) — 생성 후 세션 일괄 경로와 같은 자동 승인 규칙을 적용한다.
+
+    생성 락에 막혀 건너뛴 경우엔 리포트가 아직 생성 중이라 승인하지 않는다(락을 잡은 쪽이 승인한다).
+    승인 실패는 생성 결과를 되돌리지 않고 로그로 남긴다.
+    """
+    report = generate_report_inline(report_id, db)
+    try:
+        from app.services import report_service
+
+        report_service.auto_approve_generated_report(report_id, db)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("[report_task] 개별 생성 후 자동 승인 실패: report_id=%s", report_id)
+    return report
+
+
 def _generate_report_inline(report_id: str, db: DBSession) -> Report | None:
     rid = UUID(report_id)
     report = db.query(Report).filter(Report.id == rid).first()
@@ -912,7 +929,7 @@ try:
 
         db = SessionLocal()
         try:
-            generate_report_inline(report_id, db)
+            generate_and_auto_approve(report_id, db)
         finally:
             db.close()
 
