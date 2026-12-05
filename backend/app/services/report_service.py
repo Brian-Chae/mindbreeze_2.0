@@ -585,6 +585,33 @@ def generate_client_reports_for_session(session_id: str, db: DBSession) -> list[
     return results
 
 
+def auto_approve_generated_report(report_id: str, db: DBSession) -> dict | None:
+    """SDD-340: 개별 생성 경로(tasks.report)에서도 세션 일괄 경로와 같은 자동 승인 규칙을 적용한다.
+
+    세션 일괄 생성과 개별 생성이 같은 리포트에서 겹치면 늦은 쪽은 생성 락에 막혀 건너뛰고,
+    락을 잡은 쪽만 생성을 마친다. 개별 경로에 자동 승인이 없으면 리포트가 pending_review 로 방치되므로
+    생성을 마친 쪽이 항상 승인 판정까지 하도록 이 함수를 공유한다.
+    승인하지 않으면 None 을 반환한다(검토 대기·생성 중·이미 승인·자동 승인 꺼짐·명상 무데이터).
+    """
+    report = db.query(Report).filter(Report.id == _to_uuid(report_id)).first()
+    if report is None or report.status != "pending_review":
+        return None
+    s = db.query(Session).filter(Session.id == report.session_id).first()
+    if s is None:
+        return None
+    host = db.query(User).filter(User.id == s.host_id).first()
+    if not auto_approve_enabled(host, s):
+        return None
+    if report.type == "client":
+        if _skip_auto_approve_no_data(s, report):
+            # SDD-237: 측정·기록이 없는 명상 리포트는 검토 대기로 남긴다(세션 일괄 경로와 동일).
+            return None
+        from app.services.report_comment_service import ensure_auto_comment
+
+        ensure_auto_comment(report, db, include_private_notes=report_domain(s) != "meditation")
+    return _approve_auto(str(report.id), str(s.host_id), db)
+
+
 def get_auto_approve_setting(user_id: str, db: DBSession) -> dict:
     user = db.query(User).filter(User.id == _to_uuid(user_id)).first()
     return {"enabled": bool(user and user.auto_approve_report)}
