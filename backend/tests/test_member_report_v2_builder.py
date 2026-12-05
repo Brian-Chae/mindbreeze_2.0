@@ -219,8 +219,10 @@ def test_v2_모듈은_AI를_부르지_않는다():
 def test_v1_모듈은_수정되지_않았다():
     v1 = ["member_report_builder", "member_report_metrics", "member_report_wording", "member_report_narrative",
           "member_report_svg", "member_report_group", "member_report_aperiodic"]
-    out = subprocess.run(["git", "diff", "--stat", "1c1890e4", "--"] + [f"backend/app/services/{m}.py" for m in v1]
-                         + ["backend/app/schemas/member_report.py", "backend/alembic"],
+    # 기준: SDD-329(b1415cf6)에서 미측정 회원 그룹 리포트를 위해 v1을 의도적으로 고친 시점.
+    # alembic 은 다른 SDD가 마이그레이션을 계속 추가하므로 검사 대상에서 뺀다(v2 자체는 마이그레이션 없음).
+    out = subprocess.run(["git", "diff", "--stat", "b1415cf6", "--"] + [f"backend/app/services/{m}.py" for m in v1]
+                         + ["backend/app/schemas/member_report.py"],
                          cwd=ROOT, capture_output=True, text=True).stdout
     assert out.strip() == "", out
 
