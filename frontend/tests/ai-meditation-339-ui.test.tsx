@@ -225,12 +225,46 @@ describe('SDD-339 루프2 UI', () => {
     expect(credit?.textContent).toContain('지역 추정: IP Geolocation by DB-IP (db-ip.com)');
     expect(credit?.querySelector('a')?.getAttribute('href')).toBe('https://db-ip.com');
   });
-  it('L2-13·16 CSS: <1024 에서 조작부 sticky 해제, 가림막(::before) 없음', async () => {
+  it('L2-13·16 v3 CSS: 조작부는 sticky 가 아니라 무대 안에 떠 있는 도크, 가림막(::before) 없음', async () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync('src/pages/client/ai-meditation/ai-meditation.css', 'utf8');
     expect(css).not.toMatch(/\.aim-bot::before/);
-    const m = css.match(/@media \(max-width:1023px\)\{([^]*?)\n\}/);
-    expect(m?.[1]).toMatch(/\.aim-bot,\.aim-prep-bot,\.aim-prog\{position:static/);
+    expect(css).not.toMatch(/position:sticky/);
+    const dock = css.match(/\.aim-dock,\.aim-bot,\.aim-prep-bot,\.aim-prog,\.aim-inp\{([^}]*)\}/);
+    expect(dock?.[1]).toMatch(/width:var\(--aim-dw\)/);
+    expect(dock?.[1]).toMatch(/border-radius:24px/);
+    // 도크는 무대 바닥 여백(--aim-pad) 위에서 본문 아래에 붙는다
+    expect(css).toMatch(/\.aim-lower\{position:absolute;[^}]*bottom:var\(--aim-pad\)/);
+  });
+  it('v3 CSS: 물결 중심 42%·40.5%, 도크 폭 580, 도크 아래 여백 ≥24, 패널은 ≥1024 에서 유지·태블릿 세로 이하에서 숨김', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/pages/client/ai-meditation/ai-meditation.css', 'utf8');
+    expect(css).toMatch(/--aim-center:42%/);
+    expect(css).toMatch(/max-height:850px\)\{\s*\.aim-stage\{--aim-gh:220px;--aim-center:40\.5%/);
+    expect(css).toMatch(/--aim-dw:min\(calc\(100% - 64px\),580px\)/);
+    expect(css).toMatch(/--aim-pad:32px/);
+    expect(css).toMatch(/--aim-pad:calc\(24px \+ env\(safe-area-inset-bottom\)\)/);
+    expect(css).toMatch(/@media \(max-width:1023px\)\{\s*\.aim-panel\{display:none\}/);
+    expect(css).toMatch(/grid-template-columns:minmax\(0,1fr\) 260px/);
+    expect(css).toMatch(/grid-template-columns:minmax\(0,1fr\) 246px/);
+  });
+  it('v3 명상 구성 시트: 상단 버튼으로 열고 Esc 로 닫으며, 무료 횟수와 6단계를 보인다', () => {
+    render(createElement(AimLayout, { stage: 'playing', side: { ...baseSide, stepIndex: 1 } }, null));
+    const open = container.querySelector<HTMLButtonElement>('.aim-cfg-btn');
+    expect(open?.textContent).toBe('명상 구성');
+    expect(container.querySelector('[data-testid="aim-config-sheet"]')).toBeNull();
+    act(() => { open?.click(); });
+    const sheet = container.querySelector('[data-testid="aim-config-sheet"]');
+    expect(sheet?.getAttribute('role')).toBe('dialog');
+    expect(sheet?.querySelectorAll('.aim-steps li').length).toBe(6);
+    expect(sheet?.textContent).toContain('무료 명상 2회 남음');
+    act(() => { sheet?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(container.querySelector('[data-testid="aim-config-sheet"]')).toBeNull();
+  });
+  it('v3 마침 화면: 태그는 상단 태그 줄, 홈으로 도크는 그대로(리포트 목적지가 없어 버튼을 새로 만들지 않는다)', () => {
+    render(createElement(DoneScreen, { session: { plan: { title: '어깨 힘 빼기', minutes: 5 }, summary: { tags: ['피곤한 하루'] } } as never, freeLeft: 2, busy: false, onHome: () => undefined }));
+    expect(container.querySelector('.aim-tagrow')?.textContent).toContain('피곤한 하루');
+    expect([...container.querySelectorAll('.aim-bot button')].map((b) => b.textContent)).toEqual(['홈으로']);
   });
 });
 

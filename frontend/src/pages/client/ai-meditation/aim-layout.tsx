@@ -1,6 +1,7 @@
-// SDD-339 — AI 명상 화면 배치. 모바일 단열 / 태블릿(세로: 본문 + 하단 패널) / 데스크톱 2단(무대 + 오늘의 명상 패널) + 회원 셸(왼쪽 메뉴·하단 메뉴) 통합.
-// 승인 시안: designs/ai-meditation-v2. 표현층만 담당하며 데이터는 props(AimSideInfo)로만 받는다.
-import type { ReactNode } from 'react';
+// SDD-339 — AI 명상 화면 배치(구조 v3). 한 화면에 무대 하나: 데스크톱·태블릿 가로는 무대 + 오늘의 명상 패널(재생 중에도 유지),
+// 태블릿 세로·모바일은 패널 대신 상단 '명상 구성' 버튼 → 시트. 태블릿 가로는 왼쪽 메뉴를 72px 아이콘 레일로 줄인다.
+// 승인 시안: ~/.hermes/share/aim-layout-v3. 표현층만 담당하며 데이터는 props(AimSideInfo)로만 받는다.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { UiV2BottomNav } from '../../../components/ui-v2/ui-v2-bottom-nav';
 import { UiV2MemberSidebar } from '../../../components/ui-v2/ui-v2-member-sidebar';
 import { isAiEnabled } from '../../../lib/feature-flags';
@@ -51,9 +52,10 @@ function stepState(stage: AimStage, index: number, stepIndex: number | undefined
   return index === current ? 'active' : 'todo';
 }
 
-function SidePanel({ stage, side }: { stage: AimStage; side: AimSideInfo }) {
+/** 오늘의 명상 내용(패널·구성 시트 공용). */
+function PanelBody({ stage, side, withFree }: { stage: AimStage; side: AimSideInfo; withFree?: boolean }) {
   return (
-    <aside className="aim-panel" aria-label="오늘의 명상" data-testid="aim-panel">
+    <>
       <div className="aim-panel__head">
         <h2>오늘의 명상</h2>
         <span aria-hidden="true"><Icon name="shield" /></span>
@@ -79,10 +81,48 @@ function SidePanel({ stage, side }: { stage: AimStage; side: AimSideInfo }) {
         </ol>
       </section>
       <footer>
+        {withFree && typeof side.freeLeft === 'number' && <p className="aim-panel__free"><i aria-hidden="true" />무료 명상 {side.freeLeft}회 남음</p>}
         <h3>안전 안내</h3>
         <p>대화는 글로만 저장하고, 내 목소리 원본은 저장하지 않아요.</p>
       </footer>
+    </>
+  );
+}
+
+function SidePanel({ stage, side }: { stage: AimStage; side: AimSideInfo }) {
+  return (
+    <aside className="aim-panel" aria-label="오늘의 명상" data-testid="aim-panel">
+      <PanelBody stage={stage} side={side} />
     </aside>
+  );
+}
+
+/** 태블릿 세로·모바일: 패널 대신 아래에서 올라오는 '명상 구성' 시트. Esc·바깥 누르기·닫기로 닫고 포커스를 가둔다. */
+function ConfigSheet({ stage, side, onClose }: { stage: AimStage; side: AimSideInfo; onClose: () => void }) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
+    return () => { if (opener && opener.isConnected) opener.focus(); };
+  }, []);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab') return;
+    const items = Array.from(sheetRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []);
+    if (items.length === 0) { e.preventDefault(); return; }
+    const first = items[0]; const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  return (
+    <div className="aim-cfg-bg" role="dialog" aria-modal="true" aria-label="명상 구성" data-testid="aim-config-sheet"
+      onKeyDown={onKeyDown} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="aim-cfg" ref={sheetRef}>
+        <button type="button" className="aim-cfg__close" ref={closeRef} onClick={onClose}>닫기</button>
+        <PanelBody stage={stage} side={side} withFree />
+      </div>
+    </div>
   );
 }
 
@@ -94,8 +134,9 @@ export function AimLayout({ stage, side, children }: AimLayoutProps) {
   const sessionInvites = useNotificationStore((s) => s.sessionInvites);
   const nav = !IMMERSIVE.includes(stage);
   const free = side.freeLeft;
+  const [sheetOpen, setSheetOpen] = useState(false);
   return (
-    <div className="aim-shell h-full w-full md:grid md:grid-cols-[240px_1fr] flex flex-col" data-shell-variant="ui-v2" data-stage={stage}>
+    <div className="aim-shell h-full w-full flex flex-col" data-shell-variant="ui-v2" data-stage={stage}>
       <aside className="hidden md:flex bg-[#F5EDFC] border-r border-[#EFEFEF] flex-col">
         <UiV2MemberSidebar notificationBadge={unread} chatBadge={chatUnread + agentUnread} reportBadge={reportUnread} sessionBadge={sessionInvites.length} />
       </aside>
@@ -103,6 +144,7 @@ export function AimLayout({ stage, side, children }: AimLayoutProps) {
         <header className="aim-head">
           <span className="aim-brand"><img src="/images/ai-meditation/logo-white.svg" alt="" /><strong>MIND BREEZE</strong><em>AI 대화형 맞춤 명상</em></span>
           {typeof free === 'number' && <span className="aim-free" data-testid="aim-free"><i aria-hidden="true" />무료 명상 {free}회 남음</span>}
+          <button type="button" className="aim-cfg-btn" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>명상 구성</button>
         </header>
         <div className="aim-wrap" data-nav={nav ? 'on' : 'off'}>
           <article className="aim-stage" data-testid="aim-stage" data-stage={stage}>
@@ -111,6 +153,7 @@ export function AimLayout({ stage, side, children }: AimLayoutProps) {
           <SidePanel stage={stage} side={side} />
         </div>
         {nav && <UiV2BottomNav />}
+        {sheetOpen && <ConfigSheet stage={stage} side={side} onClose={() => setSheetOpen(false)} />}
       </div>
     </div>
   );
