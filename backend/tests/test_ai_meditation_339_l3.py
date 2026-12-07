@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 import os
 import threading
 import time
@@ -144,7 +145,9 @@ def test_QA339L3_07_캐시_미스여도_즉시_반환하고_날씨는_나중에_
 
 def test_QA339L3_08_채워진_날씨는_다음_메시지의_context_line_에_반영(client):
     m = _member_consented(client, "l3-weather@test.com")
-    sid = _create(client, m["h"], {"mode": "text", "context": {"local_time": FRI_EVENING.isoformat()}}).json()["id"]
+    # 서버는 실제 현재 시각과 26시간 넘게 어긋난 local_time 을 버린다 → 고정 날짜(FRI_EVENING)는 시간이 지나면 실패한다
+    now_local = datetime.now(FRI_EVENING.tzinfo).isoformat()
+    sid = _create(client, m["h"], {"mode": "text", "context": {"local_time": now_local}}).json()["id"]
     ctx._pending[sid] = (time.monotonic(), {"sky": "비", "temp": "8도", "wind": None})
     _, g = _say(client, m["h"], sid, "피곤해요", "아이고, 고단했겠어요.")
     assert "비, 8도" in g.call_args.args[0]
