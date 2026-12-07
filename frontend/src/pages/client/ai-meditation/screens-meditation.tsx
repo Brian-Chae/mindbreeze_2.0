@@ -1,8 +1,9 @@
 // SDD-338 F5 — 명상 준비·진행 화면(표현 전용).
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { AiMedSession } from '../../../lib/api/ai-meditation';
 import { formatClock, type PlayerState } from '../../../lib/ai-meditation/player';
 import { Icon } from './icons';
+import type { BgmControls } from './use-meditation-player';
 import { WaveCanvas } from './wave-canvas';
 
 export function PrepScreen(props: {
@@ -47,13 +48,17 @@ export function PrepScreen(props: {
 export function PlayerScreen(props: {
   session: AiMedSession; state: PlayerState; getLevel: () => number;
   onToggle: () => void; onSkip: (d: -1 | 1) => void; onClose: () => void;
+  /** 배경음 음량·음원 조절(없으면 버튼을 숨긴다). */
+  bgm?: BgmControls;
 }) {
-  const { session, state } = props;
+  const { session, state, bgm } = props;
   const [captions, setCaptions] = useState(true);
+  const [soundOpen, setSoundOpen] = useState(false);
   const segs = session.segments;
-  const cur = segs[state.index];
-  const prev = state.index > 0 ? segs[state.index - 1] : undefined;
-  const next = segs[state.index + 1];
+  const idx = state.index;
+  const cur = segs[idx];
+  const prev = idx > 0 ? segs[idx - 1] : undefined;
+  const next = segs[idx + 1];
   const paused = state.phase === 'paused';
   const waiting = state.phase === 'waiting';
   const pct = state.total > 0 ? Math.min(100, (state.elapsed / state.total) * 100) : 0;
@@ -61,17 +66,24 @@ export function PlayerScreen(props: {
     <>
       <div className="aim-scrim aim-scrim--med" />
       <div className="aim-bar">
-        <button type="button" className="aim-ib" aria-label={captions ? '자막 끄기' : '자막 켜기'} aria-pressed={captions} onClick={() => setCaptions((c) => !c)}><Icon name="cc" /></button>
+        <span className="aim-bar-l">
+          <button type="button" className="aim-ib" aria-label={captions ? '자막 끄기' : '자막 켜기'} aria-pressed={captions} onClick={() => setCaptions((c) => !c)}><Icon name="cc" /></button>
+          {bgm && (
+            <button type="button" className="aim-ib" aria-label="배경음 조절" aria-expanded={soundOpen} aria-controls="aim-snd" onClick={() => setSoundOpen((o) => !o)}><Icon name="music" /></button>
+          )}
+        </span>
         <span className="aim-ttl">{session.plan?.title ?? 'AI 맞춤 명상'}</span>
         <button type="button" className="aim-end-btn" onClick={props.onClose}>마치기</button>
+        {bgm && soundOpen && <SoundPanel bgm={bgm} onClose={() => setSoundOpen(false)} />}
       </div>
       {(session.summary?.tags?.length ?? 0) > 0 && <p className="aim-why">{session.summary?.tags.map((t) => <span key={t}>{t}</span>)}</p>}
       <WaveCanvas mode="speak" calm scale={0.9} seed={7} height={130} source={props.getLevel} />
       <div className="aim-spacer" />
-      <div className={`aim-lyr${captions ? '' : ' aim-lyr--off'}`} aria-live="polite">
-        {prev && <p className="aim-p">{prev.text}</p>}
-        {cur && <p className="aim-c">{cur.text}</p>}
-        {next && <p className="aim-n">{next.text}</p>}
+      <div className={`aim-lyr${captions ? '' : ' aim-lyr--off'}`}>
+        {/* 지금 문장만 또렷하게. 앞뒤 문장은 흐름만 느껴지도록 아주 옅게 두고 낭독기에는 읽히지 않게 한다. */}
+        <p key={`p${idx}`} className="aim-p" aria-hidden="true">{prev?.text ?? '\u00a0'}</p>
+        <p key={`c${idx}`} className="aim-c" aria-live="polite">{cur?.text ?? ''}</p>
+        <p key={`n${idx}`} className="aim-n" aria-hidden="true">{next?.text ?? '\u00a0'}</p>
       </div>
       <div className="aim-prog">
         <p className="aim-nowread"><i aria-hidden="true" />낭독 중{session.plan ? ` · ${session.plan.title} · ${session.plan.minutes}분` : ''}</p>
@@ -85,6 +97,28 @@ export function PlayerScreen(props: {
         </div>
       </div>
     </>
+  );
+}
+
+/** 배경음 패널 — 음량 슬라이더 + 소리 고르기. Esc 로 닫는다. */
+function SoundPanel({ bgm, onClose }: { bgm: BgmControls; onClose: () => void }) {
+  const pct = Math.round(bgm.volume * 100);
+  return (
+    <div id="aim-snd" className="aim-snd" role="group" aria-label="배경음"
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+      <div className="aim-snd-row">
+        <b>배경음</b>
+        <span>{pct === 0 ? '끔' : `${pct}%`}</span>
+      </div>
+      <input type="range" className="aim-snd-vol" min={0} max={100} step={1} value={pct} aria-label="배경음 음량"
+        style={{ ['--aim-vol' as string]: `${pct}%` } as CSSProperties}
+        onChange={(e) => bgm.setVolume(Number(e.target.value) / 100)} />
+      <div className="aim-snd-tracks">
+        {bgm.tracks.map((t) => (
+          <button key={t.id} type="button" className="aim-snd-chip" aria-pressed={t.id === bgm.track.id} onClick={() => bgm.setTrack(t.id)}>{t.label}</button>
+        ))}
+      </div>
+    </div>
   );
 }
 

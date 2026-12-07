@@ -333,8 +333,7 @@ describe('QA338-37 재생기', () => {
     p.setSegments([seg(0), seg(1)], { complete: true, totalCount: 2 });
     p.start(); await settle();
     expect(audio.plays).toEqual(['blob:https://a/0.mp3']);
-    expect(bgm.volume).toBe(0.18);
-    expect(bgm.loop).toBe(true);
+    // 음량·루프는 배경음 채널(BgmEngine)이 소유한다 — 재생기는 켜기만 한다.
     expect(bgm.paused).toBe(false);
     audio.onended?.();
     expect(p.getState().phase).toBe('resting');

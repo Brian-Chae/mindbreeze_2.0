@@ -487,7 +487,7 @@ export default function AiMeditationPage() {
     case 'playing':
       body = session ? (
         <PlayerScreen session={session} state={player.state} getLevel={player.getLevel}
-          onToggle={player.toggle} onSkip={player.skip} onClose={goHome} />
+          onToggle={player.toggle} onSkip={player.skip} onClose={goHome} bgm={player.bgm} />
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
       break;
     case 'failed':

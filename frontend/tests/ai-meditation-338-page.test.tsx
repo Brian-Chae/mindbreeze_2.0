@@ -99,9 +99,9 @@ function button(text: string): HTMLButtonElement {
 }
 async function click(text: string) { await act(async () => { button(text).click(); }); await flush(); }
 async function typeAndSend(value: string) {
-  const input = container.querySelector('input[aria-label="메시지 입력"]') as HTMLInputElement;
+  const input = container.querySelector('textarea[aria-label="메시지 입력"]') as HTMLTextAreaElement;
   await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
     setter.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });

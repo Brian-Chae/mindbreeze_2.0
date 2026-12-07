@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAiMedSession, type AiMedSession } from '../../../lib/api/ai-meditation';
 import { MeditationPlayer, type PlayerAudio, type PlayerFailure, type PlayerState, type RefreshedSegments } from '../../../lib/ai-meditation/player';
 import { SegmentLoader } from '../../../lib/ai-meditation/segment-loader';
+import {
+  BGM_TRACKS, BgmEngine, loadBgmVolume, pickBgmTrack, saveBgmTrack, saveBgmVolume, type BgmTrack,
+} from '../../../lib/ai-meditation/bgm-engine';
 
-const BGM_SRC = '/bgm/bgm-ambient.mp3';
 const IDLE: PlayerState = { index: 0, phase: 'idle', elapsed: 0, total: 0, failure: null, recovering: false, needsGesture: false };
 /** 첫 구간 준비 실패 시 새 URL 로 다시 시도하는 간격·횟수. */
 const FIRST_RETRY_MS = 3000;
@@ -28,6 +30,16 @@ export interface MeditationPlayerView {
   retry: () => void;
   /** 낭독 음량 0~1(물결 source). */
   getLevel: () => number;
+  /** 배경음 조절(음량 0~1·음원 선택). 기기에 기억한다. */
+  bgm: BgmControls;
+}
+
+export interface BgmControls {
+  volume: number;
+  setVolume: (v: number) => void;
+  track: BgmTrack;
+  tracks: readonly BgmTrack[];
+  setTrack: (id: string) => void;
 }
 
 function isComplete(s: AiMedSession): boolean {
@@ -56,6 +68,13 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
   const firstUrlRef = useRef(firstUrl);
   firstUrlRef.current = firstUrl;
   const generationRef = useRef(generation);
+  const bgmRef = useRef<BgmEngine | null>(null);
+  const [bgmVolume, setBgmVolumeState] = useState<number>(() => loadBgmVolume());
+  const technique = session?.summary?.technique ?? null;
+  const [bgmTrackId, setBgmTrackId] = useState<string | null>(null);
+  const bgmTrack = bgmTrackId
+    ? (BGM_TRACKS.find((t) => t.id === bgmTrackId) ?? pickBgmTrack(technique))
+    : pickBgmTrack(technique);
 
   const getLoader = (): SegmentLoader => {
     if (!loaderRef.current) loaderRef.current = new SegmentLoader();
@@ -124,10 +143,14 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     if (playerRef.current || !session) return;
     const audio = new Audio();
     audio.preload = 'auto';
-    const bgm = new Audio(BGM_SRC);
+    // 배경음 엔진은 시작 버튼 제스처 안에서 만들어 잠금을 푼다(iOS). 음량·이음새는 엔진이 맡는다.
+    bgmRef.current?.destroy();
+    const bgm = new BgmEngine(bgmTrack.src, bgmVolume);
+    bgm.unlock();
+    bgmRef.current = bgm;
     const player = new MeditationPlayer({
       audio: audio as unknown as PlayerAudio,
-      bgm: bgm as unknown as PlayerAudio,
+      bgm,
       loader: getLoader(),
       refreshSegments,
       onChange: (s) => {
@@ -142,7 +165,7 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
       fallbackTotalSeconds: (session.plan?.minutes ?? 0) * 60, generation: session.generation ?? 0,
     });
     player.start();
-  }, [session, refreshSegments]);
+  }, [session, refreshSegments, bgmTrack.src, bgmVolume]);
 
   // 경과 시간 표시를 위해 재생 중 0.5초마다 상태를 새로 읽는다.
   useEffect(() => {
@@ -169,6 +192,8 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     return () => {
       playerRef.current?.destroy();
       playerRef.current = null;
+      bgmRef.current?.destroy();
+      bgmRef.current = null;
       loaderRef.current?.abortAll();
       loaderRef.current = null;
       phaseRef.current = 'idle';
@@ -198,5 +223,21 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     return 0.38 + 0.2 * Math.sin(t * 4.1) * Math.sin(t * 0.9 + 1);
   }, []);
 
-  return { state, firstReady, firstFailed, failure: state.failure, holdStart, begin, toggle, skip, retry, getLevel };
+  const setBgmVolume = useCallback((v: number) => {
+    const c = Math.min(1, Math.max(0, v));
+    setBgmVolumeState(c);
+    saveBgmVolume(c);
+    bgmRef.current?.setVolume(c);
+  }, []);
+  const setBgmTrack = useCallback((id: string) => {
+    const t = BGM_TRACKS.find((x) => x.id === id);
+    if (!t) return;
+    setBgmTrackId(id);
+    saveBgmTrack(id);
+    bgmRef.current?.setTrack(t.src);
+  }, []);
+
+  const bgm: BgmControls = { volume: bgmVolume, setVolume: setBgmVolume, track: bgmTrack, tracks: BGM_TRACKS, setTrack: setBgmTrack };
+
+  return { state, firstReady, firstFailed, failure: state.failure, holdStart, begin, toggle, skip, retry, getLevel, bgm };
 }
