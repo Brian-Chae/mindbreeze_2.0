@@ -823,6 +823,14 @@ def nudge_line(transcript: list[dict], user_text: str = "") -> str:
 SHAPE_MIN_TURNS = 5  # 마무리 신호가 없어도 이 횟수부터는 도출 질문으로 자연스럽게 제안 길을 연다
 
 
+_SHAPE_ASKED_RE = re.compile(r"[?？]|5\s*분|10\s*분|오\s*분|십\s*분|몇\s*분")
+
+
+def _asked_shape(reply: str) -> bool:
+    """모델 답에 도출 질문이 이미 들어 있는가 — 물음표 없이 '~궁금해요'로 끝나도 길이(5분·10분)를 언급했다면 물은 것으로 본다."""
+    return bool(_SHAPE_ASKED_RE.search(reply or ""))
+
+
 def shape_state(transcript: list[dict], user_text: str, state: dict) -> dict:
     """첫 제안 직전의 '도출 질문'(바라는 쉼 + 길이) 단계를 반영한 상태를 돌려준다(SDD-341).
 
@@ -852,7 +860,7 @@ def _phase_note(state: dict, nudge: str = prompts.NUDGE_LINE) -> str:
         return (
             "(이번 턴 진행 안내: 이야기가 한숨 돌리는 지점이다. 직전 말에 먼저 짧게 반응한 뒤, 오늘 어떤 쪽이 제일 편해지면 좋을지"
             "(몸 풀기·생각 비우기·마음 달래기·잠들기 중 상대 이야기에 맞는 둘쯤)와 얼마나 쉬고 싶은지(짧게 5분, 조금 길게 10분)를 "
-            "한 번에 편하게 묻는다. 이번 턴에는 '명상'이라는 낱말을 쓰지 않고 제안도 하지 않는다. 말투 참고: "
+            "한 번에 편하게, 두 문장 안으로 묻는다. 이번 턴에는 '명상'이라는 낱말을 쓰지 않고 제안도 하지 않는다. 말투 참고: "
             f'"{prompts.SHAPE_ASK_EXAMPLE}" — 그대로 쓰지 말고 지금 이야기에 맞게 새로 말한다.)'
         )
     if state.get("no_question") and not state["allowed"]:
@@ -1038,7 +1046,7 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
         # SDD-341: 방금 질문했다면 이번 턴은 질문 없이 — 질문 문장만 덜어 낸다(전부 질문이면 그대로 둔다).
         kept = " ".join(x for x in _SENTENCE_SPLIT.split(reply.strip()) if "?" not in x and "？" not in x).strip()
         reply = kept or reply
-    if state.get("ask_shape") and not state["allowed"] and "?" not in reply and "？" not in reply:
+    if state.get("ask_shape") and not state["allowed"] and not _asked_shape(reply):
         reply = f"{reply} {prompts.SHAPE_ASK_EXAMPLE}".strip()  # 모델이 도출 질문을 빠뜨렸다면 고정 안내로 보충
     suggest = state["allowed"] and _looks_like_offer(reply)
     ai_item: dict = {"role": "ai", "text": reply}
