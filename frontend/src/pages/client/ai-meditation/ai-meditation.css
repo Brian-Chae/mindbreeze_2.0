@@ -364,3 +364,45 @@ canvas.aim-pf{position:absolute;left:50%;top:var(--aim-center);transform:transla
   .aim-root .ui-v2 .u2-nav{height:54px;max-width:none;border-radius:0;border:0;border-top:1px solid #ffffff26;box-shadow:none;background:#11191E}
 }
 @media (prefers-reduced-motion:reduce){.aim-root *{animation:none!important;transition:none!important}}
+
+/* ── SDD-343 내 명상 기록(시안: designs/ai-meditation-history) ── */
+@media (min-width:1280px){
+  .aim-shell[data-stage="start"] .aim-wrap,.aim-shell[data-stage="consent"] .aim-wrap{grid-template-columns:minmax(0,1fr) 300px}
+}
+.aim-root .aim-panel--history{gap:16px;padding:24px 20px}
+.aim-root .aim-panel--history .aim-panel__head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.aim-root .aim-panel--history .aim-panel__head h2{font-size:18px}
+.aim-root .aim-hist-count{font-size:13px;color:var(--aim-muted)}
+.aim-root .aim-hist-narr{margin:0;font-size:13px;line-height:1.45;color:#B8F6E6;background:#16322d;border-radius:12px;padding:9px 12px}
+.aim-root .aim-hist-list{list-style:none;margin:0;padding:0;display:grid;gap:12px;min-height:0;overflow-y:auto;scrollbar-width:none}
+.aim-root .aim-hist-list::-webkit-scrollbar{display:none}
+.aim-root .aim-hist-card{display:grid;gap:8px;border:1px solid var(--aim-line);border-radius:16px;padding:12px 14px;background:#202930}
+.aim-root .aim-hist-open{all:unset;box-sizing:border-box;display:grid;gap:6px;cursor:pointer;border-radius:8px;min-height:44px}
+.aim-root .aim-hist-open:focus-visible{outline:3px solid #B9EEDF;outline-offset:3px}
+.aim-root .aim-hist-top{display:flex;justify-content:space-between;gap:8px;margin:0;font-size:12px;color:var(--aim-muted)}
+.aim-root .aim-hist-open strong,.aim-root .aim-hist-title{font-size:15px;line-height:1.35;color:var(--aim-ink)}
+.aim-root .aim-hist-line,.aim-root .aim-hist-sum{font-size:13px;line-height:1.45;color:var(--aim-body)}
+.aim-root .aim-hist-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.aim-root .aim-hist-tags i{font-style:normal;font-size:11.5px;padding:2px 9px;border-radius:9999px;background:#303540;border:1px solid var(--aim-line);color:var(--aim-body)}
+.aim-root .aim-hist-play{min-height:44px;border-radius:9999px;border:0;background:var(--aim-btn);color:var(--aim-p);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
+.aim-root .aim-hist-play:disabled{background:#3A4650;color:var(--aim-muted)}
+.aim-root .aim-hist-play svg{width:14px;height:14px}
+.aim-root .aim-hist-bad{margin:0;min-height:44px;display:flex;align-items:center;font-size:13px;color:var(--aim-muted)}
+.aim-root .aim-hist-all{min-height:44px;border-radius:9999px;border:1px solid #ffffff45;background:transparent;color:var(--aim-ink);font-size:13px}
+.aim-root .aim-hist-empty{border:1px dashed #ffffff45;border-radius:16px;padding:14px;font-size:13px;color:var(--aim-muted);display:grid;gap:10px}
+.aim-root .aim-hist-empty p{margin:0}
+.aim-root .aim-hist-flow{font-size:12.5px}
+.aim-root .aim-hist-sheet{gap:14px}
+.aim-root .aim-hist-title{margin:0;font-size:20px}
+.aim-root .aim-hist-sum{margin:0;background:#263139;border-radius:14px;padding:12px 14px;font-size:14px}
+.aim-root .aim-hist-acts,.aim-root .aim-hist-confirm>div{display:flex;gap:8px}
+.aim-root .aim-hist-acts .aim-cta{flex:1}
+.aim-root .aim-hist-danger{min-height:44px;padding:0 18px;border-radius:9999px;background:transparent;border:1px solid #ffb4a866;color:#ffb4a8;font-weight:600}
+.aim-root .aim-hist-danger:disabled{opacity:.5}
+.aim-root .aim-hist-confirm{display:grid;gap:12px;border:1px solid #ffb4a855;border-radius:16px;padding:14px}
+.aim-root .aim-hist-confirm p{margin:0;font-size:14px;color:var(--aim-ink)}
+.aim-root .aim-hist-confirm small{color:var(--aim-muted);font-size:12.5px}
+/* 기록 상세 시트 — 모바일은 아래에서, 데스크톱은 가운데. (.aim-cfg-bg 는 ≥1024 에서 숨겨지므로 따로 둔다) */
+.aim-root .aim-hist-bg{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:#060a10aa}
+.aim-root .aim-hist-bg .aim-cfg{border-bottom:1px solid #ffffff40}
+@media (min-width:768px){.aim-root .aim-hist-bg{align-items:center}.aim-root .aim-hist-bg .aim-cfg{border-radius:24px;max-height:86%}}

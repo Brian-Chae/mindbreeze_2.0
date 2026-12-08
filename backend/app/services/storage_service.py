@@ -583,6 +583,57 @@ def delete_object_everywhere(object_key: str) -> bool:
     return True
 
 
+def delete_prefix_everywhere(prefix: str) -> int:
+    """SDD-343: prefix 아래 모든 객체(모든 버전·delete marker·진행 중 multipart)를 지운다. 지운 개수를 돌려준다.
+
+    자격증명이 없으면 지울 객체가 없으므로 0(멱등 성공). 일부라도 실패하면 예외 — 호출자가 DB 를 바꾸지 않고 재시도하게 한다.
+    prefix 는 반드시 '/' 로 끝나야 한다(형제 prefix 오삭제 방지).
+    """
+    if not prefix or not prefix.endswith("/"):
+        raise ValueError("prefix_must_end_with_slash")
+    client = _s3_client()
+    if client is None:
+        return 0
+    bucket = settings.s3_bucket
+    removed = 0
+    key_marker = version_marker = None
+    while True:
+        params: dict = {"Bucket": bucket, "Prefix": prefix}
+        if key_marker:
+            params.update(KeyMarker=key_marker, VersionIdMarker=version_marker)
+        page = client.list_object_versions(**params)
+        targets = [
+            {"Key": v["Key"], "VersionId": v["VersionId"]}
+            for v in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
+            if v["Key"].startswith(prefix)
+        ]
+        if targets:
+            result = client.delete_objects(Bucket=bucket, Delete={"Objects": targets, "Quiet": True})
+            if result.get("Errors"):
+                raise RuntimeError("s3_prefix_delete_failed")
+            removed += len(targets)
+        if not page.get("IsTruncated"):
+            break
+        key_marker, version_marker = page.get("NextKeyMarker"), page.get("NextVersionIdMarker")
+    # 버저닝 없는 버킷: 위 목록에 안 잡힌 현재 객체를 단순 목록으로 한 번 더 지운다(멱등).
+    token = None
+    while True:
+        kw: dict = {"Bucket": bucket, "Prefix": prefix}
+        if token:
+            kw["ContinuationToken"] = token
+        listed = client.list_objects_v2(**kw)
+        keys = [{"Key": o["Key"]} for o in listed.get("Contents", [])]
+        if keys:
+            result = client.delete_objects(Bucket=bucket, Delete={"Objects": keys, "Quiet": True})
+            if result.get("Errors"):
+                raise RuntimeError("s3_prefix_delete_failed")
+            removed += len(keys)
+        if not listed.get("IsTruncated"):
+            break
+        token = listed.get("NextContinuationToken")
+    return removed
+
+
 def delete_export(object_key: str) -> None:
     try:
         _export_client().delete_object(Bucket=settings.s3_bucket, Key=object_key)

@@ -85,12 +85,14 @@ export type AiMedErrorCode =
   | 'AI_MED_EMPTY_TALK'
   | 'AI_MED_LLM_UNAVAILABLE'
   | 'AI_MED_CRISIS'
-  | 'AI_MED_TURN_PENDING';
+  | 'AI_MED_TURN_PENDING'
+  | 'AI_MED_SESSION_BUSY'
+  | 'AI_MED_DELETE_FAILED';
 
 const KNOWN_CODES: readonly string[] = [
   'AI_MEDITATION_DISABLED', 'AI_MED_CONSENT_REQUIRED', 'AI_MED_FREE_LIMIT', 'AI_MED_TOKEN_LIMIT',
   'AI_MED_MODE_MISMATCH', 'AI_MED_SESSION_CLOSED', 'AI_MED_EMPTY_TALK', 'AI_MED_LLM_UNAVAILABLE',
-  'AI_MED_CRISIS', 'AI_MED_TURN_PENDING',
+  'AI_MED_CRISIS', 'AI_MED_TURN_PENDING', 'AI_MED_SESSION_BUSY', 'AI_MED_DELETE_FAILED',
 ];
 
 /** ApiError 에서 detail.code 를 꺼낸다(없거나 모르는 값이면 null). */
@@ -150,3 +152,23 @@ export const getAiMedSession = (id: string) =>
   apiClient.get<AiMedSession>(`${BASE}/sessions/${encodeURIComponent(id)}`);
 export const finishAiMed = (id: string, feeling?: string) =>
   apiClient.post<AiMedSession>(`${BASE}/sessions/${encodeURIComponent(id)}/finish`, feeling ? { feeling } : {});
+
+// SDD-343 — 내 명상 기록(목록·삭제). 목록에는 오디오 URL 이 없고, 다시 듣기는 getAiMedSession 으로 서명 URL 을 받는다.
+export interface AiMedHistoryItem {
+  id: string;
+  started_at: string;
+  minutes: number;
+  title: string;
+  line: string;
+  tags: string[];
+}
+
+export interface AiMedHistoryPage {
+  items: AiMedHistoryItem[];
+  next_cursor: string | null;
+}
+
+export const listAiMedHistory = (limit = 20, cursor?: string) =>
+  apiClient.get<AiMedHistoryPage>(`${BASE}/sessions?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+export const deleteAiMed = (id: string) =>
+  apiClient.delete<{ deleted: boolean }>(`${BASE}/sessions/${encodeURIComponent(id)}`);

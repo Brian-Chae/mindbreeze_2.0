@@ -23,6 +23,7 @@ export type FlowEvent =
   | { type: 'SWITCH_TO_TEXT'; notice?: string }
   | { type: 'TRANSITION_STARTED' }
   | { type: 'PLAN_STARTED' }
+  | { type: 'REPLAY' }
   | { type: 'NARRATION_FAILED' }
   | { type: 'NARRATION_RESUMED' }
   | { type: 'PLAY' }
@@ -57,6 +58,8 @@ export function flowReducer(state: FlowState, event: FlowEvent): FlowState {
       return state.stage === 'playing' ? { ...state, stage: 'failed' } : state;
     case 'NARRATION_RESUMED':
       return state.stage === 'failed' ? { ...state, stage: 'playing' } : state;
+    case 'REPLAY': // SDD-343: 저장된 명상 다시 듣기 — 새로 만들지 않고 준비 화면으로
+      return { ...state, stage: 'preparing', notice: null, errorMessage: null };
     case 'PLAN_STARTED':
       return { ...state, stage: 'preparing', notice: null };
     case 'PLAY':

@@ -49,6 +49,7 @@ STATUS_READY = "ready"
 STATUS_DONE = "done"
 STATUS_STOPPED = "stopped_safety"
 STATUS_FAILED = "failed"
+STATUS_DELETED = "deleted"  # SDD-343: 본인이 지운 기록 — 내용은 비우고 행만 남겨 무료 횟수 집계를 지킨다
 
 MAX_UTTERANCE_ITEMS = 20
 MAX_UTTERANCE_CHARS = 2000
@@ -156,7 +157,7 @@ def get_owned_session(db: DBSession, user_id: str | uuid.UUID, session_id: str) 
         .filter(AiMeditationSession.id == sid, AiMeditationSession.user_id == _to_uuid(user_id))
         .first()
     )
-    if row is None:
+    if row is None or row.status == STATUS_DELETED:
         raise AiMeditationError(404, "AI_MED_SESSION_NOT_FOUND", "세션을 찾을 수 없습니다.")
     return row
 
@@ -1195,6 +1196,117 @@ def make_plan(
         return locked
     logger.info("[ai_meditation] 생성 시작 session=%s gen=%d minutes=%d", log_id(locked.id), plan["gen"], plan["minutes"])
     return locked
+
+
+# ---------------------------------------------------------------------------
+# SDD-343 — 내 명상 기록(목록·삭제)
+# ---------------------------------------------------------------------------
+
+HISTORY_STATUSES = (STATUS_READY, STATUS_DONE)
+HISTORY_MAX_LIMIT = 50
+
+
+def _session_audio_prefix(user_id: uuid.UUID, session_id: uuid.UUID) -> str:
+    return f"ai-meditation/{user_id}/{session_id}/"
+
+
+def _is_history_row(row: AiMeditationSession) -> bool:
+    """목록에 보일 기록인가 — 계획이 있고 모든 구간 오디오가 저장된 완료 세션."""
+    segments = row.segments or []
+    plan = row.plan or {}
+    return bool(plan.get("title")) and bool(segments) and all(seg.get("s3_key") for seg in segments)
+
+
+def _history_item(row: AiMeditationSession) -> dict:
+    plan = row.plan or {}
+    summary = row.summary or {}
+    return {
+        "id": str(row.id),
+        "started_at": row.started_at,
+        "minutes": int(plan.get("minutes") or 0),
+        "title": str(plan.get("title") or ""),
+        "line": str(summary.get("line") or ""),
+        "tags": [str(t) for t in (summary.get("tags") or [])][:3],
+    }
+
+
+def _encode_cursor(row: AiMeditationSession) -> str:
+    return f"{row.started_at.isoformat()}|{row.id}"
+
+
+def _decode_cursor(cursor: str | None) -> tuple[datetime, uuid.UUID] | None:
+    if not cursor:
+        return None
+    try:
+        ts, _, rid = cursor.partition("|")
+        return datetime.fromisoformat(ts), _to_uuid(rid)
+    except (ValueError, AttributeError):
+        raise AiMeditationError(400, "AI_MED_BAD_CURSOR", "목록 위치가 올바르지 않아요.")
+
+
+def list_history(db: DBSession, user_id: str | uuid.UUID, limit: int = 20, cursor: str | None = None) -> dict:
+    """내 완료 기록을 최신순으로. 커서는 (시작 시각, id) 키셋 — 같은 시각이어도 겹침·누락이 없다."""
+    uid = _to_uuid(user_id)
+    limit = max(1, min(int(limit or 20), HISTORY_MAX_LIMIT))
+    after = _decode_cursor(cursor)
+    items: list[AiMeditationSession] = []
+    has_more = False
+    last: tuple[datetime, uuid.UUID] | None = after
+    while len(items) <= limit:
+        q = db.query(AiMeditationSession).filter(
+            AiMeditationSession.user_id == uid,
+            AiMeditationSession.status.in_(HISTORY_STATUSES),
+            AiMeditationSession.plan.isnot(None),
+        )
+        if last is not None:
+            ts, rid = last
+            q = q.filter(
+                (AiMeditationSession.started_at < ts)
+                | ((AiMeditationSession.started_at == ts) & (AiMeditationSession.id < rid))
+            )
+        batch = q.order_by(AiMeditationSession.started_at.desc(), AiMeditationSession.id.desc()).limit(limit * 3).all()
+        if not batch:
+            break
+        for row in batch:
+            last = (row.started_at, row.id)
+            if _is_history_row(row):
+                items.append(row)
+                if len(items) > limit:
+                    has_more = True
+                    break
+        if has_more or len(batch) < limit * 3:
+            break
+    page = items[:limit]
+    return {
+        "items": [_history_item(r) for r in page],
+        "next_cursor": _encode_cursor(page[-1]) if has_more and page else None,
+    }
+
+
+def delete_history_session(db: DBSession, user_id: str | uuid.UUID, session_id: str) -> None:
+    """본인 기록 삭제 — 저장된 오디오를 먼저 모두 지운 뒤, 대화·요약·계획·구간을 비우고 status=deleted.
+
+    행은 무료 횟수 집계(`_used_count`)를 지키려고 남긴다. S3 삭제가 실패하면 DB 를 바꾸지 않고 502 로 알려 재시도하게 한다.
+    """
+    from app.services import storage_service
+
+    row = get_owned_session(db, user_id, session_id)
+    if row.status in (STATUS_TALKING, STATUS_PREPARING):
+        raise AiMeditationError(409, "AI_MED_SESSION_BUSY", "진행 중인 명상은 지울 수 없어요.")
+    try:
+        storage_service.delete_prefix_everywhere(_session_audio_prefix(row.user_id, row.id))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[ai_meditation] 기록 삭제 중 오디오 삭제 실패 session=%s: %s", log_id(row.id), _failure_reason(exc))
+        raise AiMeditationError(502, "AI_MED_DELETE_FAILED", "삭제하지 못했어요. 잠시 뒤에 다시 시도해 주세요.")
+    row.status = STATUS_DELETED
+    row.transcript = []
+    row.summary = None
+    row.plan = None
+    row.segments = []
+    row.feeling = None
+    row.error = None
+    db.commit()
+    logger.info("[ai_meditation] 기록 삭제 session=%s", log_id(row.id))
 
 
 def finish(db: DBSession, user_id: str | uuid.UUID, session_id: str, feeling: str | None) -> AiMeditationSession:
