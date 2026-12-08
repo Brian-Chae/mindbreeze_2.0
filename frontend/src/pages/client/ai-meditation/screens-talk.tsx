@@ -152,7 +152,7 @@ export function TextScreen(props: {
         <button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button>
       </div>
       <WaveCanvas mode={props.sending || typing ? 'speak' : 'listen'} breath scale={1} seed={3} />
-      <div className="aim-lower">
+      <div className="aim-lower aim-lower--text">
         <div className="aim-read aim-read--thread">
           {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
           <div className="aim-thread" aria-live="polite">
@@ -164,18 +164,18 @@ export function TextScreen(props: {
             {props.sending && (
               <div className="aim-msg aim-msg--ai aim-msg--dots" role="status" aria-label="AI가 답을 쓰는 중"><i /><i /><i /></div>
             )}
-            {props.suggest && !typing && (
-              <div className="aim-ready">
-                <b>오늘 이야기로 만든 명상</b>
-                <small>이야기를 바탕으로 맞춤 명상을 만들어 드려요</small>
-                <div>
-                  <button type="button" className="aim-go" onClick={() => props.onPlan()} disabled={props.busy}>시작하기</button>
-                  <button type="button" className="aim-alt" onClick={() => props.onPlan(5)} disabled={props.busy}>5분만</button>
-                </div>
-              </div>
-            )}
             <div ref={endRef} />
           </div>
+          {props.suggest && !typing && (
+            <div className="aim-ready">
+              <b>오늘 이야기로 만든 명상</b>
+              <small>이야기를 바탕으로 맞춤 명상을 만들어 드려요</small>
+              <div>
+                <button type="button" className="aim-go" onClick={() => props.onPlan()} disabled={props.busy}>시작하기</button>
+                <button type="button" className="aim-alt" onClick={() => props.onPlan(5)} disabled={props.busy}>5분만</button>
+              </div>
+            </div>
+          )}
         </div>
         <form className="aim-inp" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <textarea ref={inputRef} rows={1} value={draft} maxLength={500} placeholder="하고 싶은 이야기를 적어 보세요" aria-label="메시지 입력"
