@@ -3,7 +3,7 @@
 // 서버 계약(토큰 발급·발화 저장)은 호출부(onTurn/getToken)가 맡고, 이 클래스는 소켓·오디오만 다룬다.
 import type { AiMedLiveToken } from '../api/ai-meditation';
 import { base64FromBytes } from './pcm';
-import { hasRefusalMarker, isConsentUtterance, isMeditationOffer } from './flow';
+import { hasRefusalMarker, isConsentUtterance, isDirectStartRequest, isMeditationOffer } from './flow';
 import {
   buildAudioMessage, buildConnectUrl, buildSetupMessage, buildTextTurnMessage, buildToolResponseMessage, frameToText,
   parseServerMessage, type LiveToolCall,
@@ -136,8 +136,9 @@ export class LiveClient {
     this.clearSettle();
     this.settleTimer = setTimeout(() => {
       this.settleTimer = null;
-      if (this.stopped || !this.offerPending || this.judged || !this.turn.user) return;
-      this.judgeConsent();
+      if (this.stopped || this.judged || !this.turn.user) return;
+      if (this.offerPending) { this.judgeConsent(); return; }
+      this.judgeDirectStart(); // SDD-341: 제안 없이 '명상 시작해줘'
     }, this.o.settleMs ?? 400);
   }
 
@@ -186,6 +187,7 @@ export class LiveClient {
           this.o.onTranscript?.(this.turn);
           // 모델 음성이 이미 버퍼에 있다면 전사가 잠시 멈춘 뒤 동의 여부를 판정한다(조각 단위로 커밋 금지).
           if (this.buffered.length > 0 && this.offerPending && !this.judged) this.scheduleSettle();
+          else if (!this.offerPending && !this.judged && isDirectStartRequest(this.turn.user)) this.scheduleSettle(); // SDD-341
           break;
         case 'outputText':
           // 동의 수락 뒤 모델이 이어 말하는 내용은 화면·저장에 쓰지 않는다.
@@ -199,6 +201,7 @@ export class LiveClient {
           this.clearSettle();
           // 회원 전사가 끝났는데 아직 판정 전이면 지금 판정한다(동의면 버퍼 음성은 버려진다).
           if (this.offerPending && !this.judged && this.turn.user) this.judgeConsent();
+          else if (!this.offerPending && !this.judged && this.turn.user) this.judgeDirectStart(); // SDD-341
           this.releaseBuffered();
           this.finishTurn();
           break;
@@ -241,6 +244,16 @@ export class LiveClient {
     return false;
   }
 
+  /** SDD-341: 제안이 없어도 회원이 분명히 시작을 청했다면('명상 시작해줘') 전환을 시작한다. 맞으면 true. */
+  private judgeDirectStart(): boolean {
+    this.clearSettle();
+    const user = this.turn.user.trim();
+    if (!isDirectStartRequest(user)) return false;
+    this.judged = true;
+    this.acceptConsent('transcript', user);
+    return true;
+  }
+
   private releaseBuffered(): void {
     const pending = this.buffered;
     this.buffered = [];
@@ -270,7 +283,8 @@ export class LiveClient {
       const user = this.turn.user.trim();
       // 도구 호출이 주 경로다: 직전 제안이 열려 있고(offerPending) 회원 발화에 거절·보류·되묻기 표지가 없으면 수락한다.
       // 어휘 목록에 정확히 맞아야 한다는 조건은 전사 단독 경로에만 쓴다('그래 한번 해보자'를 거절하지 않기 위해).
-      const ok = this.offerPending && !hasRefusalMarker(user);
+      // SDD-341: 제안이 없어도 회원이 분명히 시작을 청한 발화('명상 시작해줘')면 수락한다.
+      const ok = (this.offerPending || isDirectStartRequest(user)) && !hasRefusalMarker(user);
       if (!ok) {
         this.respondTool(socket, call, { accepted: false, reason: 'not_consented' });
         continue;

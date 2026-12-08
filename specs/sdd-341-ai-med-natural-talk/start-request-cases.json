@@ -1,0 +1,185 @@
+{
+ "_doc": "SDD-341 직접 시작 요청 공용 표 — FE(flow.ts isDirectStartRequest)·BE(is_direct_start_request) 테스트가 함께 읽는다. 제안이 없어도 분명한 시작 요청이면 start, 아니면 not.",
+ "cases": [
+  {
+   "text": "명상 시작해줘",
+   "expect": "start"
+  },
+  {
+   "text": "명상 시작해 주세요",
+   "expect": "start"
+  },
+  {
+   "text": "명상 시작",
+   "expect": "start"
+  },
+  {
+   "text": "지금 명상 할래",
+   "expect": "start"
+  },
+  {
+   "text": "명상 해줘",
+   "expect": "start"
+  },
+  {
+   "text": "명상 해 줘",
+   "expect": "start"
+  },
+  {
+   "text": "명상 하고 싶어",
+   "expect": "start"
+  },
+  {
+   "text": "명상 하고 싶어요",
+   "expect": "start"
+  },
+  {
+   "text": "명상 해보고 싶어요",
+   "expect": "start"
+  },
+  {
+   "text": "명상 해볼래",
+   "expect": "start"
+  },
+  {
+   "text": "명상 해볼래요",
+   "expect": "start"
+  },
+  {
+   "text": "이제 명상 시작할게요",
+   "expect": "start"
+  },
+  {
+   "text": "명상 만들어줘",
+   "expect": "start"
+  },
+  {
+   "text": "명상 만들어 주세요",
+   "expect": "start"
+  },
+  {
+   "text": "바로 명상 하자",
+   "expect": "start"
+  },
+  {
+   "text": "명상하자",
+   "expect": "start"
+  },
+  {
+   "text": "명상해줘",
+   "expect": "start"
+  },
+  {
+   "text": "명상할래요",
+   "expect": "start"
+  },
+  {
+   "text": "명상 시작해줄래",
+   "expect": "start"
+  },
+  {
+   "text": "이제 명상으로 넘어가자",
+   "expect": "start"
+  },
+  {
+   "text": "명상 진행해줘",
+   "expect": "start"
+  },
+  {
+   "text": "ㅇㅇ 명상 시작해줘",
+   "expect": "start"
+  },
+  {
+   "text": "명상으로 넘어갈래",
+   "expect": "start"
+  },
+  {
+   "text": "명상이 뭐예요?",
+   "expect": "not"
+  },
+  {
+   "text": "명상 해본 적 없어요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 해 본 적 있어요",
+   "expect": "not"
+  },
+  {
+   "text": "명상은 싫어",
+   "expect": "not"
+  },
+  {
+   "text": "명상 말고 얘기할래",
+   "expect": "not"
+  },
+  {
+   "text": "명상 시작하기 전에 물 좀 마실게",
+   "expect": "not"
+  },
+  {
+   "text": "어제 명상 했어요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 시작해서 좋았어요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 시작해줘?",
+   "expect": "not"
+  },
+  {
+   "text": "명상 어떻게 하는 거예요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 해도 돼요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 시작해줘 근데 잠깐만",
+   "expect": "not"
+  },
+  {
+   "text": "아직 명상은 좀",
+   "expect": "not"
+  },
+  {
+   "text": "피곤해요",
+   "expect": "not"
+  },
+  {
+   "text": "시작해줘",
+   "expect": "not"
+  },
+  {
+   "text": "오늘 회사에서 회의가 많았어요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 하자고 했는데 아니에요",
+   "expect": "not"
+  },
+  {
+   "text": "명상 안 할래",
+   "expect": "not"
+  },
+  {
+   "text": "명상 해줘 먼저 얘기 더 하고 싶어",
+   "expect": "not"
+  },
+  {
+   "text": "명상 시작은 나중에 할게요",
+   "expect": "not"
+  },
+  {
+   "text": "명상에 대해 궁금해요",
+   "expect": "not"
+  },
+  {
+   "text": "잠깐 쉬고 싶어요",
+   "expect": "not"
+  }
+ ]
+}

@@ -242,6 +242,26 @@ export function isConsentUtterance(text: string): boolean {
   return HOWTO_RE.test(words.slice(k).join(' '));
 }
 
+// ── SDD-341: 제안 없이도 분명히 시작을 청하는 말('명상 시작해줘') — BE `is_direct_start_request` 와 같은 알고리즘·어휘 ──
+// 공용 표: specs/sdd-341-ai-med-natural-talk/start-request-cases.json (BE·FE 차이 0). 낱말 전체 일치만 인정(부분 문자열 금지).
+const DIRECT_FUSED: ReadonlySet<string> = new Set([
+  '명상하자', '명상할래', '명상할래요', '명상할게', '명상할게요', '명상해줘', '명상해주세요', '명상시작', '명상시작해', '명상시작해줘',
+  '명상시작해요', '명상시작해주세요', '명상하고싶어', '명상하고싶어요', '명상해볼래', '명상해볼래요', '명상해볼게', '명상해볼게요', '명상만들어줘',
+]);
+const DIRECT_EXTRA_ACTIONS: ReadonlySet<string> = new Set(['넘어가자', '넘어갈래', '넘어가줘', '넘어가요']);
+const DIRECT_LIMIT = 40;
+
+/** 제안이 없어도 회원이 명상을 지금 시작해 달라고 분명히 청했는가. 되묻기·거절·조건·과거형·경험 질문은 제외. */
+export function isDirectStartRequest(text: string): boolean {
+  const raw = (text ?? '').trim().toLowerCase();
+  if (!raw || raw.length > DIRECT_LIMIT || hasRefusalMarker(raw)) return false;
+  const words = splitWords(raw);
+  const first = words.findIndex((w) => w.startsWith('명상'));
+  if (first < 0) return false;
+  if (words.some((w) => DIRECT_FUSED.has(w))) return true;
+  return words.some((w, k) => k !== first && (CONSENT_ACTIONS.has(w) || DIRECT_EXTRA_ACTIONS.has(w) || (w === '시작' && k === words.length - 1)));
+}
+
 const OFFER_HINTS = ['명상'];
 const OFFER_ASKS = [
   '볼까요', '할까요', '해볼래', '해 볼래', '해볼까', '해 볼까', '어때요', '어떠세요',
@@ -255,4 +275,22 @@ const NOT_OFFER_HINTS = ['보신 적', '해 보셨', '해보셨', '처음이세�
 export function isMeditationOffer(aiText: string): boolean {
   return aiText.split(/(?<=[.!?])\s+/).some((sent) =>
     OFFER_HINTS.some((h) => sent.includes(h)) && OFFER_ASKS.some((a) => sent.includes(a)) && !NOT_OFFER_HINTS.some((n) => sent.includes(n)));
+}
+
+/**
+ * SDD-341 — 음성 대화: 한 턴이 끝난 뒤 '명상 제안이 열려 있는가'.
+ * AI 가 그 턴에 명상을 권했으면 열고, 회원이 말했는데 제안이 아니면 닫는다(거절·다른 이야기). 회원 말 없는 턴은 그대로 둔다.
+ */
+export function nextOfferOpen(prev: boolean, turn: { user: string; ai: string }): boolean {
+  if (turn.ai && isMeditationOffer(turn.ai)) return true;
+  if (turn.user) return false;
+  return prev;
+}
+
+/**
+ * SDD-341 — 음성 화면의 [명상 시작] 버튼 노출. AI 가 제안을 말하고 재생까지 마친 뒤에만 보여 멘트와 같은 순간에 뜬다.
+ * 6분 초과 안내(overLimit)일 때는 연결이 닫힌 뒤에도 보인다. 고정 4턴 규칙은 폐지했다.
+ */
+export function voiceSuggestVisible(a: { offerOpen: boolean; speaker: 'listen' | 'speak'; status: string; overLimit: boolean }): boolean {
+  return a.overLimit || (a.offerOpen && a.speaker === 'listen' && a.status === 'live');
 }

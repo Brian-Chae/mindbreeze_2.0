@@ -577,6 +577,43 @@ def _looks_like_transition_promise(reply: str) -> bool:
     return bool(_PROMISE_RE.search(reply))
 
 
+# SDD-341: 제안 없이도 분명히 시작을 청하는 말('명상 시작해줘'). 공용 표 specs/sdd-341-*/start-request-cases.json 로 FE 와 차이 0 을 고정한다.
+# '명상' 으로 시작하는 낱말이 있어야 하고, 낱말 전체가 행동 어휘와 같아야 한다(부분 문자열 금지: '시작해서'·'해본'·'하자고' 는 제외).
+_DIRECT_FUSED = frozenset(
+    {
+        "명상하자", "명상할래", "명상할래요", "명상할게", "명상할게요", "명상해줘", "명상해주세요", "명상시작", "명상시작해", "명상시작해줘",
+        "명상시작해요", "명상시작해주세요", "명상하고싶어", "명상하고싶어요", "명상해볼래", "명상해볼래요", "명상해볼게", "명상해볼게요", "명상만들어줘",
+    }
+)
+_DIRECT_ACTIONS = CONSENT_ACTIONS | frozenset({"넘어가자", "넘어갈래", "넘어가줘", "넘어가요"})
+_DIRECT_LIMIT = 40
+
+
+def is_direct_start_request(text: str) -> bool:
+    """제안이 없어도 회원이 명상을 지금 시작해 달라고 분명히 청했는가(글·음성 공통).
+
+    되묻기·거절·조건('시작하기 전에')·과거형·경험 질문은 제외한다. 길이 40자 초과는 판정하지 않는다.
+    """
+    raw = (text or "").strip().lower()
+    if not raw or len(raw) > _DIRECT_LIMIT or _has_blocker(raw):
+        return False
+    words = _words(raw)
+    cue = [k for k, w in enumerate(words) if w.startswith("명상")]
+    if not cue:
+        return False
+    if any(w in _DIRECT_FUSED for w in words):
+        return True
+    first = cue[0]
+    for k, w in enumerate(words):
+        if k == first:
+            continue
+        if w in _DIRECT_ACTIONS:
+            return True
+        if w == "시작" and k == len(words) - 1:
+            return True
+    return False
+
+
 _EXPLICIT_CUES = frozenset({"명상", "명상을", "명상이", "그거", "그걸", "그럼", "한번"})
 
 
@@ -743,13 +780,86 @@ def offer_state(transcript: list[dict], user_text: str = "") -> dict:
     return {"allowed": gap_ok and signal, "nudge": False, "force": False, "n": n, "promote": False}
 
 
-def nudge_line(transcript: list[dict]) -> str:
-    """제안 문장 — 회원 답 수로 돌려 가며 고른다(템플릿처럼 들리지 않게). 결정적이라 테스트 가능."""
+_MIN_DIGIT_RE = re.compile(r"(\d{1,2})\s*분")
+_MIN_KO_RE = re.compile(r"(?<![가-힣])(오|십)분")
+_SHORT_RE = re.compile(r"짧게|짧은")
+_LONG_RE = re.compile(r"길게|긴 시간|푹|충분히")
+
+
+def extract_minutes(user_texts: list[str]) -> int | None:
+    """회원이 대화에서 말한 명상 길이(5 또는 10분) — 가장 나중에 말한 것. 말하지 않았거나 5·10이 아니면 None(SDD-341)."""
+    found: int | None = None
+    for text in user_texts:
+        t = text or ""
+        hits: list[tuple[int, int]] = []
+        for m in _MIN_DIGIT_RE.finditer(t):
+            if int(m.group(1)) in (5, 10):
+                hits.append((m.start(), int(m.group(1))))
+        for m in _MIN_KO_RE.finditer(t):
+            hits.append((m.start(), 5 if m.group(1) == "오" else 10))
+        for m in _SHORT_RE.finditer(t):
+            hits.append((m.start(), 5))
+        for m in _LONG_RE.finditer(t):
+            hits.append((m.start(), 10))
+        if hits:
+            found = max(hits)[1]
+    return found
+
+
+def _user_texts(transcript: list[dict], user_text: str = "") -> list[str]:
+    texts = [str(i.get("text", "")) for i in transcript if i.get("role") == "user"]
+    return texts + ([user_text] if user_text else [])
+
+
+def nudge_line(transcript: list[dict], user_text: str = "") -> str:
+    """제안 문장 — 회원 답 수로 돌려 가며 고른다(템플릿처럼 들리지 않게). 회원이 길이를 말했다면 그 길이를 담는다. 결정적이라 테스트 가능."""
     n = sum(1 for i in transcript if i.get("role") == "user")
+    minutes = extract_minutes(_user_texts(transcript, user_text))
+    if minutes:
+        return prompts.NUDGE_LINES_WITH_MINUTES[n % len(prompts.NUDGE_LINES_WITH_MINUTES)].format(m=minutes)
     return prompts.NUDGE_LINES[n % len(prompts.NUDGE_LINES)]
 
 
+SHAPE_MIN_TURNS = 5  # 마무리 신호가 없어도 이 횟수부터는 도출 질문으로 자연스럽게 제안 길을 연다
+
+
+def shape_state(transcript: list[dict], user_text: str, state: dict) -> dict:
+    """첫 제안 직전의 '도출 질문'(바라는 쉼 + 길이) 단계를 반영한 상태를 돌려준다(SDD-341).
+
+    - 아직 제안 전이고, 길이를 말하지 않았고, 도출 질문도 하지 않았다면: 이번 턴은 제안 대신 도출 질문(ask_shape).
+    - 바로 직전 AI 턴이 도출 질문이었다면: 이번 답으로 바로 제안한다(allowed·nudge).
+    - 직전 AI 턴이 질문이었다면(제안·도출 제외): 이번 턴은 질문 없이(no_question).
+    """
+    items = [i for i in transcript if i.get("role") != "meta"]
+    out = {**state, "ask_shape": False, "no_question": False}
+    offered = any(i.get("role") == "ai" and i.get("offer") for i in items)
+    last_ai = next((i for i in reversed(items) if i.get("role") == "ai"), None)
+    if not offered and last_ai is not None and last_ai.get("ask") == "shape":
+        return {**out, "allowed": True, "nudge": True}
+    if not offered and not state["force"] and state["n"] < prompts.NUDGE_AFTER_TURNS:
+        asked = any(i.get("role") == "ai" and i.get("ask") == "shape" for i in items)
+        minutes = extract_minutes(_user_texts(transcript, user_text))
+        ready = state["n"] >= prompts.MIN_USER_TURNS_BEFORE_OFFER and (state["allowed"] or state["n"] >= SHAPE_MIN_TURNS)
+        if ready and not asked and minutes is None:
+            return {**out, "allowed": False, "ask_shape": True}
+    if not state["allowed"] and last_ai is not None and "?" in str(last_ai.get("text", "")) and not last_ai.get("offer"):
+        out["no_question"] = True
+    return out
+
+
 def _phase_note(state: dict, nudge: str = prompts.NUDGE_LINE) -> str:
+    if state.get("ask_shape"):
+        return (
+            "(이번 턴 진행 안내: 이야기가 한숨 돌리는 지점이다. 직전 말에 먼저 짧게 반응한 뒤, 오늘 어떤 쪽이 제일 편해지면 좋을지"
+            "(몸 풀기·생각 비우기·마음 달래기·잠들기 중 상대 이야기에 맞는 둘쯤)와 얼마나 쉬고 싶은지(짧게 5분, 조금 길게 10분)를 "
+            "한 번에 편하게 묻는다. 이번 턴에는 '명상'이라는 낱말을 쓰지 않고 제안도 하지 않는다. 말투 참고: "
+            f'"{prompts.SHAPE_ASK_EXAMPLE}" — 그대로 쓰지 말고 지금 이야기에 맞게 새로 말한다.)'
+        )
+    if state.get("no_question") and not state["allowed"]:
+        return (
+            "(이번 턴 진행 안내: 방금 내가 질문했으니 이번 턴은 질문하지 않는다. 물음표 없이 짧은 반응 한 줄과 가벼운 관찰이나 "
+            "이야기 한 줄로 끝낸다. 명상 이야기는 꺼내지 않는다.)"
+        )
     if not state["allowed"]:
         return "(이번 턴 진행 안내: 지금은 명상 이야기를 꺼내지 않는다. 대화를 이어 간다.)"
     if state["nudge"]:
@@ -850,6 +960,20 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
             "action": None,
         }
 
+    # SDD-341: 제안이 없어도 회원이 분명히 시작을 청하면('명상 시작해줘') 바로 전환한다. 안전 검사는 위에서 이미 통과했다.
+    if is_direct_start_request(text):
+        _append_transcript(row, [{"role": "user", "text": text}, {"role": "ai", "text": prompts.TRANSITION_LINE}])
+        row.turn_count = (row.turn_count or 0) + 1
+        db.commit()
+        logger.info("[ai_meditation] 전환 직접 시작 요청(글) session=%s", log_id(row.id))
+        return {
+            "reply": prompts.TRANSITION_LINE,
+            "stop": False,
+            "crisis": False,
+            "suggest_meditation": False,
+            "action": "start_meditation",
+        }
+
     # SDD-339: 안전 검사 통과 후, 직전에 명상 제안이 노출됐고 완결 동의면 LLM 없이 고정 문구로 전환한다.
     if (_last_ai_offer(row) and is_consent_to_pending_offer(text)) or explicit_start_after_offer(list(row.transcript or []), text):
         _append_transcript(row, [{"role": "user", "text": text}, {"role": "ai", "text": prompts.TRANSITION_LINE}])
@@ -866,9 +990,9 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
 
     _merge_pending_weather(db, row)
     transcript_now = list(row.transcript or [])
-    nudge = nudge_line(transcript_now)
+    nudge = nudge_line(transcript_now, text)
     try:
-        state = offer_state(transcript_now, text)
+        state = shape_state(transcript_now, text, offer_state(transcript_now, text))
         system = prompts.build_chat_system(session_opening_line(row), session_context_line(row), _phase_note(state, nudge), live=False)
         contents = _chat_contents(transcript_now, text, session_opening_line(row))
         reply = _generate_text(system, contents, temperature=0.8, max_tokens=512)
@@ -910,10 +1034,18 @@ def send_message(db: DBSession, user_id: str | uuid.UUID, session_id: str, text:
         reply = _strip_offer_sentences(reply) or CHAT_FALLBACK
     elif state["force"] and not _looks_like_offer(reply):
         reply = f"{reply} {nudge}"
+    if state.get("no_question") and not state["allowed"] and ("?" in reply or "？" in reply):
+        # SDD-341: 방금 질문했다면 이번 턴은 질문 없이 — 질문 문장만 덜어 낸다(전부 질문이면 그대로 둔다).
+        kept = " ".join(x for x in _SENTENCE_SPLIT.split(reply.strip()) if "?" not in x and "？" not in x).strip()
+        reply = kept or reply
+    if state.get("ask_shape") and not state["allowed"] and "?" not in reply and "？" not in reply:
+        reply = f"{reply} {prompts.SHAPE_ASK_EXAMPLE}".strip()  # 모델이 도출 질문을 빠뜨렸다면 고정 안내로 보충
     suggest = state["allowed"] and _looks_like_offer(reply)
     ai_item: dict = {"role": "ai", "text": reply}
     if suggest:
         ai_item["offer"] = True  # 제안 카드가 노출된 턴 — 다음 회원 턴의 동의 판정 대상
+    elif state.get("ask_shape") and not state["allowed"]:
+        ai_item["ask"] = "shape"  # 도출 질문 턴 — 다음 회원 답에서 바로 제안한다
     _append_transcript(row, [{"role": "user", "text": text}, ai_item])
     row.turn_count = (row.turn_count or 0) + 1
     db.commit()
@@ -1006,14 +1138,16 @@ def make_plan(
 
     observed_status = row.status
     observed_gen = int(prev_plan.get("gen", 0))
+    # SDD-341: 버튼으로 고른 길이가 우선, 없으면 대화에서 회원이 말한 길이(5·10분)를 따른다.
+    chosen_minutes = minutes if minutes in (5, 10) else extract_minutes([str(i.get("text", "")) for i in user_items])
     try:
         llm_out = generate_json(
-            prompts.PLAN_SYSTEM, prompts.plan_user_prompt(transcript, minutes), max_tokens=512, temperature=0.5
+            prompts.PLAN_SYSTEM, prompts.plan_user_prompt(transcript, chosen_minutes), max_tokens=512, temperature=0.5
         )
     except LLMUnavailableError:
         logger.warning("[ai_meditation] 계획 LLM 실패 — 기본 계획 사용")
         llm_out = {}
-    summary, plan = build_plan(llm_out, minutes)
+    summary, plan = build_plan(llm_out, chosen_minutes)
 
     # 조건부 갱신 — LLM 호출 동안 다른 요청이 상태·세대를 바꿨다면 최신 상태만 돌려주고 enqueue 하지 않는다.
     from app.models.ai_meditation import AiMeditationSession as _Row

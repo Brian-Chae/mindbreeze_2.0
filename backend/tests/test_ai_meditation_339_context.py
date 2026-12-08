@@ -300,7 +300,7 @@ def test_QA339C_14_글_대화_모델에_맥락과_진행안내가_전달(client)
 
 def test_QA339C_15_대화_프롬프트_규칙_문자열():
     sysmsg = prompts.build_chat_system("안녕", "금요일 저녁 7시")
-    for must in ("빈 공감 금지", "2번 이어졌다면", "지어내지", "퇴근길에", "이번 턴 진행 안내에 적힌 제안 문장", "최소 3번", "최대 2번",
+    for must in ("빈 공감 금지", "질문으로 끝난 바로 다음 턴", "지어내지", "퇴근길에", "이번 턴 진행 안내에 적힌 제안 문장", "최소 3번", "최대 2번",
                  "한 번만 되묻고", "109", "지금 상황(참고만): 금요일 저녁 7시", "위치를 보니", "나열하지 않는다"):
         assert must in sysmsg, must
     assert "4번" not in prompts.CHAT_SYSTEM.split("전환 규칙")[0].split("명상 제안 타이밍")[1][:60]
@@ -362,12 +362,14 @@ def test_QA339C_20_8턴_이상_미제안이면_유도_10턴이면_서버가_덧�
     notes: list[str] = []
     outs = []
     for n in range(10):
-        out, g = _say(client, m["h"], sid, f"이야기 {n}", "아 그랬구나.")
+        # SDD-341: 길이를 이미 말했고(도출 질문 생략) 마무리 신호가 없는 대화 — 기존 8턴 유도·10턴 덧붙임 규칙을 그대로 확인한다.
+        out, g = _say(client, m["h"], sid, f"이야기 {n} 오늘 10분 정도요", "아 그랬구나.")
         notes.append(g.call_args.args[0])
         outs.append(out)
     assert "이번 답에서 직전 말에" in notes[7] and "이번 답에서 직전 말에" not in notes[3]
     assert outs[7]["suggest_meditation"] is False  # 모델이 안 권하면 8~9번째는 그대로
-    assert outs[9]["suggest_meditation"] is True and any(outs[9]["reply"].endswith(l) for l in prompts.NUDGE_LINES)
+    with_min = [l.format(m=10) for l in prompts.NUDGE_LINES_WITH_MINUTES]
+    assert outs[9]["suggest_meditation"] is True and any(outs[9]["reply"].endswith(l) for l in with_min)
 
 
 def test_QA339C_21_거절_뒤_3번_더_듣기_전엔_재제안_없음_최대_2회(client):
@@ -433,7 +435,7 @@ def test_QA339C_26_회원이_먼저_명상을_청하면_3턴_전에도_제안으
     assert not svc.user_asks_meditation("명상은 별로 하고 싶지 않아") and not svc.user_asks_meditation("오늘 피곤해요")
     m = _member_consented(client, "aim339c-ask@test.com")
     sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
-    out, g = _say(client, m["h"], sid, "명상 해보고 싶어요", f"좋죠. {OFFER}")
+    out, g = _say(client, m["h"], sid, "머리가 복잡한데 어떻게 하면 좋을지 도와줘요", f"좋죠. {OFFER}")  # SDD-341: "명상 해보고 싶어요"는 이제 직접 시작
     assert out["suggest_meditation"] is True and "부드럽게" in g.call_args.args[0]
     out2, _ = _say(client, m["h"], sid, "아 잠깐 그냥 얘기부터", "네, 편하게 말해요.")  # 이후 거절 흐름은 기존 규칙
     assert out2["suggest_meditation"] is False

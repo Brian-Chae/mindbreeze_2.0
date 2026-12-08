@@ -6,7 +6,7 @@ import {
 import { LiveClient, type LiveFailReason, type LiveTurn } from '../../../lib/ai-meditation/live-client';
 import type { MicCapture } from '../../../lib/ai-meditation/mic-capture';
 import type { PcmPlayer } from '../../../lib/ai-meditation/pcm-player';
-import { SUGGEST_AFTER_TURNS, VOICE_LIMIT_SECONDS } from '../../../lib/ai-meditation/flow';
+import { VOICE_LIMIT_SECONDS, nextOfferOpen, voiceSuggestVisible } from '../../../lib/ai-meditation/flow';
 
 export interface VoiceHandles { mic: MicCapture; player: PcmPlayer }
 /** 전환 컨트롤러가 음성 세션을 닫고 미저장 발화를 확인할 때 쓰는 손잡이. */
@@ -30,7 +30,7 @@ export interface LiveVoiceView {
   muted: boolean;
   seconds: number;
   turns: number;
-  /** 6분 초과 또는 4턴 이상 → 명상 권유 상태. */
+  /** AI 가 명상 제안을 말하고 재생을 마친 시점부터 [명상 시작]을 보인다(SDD-341). 회원이 다른 말을 하면 닫힌다. 6분 초과 때도 켜진다. */
   suggest: boolean;
   caption: { prev: string; live: string };
   getLevel: () => number;
@@ -56,6 +56,8 @@ export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args):
   const [seconds, setSeconds] = useState(0);
   const [turns, setTurns] = useState(0);
   const [overLimit, setOverLimit] = useState(false);
+  // SDD-341: 직전 완료 턴에서 AI 가 명상을 권했는가. 버튼은 AI 재생이 끝난 뒤에 보인다(멘트와 같은 순간).
+  const [offerOpen, setOfferOpen] = useState(false);
   const [turn, setTurn] = useState<LiveTurn>({ user: '', ai: '' });
   const [last, setLast] = useState<LiveTurn>({ user: '', ai: '' });
   const speakerRef = useRef<'listen' | 'speak'>('listen');
@@ -158,6 +160,8 @@ export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args):
           setLast((prev) => ({ user: t.user || prev.user, ai: t.ai || prev.ai }));
           setTurn({ user: '', ai: '' });
           if (t.user) setTurns((n) => n + 1);
+          // 제안 턴이면 열고, 회원이 말했는데 제안이 아니면 닫는다(거절·다른 이야기). AI 말만 있는 제안 이후 턴은 유지.
+          setOfferOpen((prev) => nextOfferOpen(prev, t));
           enqueueSave(t);
         },
         onFail: (reason) => {
@@ -211,7 +215,7 @@ export function useLiveVoice({ sessionId, handles, onCrisis, onConsent }: Args):
 
   return {
     status, failReason, speaker, muted, seconds, turns,
-    suggest: overLimit || turns >= SUGGEST_AFTER_TURNS,
+    suggest: voiceSuggestVisible({ offerOpen, speaker, status, overLimit }),
     caption, getLevel, toggleMute, stop, flush,
   };
 }
