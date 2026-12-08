@@ -17,6 +17,8 @@ import { ConsentSheet, CrisisScreen, DoneScreen, ErrorScreen, LimitScreen, Start
 import { TextScreen, TransitionScreen, VoiceScreen, type ChatMessage } from './screens-talk';
 import { NarrationFailureScreen, PlayerScreen, PrepScreen } from './screens-meditation';
 import { AimLayout, type AimSideInfo } from './aim-layout';
+import { HistoryDetailSheet, ReplayDoneScreen } from './history-ui';
+import { useAiMedHistory } from './use-ai-med-history';
 import { useLiveVoice, type VoiceControl, type VoiceHandles } from './use-live-voice';
 import { useMeditationPlayer } from './use-meditation-player';
 import { useMeditationTransition } from './use-meditation-transition';
@@ -76,6 +78,8 @@ export default function AiMeditationPage() {
   const [sending, setSending] = useState(false);
   const [suggest, setSuggest] = useState(false);
   const [prepNotice, setPrepNotice] = useState<string | null>(null);
+  /** SDD-343: 저장된 명상 다시 듣기 중 — 준비·마침 화면이 달라지고 finish 를 부르지 않는다. */
+  const [replay, setReplay] = useState(false);
   /** 음성→글 전환 때 마지막 발화를 저장하지 못한 상태 — 다음 글 전송이 성공할 때까지 명상 생성을 막는다. */
   const voiceSaveFailedRef = useRef(false);
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -415,9 +419,19 @@ export default function AiMeditationPage() {
     setStartNotice(null);
     setFinishError(null);
     finishFailedRef.current = false;
+    setReplay(false);
     dispatch({ type: 'RESET' });
     void refreshStatus();
   };
+
+  const beginReplay = useCallback((s: AiMedSession): void => {
+    genRef.current = s.generation ?? 0;
+    setSession(s);
+    setReplay(true);
+    setPrepNotice(null);
+    dispatch({ type: 'REPLAY' });
+  }, []);
+  const history = useAiMedHistory(flow.stage === 'start', beginReplay);
 
   const { stage } = flow;
   const rootStyle = { '--aim-bg': `url(/images/${BG[stage]}.webp)` } as CSSProperties;
@@ -439,6 +453,7 @@ export default function AiMeditationPage() {
       ? { prev: session.segments[curIdx - 1]?.text, current: session.segments[curIdx]?.text, next: session.segments[curIdx + 1]?.text }
       : undefined,
     freeLeft: status?.free_left ?? null,
+    history: history.view,
   };
 
   let body: ReactElement;
@@ -479,7 +494,7 @@ export default function AiMeditationPage() {
       break;
     case 'preparing':
       body = session ? (
-        <PrepScreen session={session} canStart={canStart} busy={busy} notice={prepNoticeText}
+        <PrepScreen session={session} canStart={canStart} busy={busy} notice={prepNoticeText} replay={replay}
           onStart={() => { player.begin(); dispatch({ type: 'PLAY' }); }}
           onChangeMinutes={(m) => { void changeMinutes(m); }} onClose={goHome} />
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
@@ -497,7 +512,11 @@ export default function AiMeditationPage() {
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
       break;
     case 'done':
-      body = (
+      body = replay ? (
+        <ReplayDoneScreen title={session?.plan?.title}
+          onAgain={() => { if (session) history.view.onReplay(session.id); }}
+          onNew={restart} onHome={goHome} />
+      ) : (
         <>
           <DoneScreen session={session} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }}
             saveError={finishError ?? undefined} onLeaveWithoutSave={finishError ? goHome : undefined} />
@@ -517,6 +536,11 @@ export default function AiMeditationPage() {
   return (
     <div className="aim-root" style={rootStyle} data-testid="ai-meditation-page" data-stage={stage}>
       <AimLayout stage={stage} side={side}>{body}</AimLayout>
+      {history.detail && stage === 'start' && (
+        <HistoryDetailSheet item={history.detail} busy={history.detailBusy} error={history.detailError}
+          unplayable={history.view.unplayable.has(history.detail.id)}
+          onReplay={history.replayDetail} onDelete={history.deleteDetail} onClose={history.closeDetail} />
+      )}
     </div>
   );
 }

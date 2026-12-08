@@ -9,6 +9,7 @@ import { useAgentStore } from '../../../stores/agent-store';
 import { useChatStore } from '../../../stores/chatStore';
 import { useNotificationStore } from '../../../stores/notificationStore';
 import { useReportStore } from '../../../stores/reportStore';
+import { HistoryPanelBody, type HistoryView } from './history-ui';
 import { Icon } from './icons';
 import '../../../styles/ui-v2.css';
 import '../../../styles/ui-v2-elevation.css';
@@ -31,6 +32,8 @@ export interface AimSideInfo {
   captions?: { prev?: string; current?: string; next?: string };
   /** 남은 무료 횟수 */
   freeLeft?: number | null;
+  /** SDD-343: 시작 화면에서 '명상 구성' 대신 보이는 내 명상 기록(없으면 기존 패널) */
+  history?: HistoryView;
 }
 
 export interface AimLayoutProps { stage: AimStage; side: AimSideInfo; children: ReactNode }
@@ -89,7 +92,19 @@ function PanelBody({ stage, side, withFree }: { stage: AimStage; side: AimSideIn
   );
 }
 
+/** SDD-343: 시작 화면(동의 포함)에서만 내 명상 기록을 보인다. 만드는 중·재생 중에는 기존 '명상 구성'. */
+function showsHistory(stage: AimStage, side: AimSideInfo): side is AimSideInfo & { history: HistoryView } {
+  return (stage === 'start' || stage === 'consent') && Boolean(side.history);
+}
+
 function SidePanel({ stage, side }: { stage: AimStage; side: AimSideInfo }) {
+  if (showsHistory(stage, side)) {
+    return (
+      <aside className="aim-panel aim-panel--history" aria-label="내 명상 기록" data-testid="aim-panel">
+        <HistoryPanelBody view={side.history} freeLeft={side.freeLeft} />
+      </aside>
+    );
+  }
   return (
     <aside className="aim-panel" aria-label="오늘의 명상" data-testid="aim-panel">
       <PanelBody stage={stage} side={side} />
@@ -116,11 +131,11 @@ function ConfigSheet({ stage, side, onClose }: { stage: AimStage; side: AimSideI
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   return (
-    <div className="aim-cfg-bg" role="dialog" aria-modal="true" aria-label="명상 구성" data-testid="aim-config-sheet"
+    <div className="aim-cfg-bg" role="dialog" aria-modal="true" aria-label={showsHistory(stage, side) ? '내 명상 기록' : '명상 구성'} data-testid="aim-config-sheet"
       onKeyDown={onKeyDown} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="aim-cfg" ref={sheetRef}>
         <button type="button" className="aim-cfg__close" ref={closeRef} onClick={onClose}>닫기</button>
-        <PanelBody stage={stage} side={side} withFree />
+        {showsHistory(stage, side) ? <HistoryPanelBody view={side.history} freeLeft={side.freeLeft} /> : <PanelBody stage={stage} side={side} withFree />}
       </div>
     </div>
   );
@@ -144,7 +159,7 @@ export function AimLayout({ stage, side, children }: AimLayoutProps) {
         <header className="aim-head">
           <span className="aim-brand"><img src="/images/ai-meditation/logo-white.svg" alt="" /><strong>MIND BREEZE</strong><em>AI 대화형 맞춤 명상</em></span>
           {typeof free === 'number' && <span className="aim-free" data-testid="aim-free"><i aria-hidden="true" />무료 명상 {free}회 남음</span>}
-          <button type="button" className="aim-cfg-btn" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>명상 구성</button>
+          <button type="button" className="aim-cfg-btn" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>{showsHistory(stage, side) ? '내 명상 기록' : '명상 구성'}</button>
         </header>
         <div className="aim-wrap" data-nav={nav ? 'on' : 'off'}>
           <article className="aim-stage" data-testid="aim-stage" data-stage={stage}>

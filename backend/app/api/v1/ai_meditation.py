@@ -4,7 +4,7 @@
 남의 세션 id 는 404(존재 숨김). 오류는 `{"detail": {"code", "message"}}`.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session as DBSession
 
 from app.api.deps import require_roles
@@ -15,7 +15,9 @@ from app.schemas.ai_meditation import (
     ConsentRequest,
     ConsentResponse,
     CreateSessionRequest,
+    DeleteResponse,
     FinishRequest,
+    HistoryListResponse,
     LiveTokenResponse,
     MessageRequest,
     MessageResponse,
@@ -139,6 +141,30 @@ def plan(
             last_turn_id=payload.last_turn_id if payload else None,
         )
         return svc.serialize_session(row)
+    except AiMeditationError as exc:
+        _raise(exc)
+
+
+@router.get("/sessions", response_model=HistoryListResponse)
+def list_sessions(
+    limit: int = Query(20, ge=1, le=svc.HISTORY_MAX_LIMIT),
+    cursor: str | None = Query(None, max_length=80),
+    current_user: dict = Depends(_client_only),
+    db: DBSession = Depends(get_db),
+):
+    """SDD-343: 내 명상 기록(완료·재생 가능한 것만, 최신순)."""
+    try:
+        return svc.list_history(db, current_user["id"], limit, cursor)
+    except AiMeditationError as exc:
+        _raise(exc)
+
+
+@router.delete("/sessions/{session_id}", response_model=DeleteResponse)
+def delete_session(session_id: str, current_user: dict = Depends(_client_only), db: DBSession = Depends(get_db)):
+    """SDD-343: 내 기록 삭제 — 대화·요약·오디오를 모두 지운다."""
+    try:
+        svc.delete_history_session(db, current_user["id"], session_id)
+        return {"deleted": True}
     except AiMeditationError as exc:
         _raise(exc)
 

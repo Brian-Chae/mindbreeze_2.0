@@ -105,3 +105,23 @@ class AiMedSessionResponse(BaseModel):
     segments_total: int
     segments_ready: int
     feeling: str | None = None
+
+
+class HistoryItem(BaseModel):
+    """SDD-343: 내 명상 기록 한 건 — 오디오 URL 은 싣지 않는다(상세 조회 때만 서명)."""
+
+    id: str
+    started_at: datetime
+    minutes: int
+    title: str
+    line: str
+    tags: list[str]
+
+
+class HistoryListResponse(BaseModel):
+    items: list[HistoryItem]
+    next_cursor: str | None = None
+
+
+class DeleteResponse(BaseModel):
+    deleted: bool

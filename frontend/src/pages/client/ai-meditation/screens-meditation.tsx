@@ -9,6 +9,8 @@ import { WaveCanvas } from './wave-canvas';
 export function PrepScreen(props: {
   session: AiMedSession; canStart: boolean; busy: boolean; notice: string | null;
   onStart: () => void; onChangeMinutes: (minutes: 5 | 10) => void; onClose: () => void;
+  /** SDD-343: 저장된 명상 다시 듣기 — 만드는 중 문구·길이 변경 버튼을 숨긴다. */
+  replay?: boolean;
 }) {
   const { session } = props;
   const tags = session.summary?.tags ?? [];
@@ -19,13 +21,13 @@ export function PrepScreen(props: {
   return (
     <>
       <div className="aim-scrim aim-scrim--prep" />
-      <div className="aim-bar"><span className="aim-micro">AI 명상 / 명상 준비</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button></div>
+      <div className="aim-bar"><span className="aim-micro">{props.replay ? 'AI 명상 / 다시 듣기' : 'AI 명상 / 명상 준비'}</span><button type="button" className="aim-ib" aria-label="닫기" onClick={props.onClose}><Icon name="x" /></button></div>
       {tags.length > 0 && <div className="aim-tagrow aim-heard">{tags.map((t) => <span key={t}>{t}</span>)}</div>}
       <WaveCanvas mode="speak" breath scale={1} seed={6} />
       <div className="aim-lower">
         <div className="aim-prep">
-          <p className="aim-eye">명상 준비</p>
-          <h2>오늘 이야기로 명상을 만들고 있어요</h2>
+          <p className="aim-eye">{props.replay ? '다시 듣기' : '명상 준비'}</p>
+          <h2>{props.replay ? '다시 듣는 명상' : '오늘 이야기로 명상을 만들고 있어요'}</h2>
           <p className="aim-wait">편한 자리를 찾아 앉거나 누워,<br />물결이 퍼질 때 들이쉬고 잦아들 때 내쉬어 보세요.</p>
         </div>
         <div className="aim-prep-bot">
@@ -34,13 +36,15 @@ export function PrepScreen(props: {
             <div className="aim-mk-row"><b>{session.plan?.title ?? '맞춤 명상'} · {minutes}분</b>
               <span>{props.canStart ? '들을 준비가 됐어요' : '잠시만 기다려 주세요'}</span></div>
             <div className="aim-mk-bar"><i style={{ width: `${pct}%` }} /></div>
-            <p>{props.canStart ? '남은 부분은 듣는 동안 이어서 준비해요' : '명상 구성 중'}</p>
+            <p>{props.canStart ? (props.replay ? '저장해 둔 명상이에요' : '남은 부분은 듣는 동안 이어서 준비해요') : (props.replay ? '불러오는 중' : '명상 구성 중')}</p>
           </div>
           <div className="aim-prep-bot--row">
             <button type="button" className="aim-cta" onClick={props.onStart} disabled={!props.canStart || props.busy}><b aria-hidden="true"><Icon name="play" small /></b>{props.canStart ? '명상 시작' : '준비하고 있어요'}</button>
-            <button type="button" className="aim-ghost aim-ghost--sm" onClick={() => props.onChangeMinutes(other)} disabled={props.busy}>
-              {other === 5 ? '5분으로 줄이기' : '10분으로 늘리기'}
-            </button>
+            {!props.replay && (
+              <button type="button" className="aim-ghost aim-ghost--sm" onClick={() => props.onChangeMinutes(other)} disabled={props.busy}>
+                {other === 5 ? '5분으로 줄이기' : '10분으로 늘리기'}
+              </button>
+            )}
           </div>
         </div>
       </div>
