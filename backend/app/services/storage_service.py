@@ -584,10 +584,12 @@ def delete_object_everywhere(object_key: str) -> bool:
 
 
 def delete_prefix_everywhere(prefix: str) -> int:
-    """SDD-343: prefix 아래 모든 객체(모든 버전·delete marker·진행 중 multipart)를 지운다. 지운 개수를 돌려준다.
+    """SDD-343: prefix 아래 모든 객체를 지운다 — 현재 객체(필수) + 과거 버전·delete marker(권한이 있을 때). 지운 개수를 돌려준다.
 
-    자격증명이 없으면 지울 객체가 없으므로 0(멱등 성공). 일부라도 실패하면 예외 — 호출자가 DB 를 바꾸지 않고 재시도하게 한다.
-    prefix 는 반드시 '/' 로 끝나야 한다(형제 prefix 오삭제 방지).
+    1) 현재 객체: list_objects_v2 + delete_objects (s3:ListBucket·DeleteObject 만으로 가능). 실패하면 예외 — 호출자가 DB 를 바꾸지 않고 재시도하게 한다.
+    2) 과거 버전: list_object_versions 는 s3:ListBucketVersions·DeleteObjectVersion 이 있어야 한다. dev IAM 에는 없어 AccessDenied 가 나므로(SDD-344)
+       이 단계의 AccessDenied 만 경고 후 건너뛴다(버저닝 없는 버킷이면 지울 것이 없다). 다른 오류는 그대로 올린다.
+    자격증명이 없으면 지울 객체가 없으므로 0(멱등 성공). prefix 는 반드시 '/' 로 끝나야 한다(형제 prefix 오삭제 방지).
     """
     if not prefix or not prefix.endswith("/"):
         raise ValueError("prefix_must_end_with_slash")
@@ -596,26 +598,6 @@ def delete_prefix_everywhere(prefix: str) -> int:
         return 0
     bucket = settings.s3_bucket
     removed = 0
-    key_marker = version_marker = None
-    while True:
-        params: dict = {"Bucket": bucket, "Prefix": prefix}
-        if key_marker:
-            params.update(KeyMarker=key_marker, VersionIdMarker=version_marker)
-        page = client.list_object_versions(**params)
-        targets = [
-            {"Key": v["Key"], "VersionId": v["VersionId"]}
-            for v in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
-            if v["Key"].startswith(prefix)
-        ]
-        if targets:
-            result = client.delete_objects(Bucket=bucket, Delete={"Objects": targets, "Quiet": True})
-            if result.get("Errors"):
-                raise RuntimeError("s3_prefix_delete_failed")
-            removed += len(targets)
-        if not page.get("IsTruncated"):
-            break
-        key_marker, version_marker = page.get("NextKeyMarker"), page.get("NextVersionIdMarker")
-    # 버저닝 없는 버킷: 위 목록에 안 잡힌 현재 객체를 단순 목록으로 한 번 더 지운다(멱등).
     token = None
     while True:
         kw: dict = {"Bucket": bucket, "Prefix": prefix}
@@ -631,6 +613,31 @@ def delete_prefix_everywhere(prefix: str) -> int:
         if not listed.get("IsTruncated"):
             break
         token = listed.get("NextContinuationToken")
+    key_marker = version_marker = None
+    try:
+        while True:
+            params: dict = {"Bucket": bucket, "Prefix": prefix}
+            if key_marker:
+                params.update(KeyMarker=key_marker, VersionIdMarker=version_marker)
+            page = client.list_object_versions(**params)
+            targets = [
+                {"Key": v["Key"], "VersionId": v["VersionId"]}
+                for v in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
+                if v["Key"].startswith(prefix)
+            ]
+            if targets:
+                result = client.delete_objects(Bucket=bucket, Delete={"Objects": targets, "Quiet": True})
+                if result.get("Errors"):
+                    raise RuntimeError("s3_prefix_delete_failed")
+                removed += len(targets)
+            if not page.get("IsTruncated"):
+                break
+            key_marker, version_marker = page.get("NextKeyMarker"), page.get("NextVersionIdMarker")
+    except Exception as exc:  # noqa: BLE001
+        code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code")
+        if code not in ("AccessDenied", "AllAccessDisabled"):
+            raise
+        logger.warning("[storage] 과거 버전 정리 권한 없음(%s) — 현재 객체만 지웠다: %s", code, prefix)
     return removed
 
 
