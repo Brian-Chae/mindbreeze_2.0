@@ -151,3 +151,20 @@ def test_QA341_12_길이_포함_제안_문장은_모두_제안으로_판정():
                 assert bad not in line
     assert "명상" not in prompts.SHAPE_ASK_EXAMPLE  # 도출 질문은 제안으로 오인되면 안 된다
     assert not svc._looks_like_offer(prompts.SHAPE_ASK_EXAMPLE)
+
+
+def test_QA341_13_도출_질문이_이미_있으면_고정_안내를_또_붙이지_않는다(client):
+    # dev 실측: 모델이 물음표 없이 '~궁금해요'로 길이까지 물었는데 보충 문장이 중복으로 붙었다.
+    m = _member_consented(client, "aim341-dup@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    _say(client, m["h"], sid, "오늘 회의가 많았어요", "회의가 줄줄이면 머리가 꽉 차죠.")
+    _say(client, m["h"], sid, "네 네 개나요", "두 시간짜리면 끝나고 멍하더라고요.")
+    asked = "몸을 풀고 싶을지 머리를 비우고 싶을지 궁금해요. 짧게 5분이나 조금 길게 10분 중에 편한 쪽도 알려 주세요."
+    out, _ = _say(client, m["h"], sid, "이제 좀 쉬고 싶어요", asked)
+    assert out["reply"] == asked and prompts.SHAPE_ASK_EXAMPLE not in out["reply"]
+    # 질문을 아예 빠뜨린 답이면 고정 안내를 보충한다
+    sid2 = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    _say(client, m["h"], sid2, "오늘 회의가 많았어요", "회의가 줄줄이면 머리가 꽉 차죠.")
+    _say(client, m["h"], sid2, "네 네 개나요", "두 시간짜리면 끝나고 멍하더라고요.")
+    out2, _ = _say(client, m["h"], sid2, "이제 좀 쉬고 싶어요", "하루 종일 애쓰셨네요.")
+    assert out2["reply"].endswith(prompts.SHAPE_ASK_EXAMPLE)
