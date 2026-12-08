@@ -208,3 +208,55 @@ def test_QA343_S3_prefix_삭제_버전과_현재_객체_모두(monkeypatch):
     n = storage_service.delete_prefix_everywhere("p/a/")
     assert n == 3  # 버전 2(같은 prefix 만) + 현재 1 — 'p/ab/' 는 건드리지 않는다
     assert ("delete", ["p/a/0.mp3", "p/a/1.mp3"]) in calls and ("delete", ["p/a/2.mp3"]) in calls
+
+
+def test_QA344_S3_과거_버전_권한이_없어도_현재_객체는_지운다(monkeypatch):
+    """dev IAM(mindbreeze-dev-s3)은 ListBucketVersions 가 없어 AccessDenied — 현재 객체 삭제는 성공해야 한다."""
+    from botocore.exceptions import ClientError
+
+    from app.services import storage_service
+
+    deleted: list[list[str]] = []
+
+    class DeniedVersions:
+        def list_objects_v2(self, **kw):
+            return {"Contents": [{"Key": "p/a/0.mp3"}, {"Key": "p/a/1.mp3"}], "IsTruncated": False}
+
+        def list_object_versions(self, **kw):
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "denied"}}, "ListObjectVersions")
+
+        def delete_objects(self, Bucket, Delete):  # noqa: N803
+            deleted.append(sorted(o["Key"] for o in Delete["Objects"]))
+            return {}
+
+    monkeypatch.setattr(storage_service, "_s3_client", lambda: DeniedVersions())
+    assert storage_service.delete_prefix_everywhere("p/a/") == 2
+    assert deleted == [["p/a/0.mp3", "p/a/1.mp3"]]
+
+
+def test_QA344_S3_현재_객체_삭제_실패나_다른_버전_오류는_예외(monkeypatch):
+    from botocore.exceptions import ClientError
+
+    from app.services import storage_service
+
+    class DeleteDenied:
+        def list_objects_v2(self, **kw):
+            return {"Contents": [{"Key": "p/a/0.mp3"}], "IsTruncated": False}
+
+        def delete_objects(self, Bucket, Delete):  # noqa: N803
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "DeleteObjects")
+
+    monkeypatch.setattr(storage_service, "_s3_client", lambda: DeleteDenied())
+    with pytest.raises(ClientError):
+        storage_service.delete_prefix_everywhere("p/a/")
+
+    class VersionsBroken:
+        def list_objects_v2(self, **kw):
+            return {"Contents": [], "IsTruncated": False}
+
+        def list_object_versions(self, **kw):
+            raise ClientError({"Error": {"Code": "InternalError"}}, "ListObjectVersions")
+
+    monkeypatch.setattr(storage_service, "_s3_client", lambda: VersionsBroken())
+    with pytest.raises(ClientError):
+        storage_service.delete_prefix_everywhere("p/a/")  # AccessDenied 외 오류는 숨기지 않는다
