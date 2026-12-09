@@ -338,7 +338,7 @@ _TS_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
 START_MEDITATION_DECLARATION: dict = {
     "name": "start_meditation",
-    "description": "회원이 직전 명상 제안에 동의한 경우 맞춤 명상 생성으로 전환한다. 동의했을 때만 호출한다.",
+    "description": "맞춤 명상 생성으로 전환한다. 회원이 직전 명상 제안에 동의했거나, 제안이 없어도 '명상 만들어줘·해줘·시작해줘'처럼 직접 청했을 때 호출한다.",
     "parameters": {"type": "OBJECT", "properties": {}},
 }
 
@@ -589,27 +589,44 @@ _DIRECT_FUSED = frozenset(
 )
 _DIRECT_ACTIONS = CONSENT_ACTIONS | frozenset({"넘어가자", "넘어갈래", "넘어가줘", "넘어가요"})
 _DIRECT_LIMIT = 40
+# 아래는 직접 요청에만 쓰는 어휘·정규화(동의 판정에는 영향 없음). FE `flow.ts` 와 같은 목록이다.
+_DIRECT_SOFT_ACTIONS = frozenset({"만들어줘요", "만들어주라", "해줘요", "해주라", "시작해줘요"})
+# 문장 끝에서만 요청으로 보는 말('친구가 만들어 달라고 했어' 는 제외)
+_DIRECT_TAIL_ACTIONS = frozenset({"만들어", "만들어달라니까", "만들어달라고", "만들어달라고요"})
+# '명상' 낱말이 없어도 되는 만들기 요청 — 다른 낱말은 아래 군더더기만 허용('그림 만들어줘' 제외)
+_BARE_MAKE = frozenset({"만들어줘", "만들어줘요", "만들어주세요", "만들어줄래", "만들어주라", "만들어달라니까", "만들어달라고요"})
+_BARE_FILLERS = CONSENT_HEADS | CONSENT_FILLERS | frozenset({"방금", "그냥", "그걸로", "이걸로", "하나", "다시"})
+_MAKE_SPACE = re.compile(r"만들어\s+(주라|달라니까|달라고요|달라고)")
+# '만들어 줄래?'·'해 줄 수 있어?' 는 되묻기가 아니라 부탁이다.
+_REQUEST_QUESTION = re.compile(r"(줄래요?|줄\s*수\s*있(?:어요?|나요)|주실래요|주겠어요?)\s*[?？]*$")
+# 거절 표지와 겹치는 부탁의 군더더기. '잠깐만' 은 보류라 남긴다.
+_SOFT_PREFIX = re.compile(r"(?:잠깐|잠시)(?!만)\s*|괜찮(?:으면|다면)\s*|^(?:우선|먼저)\s+(?=명상)")
 
 
 def is_direct_start_request(text: str) -> bool:
     """제안이 없어도 회원이 명상을 지금 시작해 달라고 분명히 청했는가(글·음성 공통).
 
-    되묻기·거절·조건('시작하기 전에')·과거형·경험 질문은 제외한다. 길이 40자 초과는 판정하지 않는다.
+    되묻기·거절·조건('시작하기 전에')·과거형·경험 질문은 제외한다. 40자를 넘으면 마지막 문장만 본다.
     """
     raw = (text or "").strip().lower()
+    if len(raw) > _DIRECT_LIMIT:
+        raw = _SENTENCE_SPLIT.split(raw)[-1]
+    raw = _SOFT_PREFIX.sub("", _REQUEST_QUESTION.sub("줘", raw))
     if not raw or len(raw) > _DIRECT_LIMIT or _has_blocker(raw):
         return False
-    words = _words(raw)
+    words = _words(_MAKE_SPACE.sub(r"만들어\1", raw))
     cue = [k for k, w in enumerate(words) if w.startswith("명상")]
     if not cue:
-        return False
+        return bool(words) and words[-1] in _BARE_MAKE and all(w in _BARE_FILLERS or w in _BARE_MAKE for w in words)
+    if words[-1] in _DIRECT_TAIL_ACTIONS and not {"안", "어떻게"} & set(words):
+        return True
     if any(w in _DIRECT_FUSED for w in words):
         return True
     first = cue[0]
     for k, w in enumerate(words):
         if k == first:
             continue
-        if w in _DIRECT_ACTIONS:
+        if w in _DIRECT_ACTIONS or w in _DIRECT_SOFT_ACTIONS:
             return True
         if w == "시작" and k == len(words) - 1:
             return True

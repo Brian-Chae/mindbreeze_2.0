@@ -253,16 +253,28 @@ const DIRECT_FUSED: ReadonlySet<string> = new Set([
 ]);
 const DIRECT_EXTRA_ACTIONS: ReadonlySet<string> = new Set(['넘어가자', '넘어갈래', '넘어가줘', '넘어가요']);
 const DIRECT_LIMIT = 40;
+// 직접 요청에만 쓰는 어휘·정규화(BE `_DIRECT_SOFT_ACTIONS` 이하와 같다).
+const DIRECT_SOFT_ACTIONS: ReadonlySet<string> = new Set(['만들어줘요', '만들어주라', '해줘요', '해주라', '시작해줘요']);
+const DIRECT_TAIL_ACTIONS: ReadonlySet<string> = new Set(['만들어', '만들어달라니까', '만들어달라고', '만들어달라고요']);
+const BARE_MAKE: ReadonlySet<string> = new Set(['만들어줘', '만들어줘요', '만들어주세요', '만들어줄래', '만들어주라', '만들어달라니까', '만들어달라고요']);
+const BARE_FILLERS: ReadonlySet<string> = new Set([...CONSENT_HEADS, ...CONSENT_FILLERS, '방금', '그냥', '그걸로', '이걸로', '하나', '다시']);
+const MAKE_SPACE = /만들어\s+(주라|달라니까|달라고요|달라고)/g;
+const REQUEST_QUESTION = /(줄래요?|줄\s*수\s*있(?:어요?|나요)|주실래요|주겠어요?)\s*[?？]*$/;
+const SOFT_PREFIX = /(?:잠깐|잠시)(?!만)\s*|괜찮(?:으면|다면)\s*|^(?:우선|먼저)\s+(?=명상)/g;
 
 /** 제안이 없어도 회원이 명상을 지금 시작해 달라고 분명히 청했는가. 되묻기·거절·조건·과거형·경험 질문은 제외. */
 export function isDirectStartRequest(text: string): boolean {
-  const raw = (text ?? '').trim().toLowerCase();
+  let raw = (text ?? '').trim().toLowerCase();
+  if (raw.length > DIRECT_LIMIT) raw = raw.split(/(?<=[.!?])\s+/).at(-1) ?? '';
+  raw = raw.replace(REQUEST_QUESTION, '줘').replace(SOFT_PREFIX, '');
   if (!raw || raw.length > DIRECT_LIMIT || hasRefusalMarker(raw)) return false;
-  const words = splitWords(raw);
+  const words = splitWords(raw.replace(MAKE_SPACE, '만들어$1'));
   const first = words.findIndex((w) => w.startsWith('명상'));
-  if (first < 0) return false;
+  const last = words.at(-1) ?? '';
+  if (first < 0) return BARE_MAKE.has(last) && words.every((w) => BARE_FILLERS.has(w) || BARE_MAKE.has(w));
+  if (DIRECT_TAIL_ACTIONS.has(last) && !words.includes('안') && !words.includes('어떻게')) return true;
   if (words.some((w) => DIRECT_FUSED.has(w))) return true;
-  return words.some((w, k) => k !== first && (CONSENT_ACTIONS.has(w) || DIRECT_EXTRA_ACTIONS.has(w) || (w === '시작' && k === words.length - 1)));
+  return words.some((w, k) => k !== first && (CONSENT_ACTIONS.has(w) || DIRECT_EXTRA_ACTIONS.has(w) || DIRECT_SOFT_ACTIONS.has(w) || (w === '시작' && k === words.length - 1)));
 }
 
 const OFFER_HINTS = ['명상'];
