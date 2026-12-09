@@ -494,3 +494,15 @@ def raw_summary(db: DBSession, sid: UUID, participant_id: UUID) -> dict:
         "aliases_uploaded": aliases[:RAW_SUMMARY_ALIAS_MAX], "aliases_truncated": len(aliases) > RAW_SUMMARY_ALIAS_MAX,
         "receipt_hash": digest, "updated_at": latest.isoformat() if latest is not None else None,
     }
+
+
+def record_native_stage(session_id: str, payload, db: DBSession, *, current_user_id=None, entry_credential=None) -> dict:
+    """SDD-347: 앱의 측정 시작 단계를 구조화 로그로 남긴다(서버 로그만으로 'EEG 0' 원인을 가리기 위함).
+    권한은 기존 참가자 확인과 동일하게 검증하고, DB 는 변경하지 않는다. 개인정보(시리얼·이름)는 스키마에서 거부된다."""
+    sid, _ = eeg_raw_service._get_session(session_id, db)
+    participant = session_service.resolve_participant_actor(
+        sid, db, entry_credential=entry_credential, current_user_id=current_user_id,
+        participant_id=str(payload.participant_id) if payload.participant_id else None,
+    )
+    logger.info("native_stage session=%s participant=%s stage=%s platform=%s", sid, participant.id, payload.stage, payload.platform)
+    return {"recorded": True}

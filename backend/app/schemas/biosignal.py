@@ -1098,3 +1098,13 @@ class ManifestResponse(Contract):
     participant_id: UUID
     latest_revision: Positive | None
     manifest: ManifestRevision | None
+
+
+# SDD-347: 네이티브 측정 단계 보고(진단용). 단계 코드·플랫폼만 — 기기 시리얼·이름 등 개인정보 필드는 extra='forbid' 로 거부한다.
+NativeStage = Literal['start_attempt', 'stream_confirmed', 'first_packet', 'no_first_packet', 'gate_shown', 'gate_connected', 'gate_skipped']
+
+
+class NativeStageReport(Contract):
+    participant_id: UUID | None = None
+    stage: NativeStage
+    platform: Literal['ios', 'android', 'app']

@@ -9,6 +9,7 @@ import { SOCKET_URL } from '../socket';
 import { buildNativeModelPayload, getNativeMeasurement } from '../native-measurement';
 import { getActiveModelCache, refreshActiveModel } from '../eeg/eegPersonalScore';
 import { clearBandHold, getBandHold } from '../native-measurement/band-hold';
+import { reportNativeStage } from '../native-measurement/stage-report';
 import { uploadProgressStore, type UploadProgress } from './upload-progress';
 import { decideMeasurementPath, type MeasurementPath } from './measurement-path';
 import { subscribeAppResume, RESUME_ORDER } from '../native/app-lifecycle';
@@ -36,6 +37,25 @@ export function uploadPatchFromSnapshot(snap: MeasurementSnapshot | null): Parti
 export const NATIVE_POLL_MS = 2000;
 export const NATIVE_CONFIRM_MS = 20_000;
 export const NATIVE_HEALTH_MS = 10_000;
+/**
+ * SDD-347: 스트림 확정 뒤 첫 EEG 패킷을 기다리는 시간. 근거: 정상 Android 는 밴드 보고 5~6초 내 첫 데이터(12/9 로그),
+ * iOS 연결 단계 제한(connect 10초·notify 5초)을 넘기지 않는 상한 15초.
+ */
+export const NATIVE_FIRST_PACKET_MS = 15_000;
+export type FirstPacketVerdict = 'ok' | 'pending' | 'missing' | 'unknown';
+/**
+ * 첫 EEG 패킷 판정(순수). 카운터는 브리지가 문자열로 준다. 카운터가 없거나 해석할 수 없으면 unknown —
+ * 구 버전 앱·스냅샷 누락으로 멀쩡한 측정을 재시작하지 않는다.
+ */
+export function evaluateFirstPacket(s: Pick<MeasurementSnapshot, 'collection'> | null, elapsedMs: number): FirstPacketVerdict {
+  const raw = s?.collection?.counters?.packets?.eeg;
+  if (typeof raw !== 'string' && typeof raw !== 'number') return 'unknown';
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 'unknown';
+  if (n > 0) return 'ok';
+  return elapsedMs >= NATIVE_FIRST_PACKET_MS ? 'missing' : 'pending';
+}
+
 /** 스트림 확정 실패·건강 점검 실패가 이 횟수에 이르면 web_wasm 으로 하강한다 */
 export const NATIVE_STREAM_FAIL_DESCEND_AT = 3;
 
@@ -137,15 +157,14 @@ export function toMetricSnapshot(s: MeasurementSnapshot): MetricSnapshot {
 /**
  * 네이티브 측정을 시작해도 되는가(순수). JS BLE 연결 순간에 묶지 않는다.
  * - 이미 시도/실행 중(latched)이면 JS 연결이 풀려도(releaseForNative) 유지한다.
- * - iOS: 저장된 기기 ID 가 없어도 네이티브가 스캔으로 밴드를 찾는다.
- * - Android: 주소(MAC) 가 필요하므로 JS 연결 중이거나 캐시된 기기 ID 가 있어야 한다.
+ * - SDD-347: 플랫폼과 무관하게 기기 번호가 확정(JS 연결 중·캐시/보류 ID)되기 전에는 시작하지 않는다.
+ *   (이전: iOS 는 ID 없이도 시작 → 네이티브가 ID 없는 스캔 상태로 고착되어 EEG 0 — 12/9 수업 실측)
  */
 export function shouldStartNative(i: {
   path: MeasurementPath; hasIds: boolean; platform: string; bandConnected: boolean; latched: boolean; knownDeviceId: string | null;
 }): boolean {
   if (i.path !== 'native' || !i.hasIds) return false;
-  if (i.latched || i.bandConnected || Boolean(i.knownDeviceId)) return true;
-  return i.platform === 'ios';
+  return i.latched || i.bandConnected || Boolean(i.knownDeviceId);
 }
 
 /**
@@ -325,8 +344,22 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         if (cancelled) return true;
       }
     };
+    /** SDD-347: 확정 직후 첫 EEG 패킷을 기다린다. 판정 불가(unknown)면 막지 않고 통과. 시간 안에 안 오면 false */
+    const awaitFirstPacket = async (): Promise<boolean> => {
+      const t0 = Date.now();
+      for (;;) {
+        const snap = await facade.getSnapshot(o.sessionId);
+        if (cancelled || !stillOwned()) return true;
+        const verdict = evaluateFirstPacket(snap, Date.now() - t0);
+        if (verdict === 'ok' || verdict === 'unknown') return true;
+        if (verdict === 'missing') return false;
+        await wait(NATIVE_POLL_MS);
+        if (cancelled) return true;
+      }
+    };
     void (async () => {
       try {
+        reportNativeStage(o.sessionId, o.participantId, o.accountId, 'start_attempt', platform);
         await facade.attach(o.sessionId);
         if (cancelled) return;
         off = facade.onMeasurement((snap) => {
@@ -376,9 +409,15 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         const confirmed = await awaitConfirm();
         if (cancelled || !stillOwned()) return;
         if (!confirmed) { await restartOrDescend('native_stream_unconfirmed'); return; }
+        reportNativeStage(o.sessionId, o.participantId, o.accountId, 'stream_confirmed', platform);
+        // SDD-347: 확정(streamId)만으로 정상이 아니다 — 첫 EEG 패킷이 15초 안에 와야 한다. 없으면 완전 정리 후 재시작(최대 3회 → 웹 하강).
+        const packetOk = await awaitFirstPacket();
+        if (cancelled || !stillOwned()) return;
+        if (!packetOk) { reportNativeStage(o.sessionId, o.participantId, o.accountId, 'no_first_packet', platform); await restartOrDescend('native_no_first_packet'); return; }
+        reportNativeStage(o.sessionId, o.participantId, o.accountId, 'first_packet', platform);
         retryRef.current = 0; streamFailRef.current = 0;
         setStatus('running');
-        console.info('[native-measurement] 스트림 확정', platform);
+        console.info('[native-measurement] 스트림 확정·첫 패킷', platform);
         void monitorHealth();
       } catch (err) {
         console.warn('[native-measurement] 시작 실패', platform, err instanceof Error ? err.message : String(err));

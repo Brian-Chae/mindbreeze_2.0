@@ -47,6 +47,8 @@ export function describeNativeStartFailure(path: string, status: string, code: s
     already_active: '이전 측정이 아직 정리되지 않았어요. 앱을 다시 열어 주세요.',
     js_band_release_failed: '밴드 연결을 앱 측정으로 넘기지 못했어요.',
     credentials_unavailable: '로그인 정보를 읽지 못했어요. 다시 로그인해 주세요.',
+    native_no_first_packet: '밴드 신호가 들어오지 않아요. 밴드를 다시 켜거나, 기기 연결 화면에서 밴드를 다시 선택해 주세요.',
+    native_stream_unconfirmed: '밴드와 연결이 확인되지 않아요. 밴드를 다시 켜거나 기기를 다시 선택해 주세요.',
     native_ownership_disabled: '이 기기에서는 앱 측정이 꺼져 있어요.',
   };
   return `측정을 시작하지 못했어요 (${known[code] ?? code})`;

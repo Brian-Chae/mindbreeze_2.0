@@ -1164,6 +1164,22 @@ def post_biosignal_events(
     )
 
 
+@router.post("/{session_id}/native-stage")
+def post_native_stage(
+    session_id: str,
+    payload: biosignal_schema.NativeStageReport,
+    x_entry_credential: EntryCredential = None,
+    current_user: dict | None = Depends(get_current_user_optional),
+    db: DBSession = Depends(get_db),
+):
+    """SDD-347: 앱 측정 시작 단계 보고(시작 시도·스트림 확정·첫 패킷·입장 전 점검). 구조화 로그만 남긴다."""
+    return biosignal_service.record_native_stage(
+        session_id, payload, db,
+        current_user_id=current_user["id"] if current_user else None,
+        entry_credential=x_entry_credential,
+    )
+
+
 @router.get("/{session_id}/biosignal-manifest", response_model=biosignal_schema.ManifestResponse)
 def get_biosignal_manifest(
     session_id: str,
