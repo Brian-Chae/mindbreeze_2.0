@@ -166,6 +166,26 @@ JSON 외 다른 글은 출력하지 않는다."""
 
 TTS_STYLE = "calm, soft, slow, warm Korean meditation guide; steady low energy"
 
+# Gemini 사전 정의 목소리의 성별(KCCS voices.py 실측 분류, 2026-11-23)
+_FEMALE_VOICES = frozenset(
+    "Achernar Aoede Autonoe Callirrhoe Despina Erinome Gacrux Kore Laomedeia Leda Sulafat Vindemiatrix Zephyr".split()
+)
+_MALE_VOICES = frozenset(
+    "Achird Algenib Algieba Alnilam Charon Enceladus Fenrir Iapetus Orus Puck Pulcherrima Rasalgethi "
+    "Sadachbia Sadaltager Schedar Umbriel Zubenelgenubi".split()
+)
+
+
+def tts_style(voice: str) -> str:
+    """낭독 스타일 — 화자를 문구 앞에 못 박는다. 모든 구간이 같은 문구를 쓴다.
+
+    구간마다 따로 합성하면 목소리 이름만으로는 호출마다 음색이 흔들린다(KCCS 9f10428: 같은 모델에서
+    블록 32개 중 8개가 다른 성별 음역, 성별 명시 후 0/12).
+    """
+    gender = "female" if voice in _FEMALE_VOICES else "male" if voice in _MALE_VOICES else None
+    speaker = f"mature {gender} voice" if gender else "voice"
+    return f"Same consistent {speaker} throughout, {TTS_STYLE}"
+
 
 def format_transcript(transcript: list[dict]) -> str:
     """대화 기록을 프롬프트용 텍스트로 — 역할 라벨만 붙인다."""

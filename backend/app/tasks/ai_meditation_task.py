@@ -1,6 +1,6 @@
 """SDD-338: AI 맞춤 명상 생성 태스크.
 
-문장 JSON 생성 → 구간 먼저 저장(오디오 없이) → 구간별 TTS(동시 4, index 순서 우선) →
+문장 JSON 생성 → 구간 먼저 저장(오디오 없이) → 구간별 TTS(동시 4, index 순서 우선) → 구간 음량 맞춤 →
 WAV→MP3(ffmpeg, 없으면 WAV 그대로) → S3 업로드 → 구간 준비될 때마다 커밋. 앱은 GET 폴링으로 준비된 구간부터 재생한다.
 쉼(침묵)은 오디오에 굽지 않고 `pause_after_s` 데이터로만 보낸다(D7).
 """
@@ -16,6 +16,8 @@ import subprocess
 import wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+
+import numpy as np
 
 from app.config import settings
 from app.core.celery_app import celery_app
@@ -36,6 +38,10 @@ SYLLABLES_PER_SEC = 4.0  # 한국어 낭독 속도(초당 음절) — 길이 추
 LENGTH_TOLERANCE = 0.15
 MIN_PAUSE_S = 1.0
 MAX_PAUSE_S = 30.0
+TARGET_RMS_DBFS = -21.0  # 구간 낭독 음량 목표(발화부 RMS)
+PEAK_LIMIT_DBFS = -1.0
+MAX_GAIN_DB = 12.0  # 잡음만 있는 음원이 과증폭되지 않게
+GATE_DB = 30.0  # 가장 큰 프레임보다 이만큼 작은 프레임은 쉼으로 보고 측정에서 뺀다
 
 ERR_TTS_FAILED = "TTS_FAILED"
 ERR_SCRIPT_FAILED = "SCRIPT_FAILED"
@@ -124,6 +130,39 @@ def normalize_audio_to_wav(data: bytes, mime: str) -> bytes:
     return pcm_to_wav(data, int(m.group(1)) if m else 24000)
 
 
+def normalize_loudness(wav_bytes: bytes) -> bytes:
+    """구간마다 다른 낭독 크기를 목표 음량으로 맞춘다 — 16bit PCM WAV 만, 그 밖·무음은 원본 그대로.
+
+    게인 = 목표 − 발화부 RMS(20ms 프레임, 무음 제외). ±MAX_GAIN_DB, 피크는 PEAK_LIMIT_DBFS 이내.
+    구간은 병렬 생성되고 준비되는 대로 재생되므로, 서로 비교하지 않고 고정 목표를 쓴다.
+    """
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as w:
+            params = w.getparams()
+            frames = w.readframes(w.getnframes())
+        if params.sampwidth != 2:
+            return wav_bytes
+        x = np.frombuffer(frames, dtype="<i2").astype(np.float64) / 32768.0
+        size = max(1, int(params.framerate * 0.02) * params.nchannels)
+        power = np.array([np.mean(np.square(x[i : i + size])) for i in range(0, len(x), size)])
+        if power.size == 0 or power.max() <= 0:
+            return wav_bytes
+        rms_db = 10 * np.log10(np.mean(power[power >= power.max() * 10 ** (-GATE_DB / 10)]))
+        gain_db = min(MAX_GAIN_DB, max(-MAX_GAIN_DB, TARGET_RMS_DBFS - rms_db))
+        gain_db = min(gain_db, PEAK_LIMIT_DBFS - 20 * np.log10(np.max(np.abs(x))))
+        y = np.clip(np.round(x * 10 ** (gain_db / 20) * 32768.0), -32768, 32767).astype("<i2")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            # 원본 nframes 는 옮기지 않는다 — 스트리밍 WAV 는 길이 자리에 0xFFFFFFFF 를 둔다
+            w.setnchannels(params.nchannels)
+            w.setsampwidth(params.sampwidth)
+            w.setframerate(params.framerate)
+            w.writeframes(y.tobytes())
+        return buf.getvalue()
+    except (wave.Error, EOFError, ValueError):
+        return wav_bytes
+
+
 def wav_to_mp3(wav_bytes: bytes) -> bytes | None:
     """ffmpeg 로 MP3(64k mono) 변환 — 실패·미설치면 None(호출부가 WAV 를 그대로 올린다)."""
     try:
@@ -161,7 +200,7 @@ def tts_request_body(text: str) -> dict:
             "content": [{
                 "type": "text",
                 "text": text,
-                "annotations": [{"type": "speech_metadata", "style": prompts.TTS_STYLE}],
+                "annotations": [{"type": "speech_metadata", "style": prompts.tts_style(settings.ai_meditation_voice)}],
             }],
         }],
         "response_format": {"type": "audio"},
@@ -216,7 +255,7 @@ class SegmentAudio:
 
 
 def synthesize_and_upload(index: int, text: str, key_prefix: str) -> SegmentAudio:
-    """구간 1개 — TTS(1회 재시도) → MP3 변환(실패 시 WAV) → S3 업로드. 스레드에서 실행(DB 접근 없음)."""
+    """구간 1개 — TTS(1회 재시도) → 음량 맞춤 → MP3 변환(실패 시 WAV) → S3 업로드. 스레드에서 실행(DB 접근 없음)."""
     from app.services import storage_service
 
     last: BaseException | None = None
@@ -230,6 +269,7 @@ def synthesize_and_upload(index: int, text: str, key_prefix: str) -> SegmentAudi
             logger.warning("[ai_meditation] TTS 실패 index=%d (%d/2): %s", index, attempt, exc)
     if wav is None:
         raise LLMUnavailableError(str(last))
+    wav = normalize_loudness(wav)
     duration = wav_duration_s(wav)
     mp3 = wav_to_mp3(wav)
     if mp3 is not None:
