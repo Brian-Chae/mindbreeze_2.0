@@ -45,8 +45,8 @@ NUDGE_LINES_WITH_MINUTES = (
 SHAPE_ASK_EXAMPLE = "오늘은 몸 쪽이 풀리는 게 좋을지, 머릿속이 비워지는 게 좋을지 편한 대로 말해 줘요. 그리고 짧게 5분이 좋을지, 조금 길게 10분이 좋을지도요."
 
 # 회원이 명상을 듣는 자리(자세·이동) — 계획의 plan["situation"] 계약. 콘텐츠 생성이 이 값을 읽는다.
-SITUATIONS = ("sitting", "standing", "walking", "driving", "transit", "working", "lying", "unknown")
-DEFAULT_SITUATION = "unknown"
+SITUATIONS = situations.SITUATION_VALUES  # 정의는 ai_meditation_situation 한 곳
+DEFAULT_SITUATION = situations.DEFAULT_SITUATION
 
 _NUDGE_CHOICES = " / ".join(f'"{n}"' for n in NUDGE_LINES)
 
@@ -138,7 +138,7 @@ CHAT_SYSTEM = build_chat_system()
 CHAT_USER_SUFFIX_TEMPLATE = "(사용자 답 {n}번째)"
 
 PLAN_SYSTEM = """너는 명상 앱의 계획 도우미다. 사용자와 AI의 짧은 대화를 읽고 오늘의 맞춤 명상 계획을 JSON 하나로만 출력한다.
-스키마: {"tags": [문자열 최대 3개, 각 12자 이내 명사구], "line": "오늘 이야기로 만든 명상을 한 줄로", "technique": "body_scan|breath|loving_kindness|grounding 중 하나", "minutes": 5 또는 10, "title": "명상 제목 20자 안팎", "situation": "sitting|standing|walking|driving|transit|working|lying|unknown 중 하나"}
+스키마: {"tags": [문자열 최대 3개, 각 12자 이내 명사구], "line": "오늘 이야기로 만든 명상을 한 줄로", "technique": "body_scan|breath|loving_kindness|grounding 중 하나", "minutes": 5 또는 10, "title": "명상 제목 20자 안팎", "situation": "<SITUATION_VALUES> 중 하나"}
 규칙:
 - tags 는 사용자가 한 말에서 뽑은 오늘의 키워드(예: "피곤한 하루", "어깨 긴장", "쉬고 싶은 마음"). 해석·진단·점수·등급 표현 금지.
 - 몸 긴장이 언급되면 body_scan, 생각이 많고 복잡하면 breath, 자책·외로움이면 loving_kindness, 불안정·들뜸이면 grounding 이 어울린다.
@@ -147,7 +147,7 @@ PLAN_SYSTEM = """너는 명상 앱의 계획 도우미다. 사용자와 AI의 �
 - title·line 에 스트레스·우울·진단·치료·위험·점수·등급 단어를 쓰지 않는다. 해요체 또는 명사형.
 - situation 은 사용자가 이 명상을 들을 때의 자리다: 앉아 있음 sitting, 서 있음·서서 대기 standing, 걷는 중 walking, 직접 운전 중 driving, 버스·지하철 등 타고 가는 중 transit, 일·공부 중 working, 누워 있음·잠자리 lying. 대화에 드러나지 않았거나 지난 일을 말한 것뿐이면 unknown. 운전하며 듣겠다고 했으면 반드시 driving.
 - 어떤 상황이든 계획을 만든다. 10분보다 긴 시간을 원하면 minutes 는 10.
-JSON 외 다른 글은 출력하지 않는다."""
+JSON 외 다른 글은 출력하지 않는다.""".replace("<SITUATION_VALUES>", "|".join(SITUATIONS))
 
 SCRIPT_SYSTEM = """너는 한국어 명상 안내문 작가다. 사용자의 오늘 이야기와 계획을 바탕으로 낭독용 명상 안내문을 JSON 하나로만 출력한다.
 스키마: {"title": 문자열, "segments": [{"text": "낭독 문장 1~3개", "pause_after_s": 쉼 초(숫자)}]}

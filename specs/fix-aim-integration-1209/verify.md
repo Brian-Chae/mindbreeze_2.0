@@ -22,7 +22,7 @@
 | I5 | unknown / 키 없음 | 시스템 프롬프트가 `SCRIPT_SYSTEM` 그대로(눈 감기 필수 지시 없음), 후처리 없음 |
 | I6 | 끝까지 전달 | plan API(driving) → 저장 → 태스크 실행 → 프롬프트에 운전 규칙 → 저장 구간에 "눈을 감" 0건 |
 | I7 | 길이 바꿔 재계획 | 새 gen 의 plan.situation 이 driving 유지 (계획 LLM 이 다른 값·누락·실패여도) |
-| I8 | 재계획에서 새 상황 발화 | 계획 LLM 이 새 상황(`unknown` 아님)을 주면 그 값을 따른다 |
+| I8 | 첫 계획이 unknown 이었던 재계획 | 새로 알아낸 값을 쓴다. 이미 알아낸 값은 바꾸지 않는다(대화 종료 뒤에는 발화가 추가되지 않음 — 구현 중 `_require_talking` 확인 후 문구 정정) |
 | I9 | tts_style | 낭독 톤 문구만 담고 자세·눈·상황 지시 없음. 상황 규칙은 문장 프롬프트에만 |
 | I10 | 준비 화면 문구 | 자세 무관 문구 |
 | I11 | 회귀 | `pytest tests/test_ai_meditation*.py`, `vitest run ai-meditation`, `tsc --noEmit -p tsconfig.app.json`, 가능하면 backend 전체 |

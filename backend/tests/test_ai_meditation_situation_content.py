@@ -21,7 +21,7 @@ def _segs(*texts: str) -> list[dict]:
 
 
 def test_all_situations_defined():
-    assert set(sit.SITUATIONS) == {"seated", "standing", "walking", "driving", "transit", "working", "lying"}
+    assert set(sit.SITUATIONS) == {"sitting", "standing", "walking", "driving", "transit", "working", "lying"}
 
 
 @pytest.mark.parametrize("value", [None, "", "flying", 3, ["driving"]])
@@ -62,7 +62,7 @@ def test_eyes_open_situations_block(situation, text):
         ("driving", "시선을 아래로 떨어뜨려 봅니다."),
         ("walking", "의자에 앉은 느낌을 살펴요."),
         ("standing", "편하게 앉아 보셔도 좋아요."),
-        ("seated", "바닥에 누워 보셔도 좋아요."),
+        ("sitting", "바닥에 누워 보셔도 좋아요."),
         ("lying", "천천히 걸음을 옮겨 봅니다."),
         ("lying", "의자에 닿은 느낌을 살펴요."),
     ],

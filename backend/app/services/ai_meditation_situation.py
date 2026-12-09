@@ -102,7 +102,7 @@ SITUATIONS: dict[str, SituationRule] = {
             "자연스럽게 드나드는 숨을 느껴 봅니다.",
         ),
     ),
-    "seated": SituationRule(
+    "sitting": SituationRule(
         label="앉아 있는 중",
         intro="시간·자세를 알리고 언제든 눈을 뜨거나 멈춰도 된다고 알림",
         outro="자연스러운 숨 한 번 → 손가락·발가락을 조금씩 움직임 → 주변 소리와 앉은 자리의 감각 → 감았던 눈이 있다면 천천히 뜸",
@@ -164,6 +164,10 @@ SITUATIONS: dict[str, SituationRule] = {
         ),
     ),
 }
+
+# 허용값의 단일 정의 — 규칙이 있는 상황 + 모름. 대화·계획 프롬프트와 plan["situation"] 검증이 이 값을 쓴다.
+DEFAULT_SITUATION = "unknown"
+SITUATION_VALUES: tuple[str, ...] = (*SITUATIONS, DEFAULT_SITUATION)
 
 _COMPILED = {key: tuple(re.compile(p) for p in rule.forbidden) for key, rule in SITUATIONS.items()}
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?。…])\s+|\n+")
