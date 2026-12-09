@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from app.services import ai_meditation_situation as situations
+
 CRISIS_LINE = "자살예방 상담전화 109"
 
 OPENING_LINE = "안녕하세요, 저는 MIND BREEZE 명상 친구 AI예요. 오늘 하루 어땠어요?"
@@ -164,6 +166,29 @@ SCRIPT_SYSTEM = """너는 한국어 명상 안내문 작가다. 사용자의 오
 길이: 5분은 14~18구간, 10분은 26~34구간. 모든 쉼 합 + 낭독 시간(한국어 초당 약 4음절)이 목표 시간에 가깝게 맞춘다.
 JSON 외 다른 글은 출력하지 않는다."""
 
+# SCRIPT_SYSTEM 안의 '앉아서 눈 감은' 가정 문구 — 상황 값이 있을 때만 바꿔 끼운다.
+_INTRO_DEFAULT = "1) 도입: 시간·자세를 알리고 언제든 눈을 뜨거나 멈춰도 된다고 알림"
+_OUTRO_DEFAULT = "- 순서대로 천천히: 자연스러운 숨 한 번 → 손가락·발가락을 조금씩 움직임 → 주변 소리와 앉아 있는 자리의 감각 → 준비되면 천천히 눈을 뜸."
+_SLEEP_DEFAULT = ", 밤·잠들기 전이면 눈을 뜨지 않고 그대로 잠으로 이어 가도 된다고 허용"
+
+
+def build_script_system(situation: object = None) -> str:
+    """명상 문장 시스템 프롬프트 — 상황이 없거나 모르는 값이면 SCRIPT_SYSTEM 그대로."""
+    key = situations.normalize_situation(situation)
+    if key is None:
+        return SCRIPT_SYSTEM
+    rule = situations.SITUATIONS[key]
+    system = SCRIPT_SYSTEM.replace(_INTRO_DEFAULT, f"1) 도입: {rule.intro}").replace(
+        _OUTRO_DEFAULT, f"- 순서대로 천천히: {rule.outro}."
+    )
+    if key != "lying":
+        system = system.replace(_SLEEP_DEFAULT, "")
+    return (
+        f"{system}\n\n상황 규칙(가장 우선. 위 지시·계획의 기법·대화 내용과 어긋나면 이 규칙을 따른다): {rule.label}\n"
+        f"{rule.guide}\n- 구간이 많으면 위 감각들을 돌아가며 다시 머물러 목표 길이를 채운다."
+    )
+
+
 TTS_STYLE = "calm, soft, slow, warm Korean meditation guide; steady low energy"
 
 
@@ -206,8 +231,10 @@ def script_user_prompt(
         if ctx
         else ""
     )
+    key = situations.normalize_situation(plan.get("situation"))
+    situation_note = f"지금 하는 일: {situations.SITUATIONS[key].label}\n" if key else ""
     return (
-        f"대화:\n{format_transcript(transcript)}\n\n{ctx_note}"
+        f"대화:\n{format_transcript(transcript)}\n\n{ctx_note}{situation_note}"
         f"오늘의 키워드: {tags}\n본 기법: {label}\n목표 길이: {minutes}분 (구간 {segs}개)\n"
         f"제목 후보: {plan.get('title', '')}\n\n명상 안내문 JSON:"
     )
