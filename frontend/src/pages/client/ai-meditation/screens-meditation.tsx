@@ -28,7 +28,7 @@ export function PrepScreen(props: {
         <div className="aim-prep">
           <p className="aim-eye">{props.replay ? '다시 듣기' : '명상 준비'}</p>
           <h2>{props.replay ? '다시 듣는 명상' : '오늘 이야기로 명상을 만들고 있어요'}</h2>
-          <p className="aim-wait">편한 자리를 찾아 앉거나 누워,<br />물결이 퍼질 때 들이쉬고 잦아들 때 내쉬어 보세요.</p>
+          <p className="aim-wait">지금 자리에서 하던 대로 계셔도 괜찮아요.<br />자연스럽게 숨 쉬며 잠시 기다려 주세요.</p>
         </div>
         <div className="aim-prep-bot">
           {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
