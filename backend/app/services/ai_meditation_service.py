@@ -1101,7 +1101,10 @@ def build_plan(llm_out: dict, minutes: int | None) -> tuple[dict, dict]:
     line = agent_guard.sanitize(str(llm_out.get("line") or ""), fallback=_DEFAULT_SUMMARY["line"])[:60]
     title = agent_guard.sanitize(str(llm_out.get("title") or ""), fallback="오늘의 맞춤 명상")[:40]
     summary = {"tags": _clean_tags(llm_out.get("tags")), "line": line, "technique": technique}
-    plan = {"minutes": chosen, "title": title}
+    situation = llm_out.get("situation")
+    if situation not in prompts.SITUATIONS:
+        situation = prompts.DEFAULT_SITUATION
+    plan = {"minutes": chosen, "title": title, "situation": situation}
     return summary, plan
 
 
