@@ -235,3 +235,37 @@ def test_same_participant_or_other_session_rejected(db, world):
         mv.run(db, w["sid"], w["T"], w["T"], apply=False, out=lambda s: None)
     with pytest.raises(mv.MigrationError):
         mv.run(db, uuid.uuid4(), w["T"], w["R"], apply=False, out=lambda s: None)
+
+
+def test_regenerate_after_move_uses_real_participant_and_sends_no_mail(db, world, tmp_path, monkeypatch):
+    """이관 → 재발행: 같은 reports 행이 실제 참가자 측정으로 채워지고, 메일 예약은 전부 차단된다."""
+    from app.services import report_email_service
+    from app.tasks import report_task
+    from scripts import ops_regenerate_participant_report as rg
+
+    w = world
+    mv.run(db, w["sid"], w["T"], w["R"], apply=True, backup_dir=tmp_path, out=lambda s: None)
+    real = db.get(SessionParticipant, w["R"])
+    real.report_email, real.report_included = "realperson@example.test", True
+    rep = db.scalar(select(Report).where(Report.participant_id == w["R"]))
+    rep.status = "completed"  # 최악 경우: 승인 완료 + 미발송
+    db.commit()
+
+    sent = []
+    monkeypatch.setattr(report_email_service, "enqueue_report_email", lambda rid: sent.append(rid))  # 원본(차단 전) 감시
+    monkeypatch.setattr(report_task, "_acquire_generation_lock", lambda rid: (True, None))
+    monkeypatch.setattr(report_task, "_release_generation_lock", lambda rid, tok: None)
+    monkeypatch.setattr(report_task, "_emit_report_progress", lambda sid, db: None)
+    out = []
+    dry = rg.run(db, w["sid"], [w["R"]], apply=False, out=out.append)
+    assert dry["applied"] is False and any("re********@example.test" in x for x in out)
+    res = rg.run(db, w["sid"], [w["R"]], apply=True, out=out.append)
+    assert res["applied"] and res["done"][0]["error"] is None
+    assert sent == []  # 원본 함수는 한 번도 불리지 않았다
+    assert any(b.startswith("email:") for b in res["blocked"])  # 예약 시도는 차단 기록으로 남음
+    db.refresh(rep)
+    assert rep.status == "completed" and rep.participant_id == w["R"]
+    eeg = rep.content.get("eeg") or {}
+    assert eeg.get("status") not in (None, "not_measured"), eeg  # 실제 참가자 측정이 반영됨
+    assert real.report_email_sent_at is None
+    assert rg.mask_email("realperson@example.test") == "re********@example.test"
