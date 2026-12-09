@@ -81,3 +81,9 @@
 - `repair_segments` 가 앵커 사본을 고치면 문장이 갈라져 중복 제거가 깨진다 → 보정은 결정적이어야 하며, 합성 키는 보정 후 문장 기준.
 - `driving` 안전 문장은 도입 1회 + 앵커 순환. `find_conflicts` 를 앵커에도 통과.
 - 배포 재시작은 진행 중 생성을 죽인다(early ack). `acks_late` 는 유료 TTS 중복 때문에 켜지 않는다.
+
+## 5. 착수 갱신 (develop `5a6b116a`)
+- 한 워크트리에서 BE → FE 순차 구현(병렬 트랙 생략).
+- T4: 서버 배치 방식(spec §9). T2: 5·10 은 현행 인식 유지, 그 밖의 값은 요청 단서·단답일 때만.
+- 추가 T15: 눈 뜬 명상 규칙(`ai_meditation_situation`·`service.build_plan`/`make_plan`·`prompts`).
+- 추가 T9: `_CHAT_BODY_T`·`SHAPE_ASK_EXAMPLE`·`_phase_note`·`PLAN_SYSTEM` 의 5·10분 고정 문구 교체, 통합 테스트의 "SDD-345 전까지 유지" 단언 갱신.

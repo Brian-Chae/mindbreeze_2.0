@@ -255,3 +255,19 @@
 - 근거: 지휘 확정 메시지(대표가 12/9 "345 결정 추천대로"라고 답했다고 전달).
 - 이 대화에서 먼저 받았던 "화면 꺼도 재생 / 30분 이상 2회"는 위 결정으로 무효.
 - 최대 60분 지원·점진 생성(§4.3) 확정. 결정 대기 없음.
+
+## 9. 구현 착수 갱신 (develop `5a6b116a` 기준) — 위와 다르면 이 절이 우선
+
+**기준 변경**: #366·#367·#365 머지. §3 의 줄 번호는 `a6dce2a3` 기준이라 아래 심볼로 읽는다.
+`P._CHAT_BODY_T`(길이 안내 2줄·도출 질문), `P.SHAPE_ASK_EXAMPLE`, `P.PLAN_SYSTEM`, `P.script_user_prompt`, `S.extract_minutes`, `S._SHAPE_ASKED_RE`, `S._phase_note`, `S.build_plan`, `S.make_plan`, `T.fit_pauses`, `T.generate_segments`, `T.run_generation`, `S.presign_audio`, `S.serialize_session`, `S.finish`.
+
+**확정**
+- 5·10분 고정 안내 문구(§6 의 L5·L9 포함)는 **이 SDD 에서 고친다**. 통합 카드의 첫 두 질문(`EYES_ASK_EXAMPLE`·`LENGTH_ASK_EXAMPLE`)은 그대로.
+- **눈 뜬 명상 규칙(추가)**: 눈을 감을 수 없다고만 답하고 상황을 말하지 않으면 `situation=unknown` 을 유지한 채 `plan.eyes_open=true` → 눈 뜬 채 하는 명상(눈 감기·눕기·잠 표현 금지, 쉼 상한 45초). 재계획에도 유지.
+
+**설계 단순화(§4.2·§4.3 대체)**
+- 대본 1차는 `{title, intro, anchors, closing}`, 2차는 `{segments}`(본문 문장만). **호흡 안내의 배치는 서버가 정한다**(모델의 앵커 참조 없음).
+- 자리 수는 1차 대본 뒤에 확정. 쉼 상한 때문에 길이가 모자라면 앵커 자리를 늘림(새 합성 없음).
+- 끊긴 생성 판정: 실행 중이던 작업의 `plan.heartbeat` 가 **300초** 넘게 그대로(대본 호출 최대 240초). 대기 중(heartbeat 없음)은 끊김으로 보지 않음.
+- 주소 만료: 응답 `audio_url_ttl_s`(600)를 받은 시각부터 계산.
+- 구간 응답에 `section: intro|middle|closing`(마무리로 건너뛰기용).
