@@ -1,7 +1,7 @@
 # SDD-345 — 구현 계획
 
 - 상태: Stage ② — 구현 보류(`fix/aim-integration-1209` 머지 후 감독 지시)
-- 전제: spec §8 결정(화면 꺼짐 재생 / 30분 이상 2회 / C안).
+- 전제: spec §4.3 점진 생성 + C안. **①②(화면·차감)는 spec §8 확인 후 착수**(T0·F3·F6·T10·F7 이 영향).
 - **T0(실기기 시험)를 가장 먼저.** 통합 머지와 파일이 겹치지 않아 감독 지시가 있으면 선행 가능.
 
 ## 0. 착수 전
@@ -23,9 +23,11 @@
 
 ## 2. 트랙 간 계약
 - `POST /sessions/{id}/plan` `minutes`: int 5~60.
-- `plan` 응답: `{minutes, title, requested_minutes?: int}` (`requested_minutes` 는 60 초과 때만).
+- `plan` 응답: `{minutes, title, requested_minutes?: int}`.
+- 세션 응답 추가: `progress {total, ready, ready_prefix, ready_prefix_s, playable, degraded}`, `audio_url_expires_at`, `segments[].state: pending|ready|silent`.
+- `segments` 길이·인덱스는 첫 저장 뒤 불변. `pending` 은 `text=""` 일 수 있음. `silent` 는 `audio_url=null`, `pause_after_s`=전체 침묵 길이.
+- 시작 가능 = `progress.playable`.
 - 오류: 409 `AI_MED_REGEN_LIMIT`.
-- 구간 형태 불변. `status=failed` 여도 준비된 구간의 `audio_url` 은 내려온다(현행).
 
 ## 3. 작업 (TDD: 실패 테스트 먼저)
 
@@ -42,10 +44,14 @@
 | T3 | 스키마·계획 | `schemas`, `service`, `prompts.PLAN_SYSTEM` | 5~60, `requested_minutes`. `situation` 유지 로직(통합분) 뒤에 두어 건드리지 않음 |
 | T4 | 앵커 대본 | `prompts`(`build_script_system`, `script_user_prompt`), `task.parse_script`·`generate_segments` | 11분 이상: `{"title","anchors":[{"id","text"}],"segments":[{"text"} 또는 {"anchor":id}, "pause_after_s"]}`. `parse_script` 가 앵커를 펼치고 `anchor` 키를 남김. 모르는 id 는 버림. 상황 검증·보정은 펼친 뒤 적용. 구간·합성 수 상한 |
 | T5 | 쉼 맞춤 | `task.fit_pauses` | 상한을 인자로, 잘린 몫을 남은 구간에 재분배(반복). 11분 이상 ±5%. 5·10분 결과는 기존과 동일 |
-| T6 | 합성 중복 제거·실패 대체 | `task.run_generation` | 같은 문장은 1회 합성 후 같은 `s3_key` 기록. spec §5.2: 실패분 2차 시도 → 앵커 대체 → 그 밖 `failed` |
-| T7 | 시간 제한·고착 해제 | `task` 데코레이터, `service` | `soft 900/hard 960`, `SoftTimeLimitExceeded` → `failed`(스레드 풀 `cancel_futures`). `preparing` 15분 정지 → `make_plan`·삭제에서 `failed` 취급. 대본 호출 타임아웃 60초(`generate_json` 에 인자) |
-| T8 | 비용 상한·URL 수명 | `service.make_plan`, `presign_audio`, `serialize_session` | 세대 4회 초과 409. TTL `max(600, m*60+900)` ≤ 4500 |
+| T6 | 합성 중복 제거·실패 대체 | `task.run_generation` | 같은 문장은 1회 합성 후 같은 `s3_key` 기록. 실패 처리는 T12 |
+| T7 | 시간 제한·고착 해제 | `task` 데코레이터, `service` | `soft 900/hard 960`, `SoftTimeLimitExceeded` 처리(스레드 풀 `cancel_futures`, spec §5.3). 정지 감지는 T13. 대본 호출 타임아웃 60초(`generate_json` 에 인자) |
+| T8 | 비용 상한·URL 수명 | `service.make_plan`, `presign_audio`, `serialize_session` | 세대 4회 초과 409. TTL 600 유지, `audio_url_expires_at` 응답 |
 | T10 | 무료 차감 | `service`(`_used_count`, `get_status`, `make_plan`, `delete_history_session`), `task` | spec §5.9. 계정 행 잠금 아래 남은 횟수 확인, 실패 시 되돌림, 삭제 때 `charged` 보존 |
+| T11 | 2단계 생성 | `task`(`generate`, 신규 `fill`), `prompts`, `length` | 1차 대본(도입+앵커+마무리) → 자리 M개 저장 → 도입·앵커·마무리 합성 → `fill` 발행. 세대·claim 검사를 `fill` 에도 적용(중복 배달 시 1회). 5·10분은 단일 태스크 |
+| T12 | 구간 실패 대체 | `task` | spec §4.3 1~4단계, `degraded`, `finally` 에서 `pending` 이 남지 않게. `_is_history_row` 가 `silent` 인정 |
+| T13 | 끊긴 생성 재개 | `service`(`get`·`make_plan`·삭제), `task` | 3분 정지 → 1회 재발행(행 잠금으로 중복 방지), 음성 있는 구간 건너뜀. 두 번째 정지는 채움 또는 `failed` |
+| T14 | 진행 상태·마치기 | `schemas`, `service`(`serialize_session`, `finish`) | `progress` 계산(순수 함수). 생성 중 `finish` 는 `status` 를 `preparing` 으로 두고 `plan.finished` 기록 → 완성 시 `done` |
 | T9 | 대화 안내 문구 | `prompts` | spec §6 두 줄만. 질문 문구는 그대로 |
 
 ### FE
@@ -56,7 +62,10 @@
 | F3 | 화면 꺼짐 재생 | `player.ts`, `use-meditation-player.ts`, `segment-loader.ts`, `bgm-engine.ts` | `visibilitychange` 일시정지 제거, 쉼=무음 오디오(타이머 제거), 3구간 미리 받기, Media Session. 기존 재생기 테스트 갱신 |
 | F6 | Android 전면 서비스 | `AndroidManifest.xml`, 신규 훅 | 재생 중에만 `mediaPlayback` 서비스·권한. 측정·수업 서비스와 겹칠 때 서로 끄지 않게 |
 | F7 | 무료 차감 표시 | `screens-meditation.tsx`, `flow.ts`(`freeCountLabel`) | "30분 이상은 2회", 1회 남으면 30분 이상 비활성, "남은 N회" |
-| F4 | 재생 중 생성 실패 | `page.onPolled`, `use-meditation-player`, `player.ts` | 재생 중이면 오류 화면으로 가지 않고, 준비된 구간까지 재생 후 안내(`complete=true` + 음성 없는 뒤 구간 제외) |
+| F4 | 재생 중 생성 실패 | `page.onPolled`, `use-meditation-player`, `player.ts` | 재생 중 `failed` 가 와도 오류 화면으로 가지 않음(방어). 마무리 구간이 있으면 그리로 이동 |
+| F8 | 시작 조건·진행 표시 | `screens-meditation.tsx`, `use-meditation-player.ts`, `use-session-poll.ts` | `progress.playable` + 첫 음원 확인 시 시작. "N/M 준비". 여유 180초 이상이면 10초 폴링. 생성 중 마친 뒤 재조회 불필요 |
+| F9 | 따라잡힘 대기 | `player.ts`, `screens-meditation.tsx` | 배경음 유지, 90초 선택·300초 자동 마무리, `silent` 구간은 무음 재생. 대기·침묵에 `ended` 기반 시계 |
+| F10 | 주소 재발급 | `player.ts`, `segment-loader.ts` | 만료 60초 전 갱신 후 받기, 갱신은 동시에 1건, 기존 실패 복구 유지 |
 | F5 | 들은 시간 | `screens-entry.tsx`, `page` | 마침 화면 분 = 재생기 `elapsed` |
 
 ### 통합
@@ -72,6 +81,8 @@
 - `ready` 전환 후 폴링이 멈춘다 — URL 수명을 늘리지 않으면 B6 재발.
 - `_is_history_row` 는 모든 구간에 `s3_key` 필요 → 실패 대체 때 빠뜨리면 기록에서 사라짐.
 - 재생기는 인덱스 기반 — 생성 중 구간 수를 줄이거나 순서를 바꾸지 않는다.
+- 2차 대본 구간 수가 자리 수와 다를 수 있다 → 남는 문장은 버리고 모자라면 앵커로 채운다. 길이 맞춤은 아직 재생 전인 구간의 쉼만 조정.
+- 상황 검증·보정은 1·2차 대본 모두에 적용. 안전 문장 자동 삽입(`repair_segments` 의 0번 덧붙이기)이 2차에서 중복되지 않게.
 - `repair_segments` 가 앵커 사본을 고치면 문장이 갈라져 중복 제거가 깨진다 → 보정은 결정적이어야 하며, 합성 키는 보정 후 문장 기준.
 - `driving` 안전 문장은 도입 1회 + 앵커 순환. `find_conflicts` 를 앵커에도 통과.
 - 배포 재시작은 진행 중 생성을 죽인다(early ack). `acks_late` 는 유료 TTS 중복 때문에 켜지 않는다.
