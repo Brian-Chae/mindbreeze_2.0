@@ -1164,7 +1164,7 @@ def post_biosignal_events(
     )
 
 
-@router.post("/{session_id}/native-stage")
+@router.post("/{session_id}/native-stage", response_model=biosignal_schema.NativeStageResponse)
 def post_native_stage(
     session_id: str,
     payload: biosignal_schema.NativeStageReport,

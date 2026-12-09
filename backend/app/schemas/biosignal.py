@@ -1108,3 +1108,7 @@ class NativeStageReport(Contract):
     participant_id: UUID | None = None
     stage: NativeStage
     platform: Literal['ios', 'android', 'app']
+
+
+class NativeStageResponse(Contract):
+    recorded: bool
