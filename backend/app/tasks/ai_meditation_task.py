@@ -1,6 +1,6 @@
 """SDD-338: AI 맞춤 명상 생성 태스크.
 
-문장 JSON 생성 → 구간 먼저 저장(오디오 없이) → 구간별 TTS(동시 4, index 순서 우선) →
+문장 JSON 생성 → 구간 먼저 저장(오디오 없이) → 구간별 TTS(동시 4, index 순서 우선) → 구간 음량 맞춤 →
 WAV→MP3(ffmpeg, 없으면 WAV 그대로) → S3 업로드 → 구간 준비될 때마다 커밋. 앱은 GET 폴링으로 준비된 구간부터 재생한다.
 쉼(침묵)은 오디오에 굽지 않고 `pause_after_s` 데이터로만 보낸다(D7).
 """
@@ -17,9 +17,12 @@ import wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
+import numpy as np
+
 from app.config import settings
 from app.core.celery_app import celery_app
 from app.services import agent_guard, ai_meditation_prompts as prompts
+from app.services import ai_meditation_situation as situations
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
 logger = logging.getLogger(__name__)
@@ -36,6 +39,10 @@ SYLLABLES_PER_SEC = 4.0  # 한국어 낭독 속도(초당 음절) — 길이 추
 LENGTH_TOLERANCE = 0.15
 MIN_PAUSE_S = 1.0
 MAX_PAUSE_S = 30.0
+TARGET_RMS_DBFS = -21.0  # 구간 낭독 음량 목표(발화부 RMS)
+PEAK_LIMIT_DBFS = -1.0
+MAX_GAIN_DB = 12.0  # 잡음만 있는 음원이 과증폭되지 않게
+GATE_DB = 30.0  # 가장 큰 프레임보다 이만큼 작은 프레임은 쉼으로 보고 측정에서 뺀다
 
 ERR_TTS_FAILED = "TTS_FAILED"
 ERR_SCRIPT_FAILED = "SCRIPT_FAILED"
@@ -96,6 +103,33 @@ def parse_script(raw: dict) -> tuple[str, list[dict]]:
     return title, out
 
 
+def generate_segments(transcript: list[dict], summary: dict, plan: dict) -> list[dict]:
+    """명상 문장 생성 + 상황 충돌 검증. 충돌하면 1회만 다시 만들고, 남은 충돌은 문장 단위로 보정한다."""
+    from app.services import ai_meditation_service as svc
+
+    situation = situations.normalize_situation(plan.get("situation"))
+    system = prompts.build_script_system(situation)
+    user = prompts.script_user_prompt(transcript, summary, plan)
+
+    def _once(user_text: str) -> list[dict]:
+        raw = svc.generate_json(system, user_text, max_tokens=8192, temperature=0.7)
+        return parse_script(raw)[1]
+
+    segments = _once(user)
+    hits = situations.script_conflicts(segments, situation)
+    if hits:
+        logger.info("[ai_meditation] 상황 충돌 %d건 — 재생성 situation=%s", len(hits), situation)
+        found = ", ".join(sorted(set(hits)))
+        try:
+            retry = _once(f"{user}\n(방금 쓴 안내문에 이 상황에서 할 수 없는 표현이 있었다: {found}. 모두 빼고 다시 쓴다.)")
+        except LLMUnavailableError as exc:
+            logger.warning("[ai_meditation] 재생성 실패 — 첫 결과를 보정: %s", exc)
+            retry = []
+        if retry and len(situations.script_conflicts(retry, situation)) < len(hits):
+            segments = retry
+    return situations.repair_segments(segments, situation)
+
+
 # ---------------------------------------------------------------------------
 # 오디오 변환
 # ---------------------------------------------------------------------------
@@ -122,6 +156,39 @@ def normalize_audio_to_wav(data: bytes, mime: str) -> bytes:
         return data
     m = re.search(r"rate=(\d+)", mime)
     return pcm_to_wav(data, int(m.group(1)) if m else 24000)
+
+
+def normalize_loudness(wav_bytes: bytes) -> bytes:
+    """구간마다 다른 낭독 크기를 목표 음량으로 맞춘다 — 16bit PCM WAV 만, 그 밖·무음은 원본 그대로.
+
+    게인 = 목표 − 발화부 RMS(20ms 프레임, 무음 제외). ±MAX_GAIN_DB, 피크는 PEAK_LIMIT_DBFS 이내.
+    구간은 병렬 생성되고 준비되는 대로 재생되므로, 서로 비교하지 않고 고정 목표를 쓴다.
+    """
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as w:
+            params = w.getparams()
+            frames = w.readframes(w.getnframes())
+        if params.sampwidth != 2:
+            return wav_bytes
+        x = np.frombuffer(frames, dtype="<i2").astype(np.float64) / 32768.0
+        size = max(1, int(params.framerate * 0.02) * params.nchannels)
+        power = np.array([np.mean(np.square(x[i : i + size])) for i in range(0, len(x), size)])
+        if power.size == 0 or power.max() <= 0:
+            return wav_bytes
+        rms_db = 10 * np.log10(np.mean(power[power >= power.max() * 10 ** (-GATE_DB / 10)]))
+        gain_db = min(MAX_GAIN_DB, max(-MAX_GAIN_DB, TARGET_RMS_DBFS - rms_db))
+        gain_db = min(gain_db, PEAK_LIMIT_DBFS - 20 * np.log10(np.max(np.abs(x))))
+        y = np.clip(np.round(x * 10 ** (gain_db / 20) * 32768.0), -32768, 32767).astype("<i2")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            # 원본 nframes 는 옮기지 않는다 — 스트리밍 WAV 는 길이 자리에 0xFFFFFFFF 를 둔다
+            w.setnchannels(params.nchannels)
+            w.setsampwidth(params.sampwidth)
+            w.setframerate(params.framerate)
+            w.writeframes(y.tobytes())
+        return buf.getvalue()
+    except (wave.Error, EOFError, ValueError):
+        return wav_bytes
 
 
 def wav_to_mp3(wav_bytes: bytes) -> bytes | None:
@@ -161,7 +228,7 @@ def tts_request_body(text: str) -> dict:
             "content": [{
                 "type": "text",
                 "text": text,
-                "annotations": [{"type": "speech_metadata", "style": prompts.TTS_STYLE}],
+                "annotations": [{"type": "speech_metadata", "style": prompts.tts_style(settings.ai_meditation_voice)}],
             }],
         }],
         "response_format": {"type": "audio"},
@@ -216,7 +283,7 @@ class SegmentAudio:
 
 
 def synthesize_and_upload(index: int, text: str, key_prefix: str) -> SegmentAudio:
-    """구간 1개 — TTS(1회 재시도) → MP3 변환(실패 시 WAV) → S3 업로드. 스레드에서 실행(DB 접근 없음)."""
+    """구간 1개 — TTS(1회 재시도) → 음량 맞춤 → MP3 변환(실패 시 WAV) → S3 업로드. 스레드에서 실행(DB 접근 없음)."""
     from app.services import storage_service
 
     last: BaseException | None = None
@@ -230,6 +297,7 @@ def synthesize_and_upload(index: int, text: str, key_prefix: str) -> SegmentAudi
             logger.warning("[ai_meditation] TTS 실패 index=%d (%d/2): %s", index, attempt, exc)
     if wav is None:
         raise LLMUnavailableError(str(last))
+    wav = normalize_loudness(wav)
     duration = wav_duration_s(wav)
     mp3 = wav_to_mp3(wav)
     if mp3 is not None:
@@ -299,7 +367,6 @@ def _fail(session_id: str, gen: int | None, code: str) -> None:
 def run_generation(session_id: str, gen: int | None = None) -> dict:
     """태스크 본체 — 테스트에서 직접 호출할 수 있게 분리했다."""
     from app.core.database import SessionLocal
-    from app.services import ai_meditation_service as svc
 
     if not settings.ai_meditation_enabled:
         logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_DISABLED)
@@ -314,13 +381,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         transcript, summary, plan = list(row.transcript or []), dict(row.summary or {}), dict(row.plan or {})
         user_id = str(row.user_id)
     try:
-        raw = svc.generate_json(
-            prompts.SCRIPT_SYSTEM,
-            prompts.script_user_prompt(transcript, summary, plan),
-            max_tokens=8192,
-            temperature=0.7,
-        )
-        _title, segments = parse_script(raw)
+        segments = generate_segments(transcript, summary, plan)
     except LLMUnavailableError as exc:
         logger.warning("[ai_meditation] 문장 생성 실패: %s", exc)
         logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_SCRIPT_FAILED)

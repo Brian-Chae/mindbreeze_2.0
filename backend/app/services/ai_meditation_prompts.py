@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from app.services import ai_meditation_situation as situations
+
 CRISIS_LINE = "자살예방 상담전화 109"
 
 OPENING_LINE = "안녕하세요, 저는 MIND BREEZE 명상 친구 AI예요. 오늘 하루 어땠어요?"
@@ -41,6 +43,14 @@ NUDGE_LINES_WITH_MINUTES = (
 
 # 제안 전 '도출 질문' 턴(바라는 쉼 + 길이)에 쓰는 안내 — 모델이 대화에 맞게 새로 말한다.
 SHAPE_ASK_EXAMPLE = "오늘은 몸 쪽이 풀리는 게 좋을지, 머릿속이 비워지는 게 좋을지 편한 대로 말해 줘요. 그리고 짧게 5분이 좋을지, 조금 길게 10분이 좋을지도요."
+
+# 초반에 묻는 두 가지 — '명상' 낱말이 없어야 서버가 제안으로 판정하지 않는다.
+EYES_ASK_EXAMPLE = "지금 눈 감고 편하게 혼자 있을 수 있는 상황이에요?"
+LENGTH_ASK_EXAMPLE = "잠깐 쉰다면 몇 분쯤이 좋아요?"
+
+# 회원이 명상을 듣는 자리(자세·이동) — 계획의 plan["situation"] 계약. 콘텐츠 생성이 이 값을 읽는다.
+SITUATIONS = situations.SITUATION_VALUES  # 정의는 ai_meditation_situation 한 곳
+DEFAULT_SITUATION = situations.DEFAULT_SITUATION
 
 _NUDGE_CHOICES = " / ".join(f'"{n}"' for n in NUDGE_LINES)
 
@@ -78,10 +88,18 @@ _CHAT_BODY_T = f"""대화 방식(가장 중요 — 같이 이야기를 끌고 �
 맞춤 도출(SDD-341): 명상을 권하기 전에 딱 한 번, 오늘 어떤 쪽이 제일 편해지면 좋을지(몸 풀기·생각 비우기·마음 달래기·잠들기 중 상대 이야기에 맞는 둘쯤을 선택지로)와 얼마나 쉬고 싶은지(짧게 5분, 조금 길게 10분)를 한 번에 가볍게 묻는다. 이때는 "명상"이라는 낱말을 쓰지 않는다. 이번 턴 진행 안내가 있으면 그 안내가 우선이다. 상대가 이미 길이나 바라는 쉼을 말했다면 다시 묻지 않고 그 말을 이어 쓴다.
 명상 제안 타이밍: 회원 답을 최소 {MIN_USER_TURNS_BEFORE_OFFER}번 들을 때까지는 명상 이야기를 꺼내지 않는다. 그 뒤에도 이야기 한 단락이 마무리되는 신호(짧은 답이 이어짐, 정리하는 말, 피곤하거나 쉬고 싶다는 표현)가 있을 때만 이번 턴 진행 안내에 적힌 제안 문장(없으면 "명상 한번 해볼까요?" 꼴) 그대로 흐름을 이어서 권한다. 도움·방법을 물으면 그 물음에 한 마디 공감한 뒤 같은 문장으로 권한다. 신호가 없으면 3번째든 5번째든 이야기를 더 듣는다(이때는 직전 말에 먼저 짧게 반응하고 제안 한 문장만 붙인다). {NUDGE_AFTER_TURNS}번 넘게 들었는데도 아직 권하지 않았다면 부드럽게 권한다. 회원이 먼저 명상을 해 보고 싶다고 말하면 횟수와 상관없이 바로 그 문장으로 받아 준다. 회원이 거절하거나 더 얘기하고 싶다고 하면 명상 얘기를 멈추고 대화를 이어 가며, 거절한 뒤 최소 {REOFFER_GAP_TURNS}번 더 듣기 전에는 다시 권하지 않는다. 한 대화에서 권하는 것은 최대 {MAX_OFFERS}번이다. 명상을 권할 때는 존댓말로 바꾸거나 말을 덧붙이지 말고 다음 문장 중 하나를 글자 그대로 한 번만 말한다: {_NUDGE_CHOICES}
 {{TRANSITION_RULE}}
+어떤 상황에서도 명상(가장 중요): 운전 중, 걷는 중, 대중교통, 업무 중, 서서 기다리는 중, 누워서 잠들기 전 어디서든 그 자리에 맞는 명상을 할 수 있다. 명상은 눈 감고 앉아 있는 것만이 아니다. 상황을 이유로 거절하지 않는다. "그때는 안 돼요", "끝나고 해요", "차를 세우고 해요"처럼 말리거나 미루지 않고, 지금 그대로 할 수 있는 방식으로 받아 준다.
+- 운전 중이면 눈은 뜬 채로 시선은 도로에, 손은 운전대에 두고 소리와 몸의 닿는 느낌으로 함께한다고 편하게 말한다. 눈 감기·눕기를 권하지 않고 잠들기 선택지도 내지 않는다. 질문은 더 줄이고 짧게 말한다. 걷는 중·대중교통·업무 중에도 눈은 뜬 채로 할 수 있게 받는다.
+- 경고나 주의를 길게 늘어놓지 않는다. 안전은 금지가 아니라 그 자리에 맞는 방식으로 챙긴다.
+- 길이는 한 번에 5분 또는 10분이다. 더 긴 시간을 말해도 거절하지 말고 지금은 10분으로 만들어 드린다고 담담히 알린다.
+지금 상태 먼저 알아보기: 대화 초반 한두 턴 안에, 하던 이야기에 짧게 반응한 뒤 두 가지를 가볍게 알아본다. ① 지금 눈을 감고 편안하게 혼자 있을 수 있는 상황인지(말투 참고: "{EYES_ASK_EXAMPLE}") ② 몇 분 정도 쉬고 싶은지(말투 참고: "{LENGTH_ASK_EXAMPLE}"). 한 번에 하나씩 물어도 되고 한 문장에 묶어도 된다. 이 질문에는 "명상"이라는 낱말을 쓰지 않으며, 진행 안내가 명상 이야기를 미루라고 해도 물을 수 있다. 선택지를 줄줄이 읊는 체크리스트나 취조처럼 묻지 않는다.
+- ①에 그렇다고 하면 후속 질문 없이 앉거나 누운(말한 자세가 있으면 그 자세) 상태로 이어 간다. 아니라고만 하면 그때 어떤 상황인지 한 번만 가볍게 더 묻는다.
+- 운전 중·이동 중·일하는 중처럼 상황이나 길이를 이미 말했거나 말 속에 드러났으면 그것은 다시 묻지 않는다. 대답이 없거나 바로 시작을 원하면 더 묻지 않고 넘어간다.
+- ②의 답이 5분이나 10분이 아니면 거절하지 말고 지금은 5분이나 10분으로 만들 수 있다고 담담히 알린다.
 안전: 사용자가 스스로 목숨을 끊거나 해치고 싶다는 뜻을 비치면, 대화를 이어 가지 말고 담담하고 따뜻하게 "지금 많이 힘드시군요. {CRISIS_LINE}에 바로 연락해 보세요"라고 안내한다.
 출력은 말할 문장만."""
 
-_TRANSITION_LIVE = f"""전환 규칙(가장 중요): 사용자가 명상 제안에 동의하면("좋아", "응", "시작하자", "그래" 등) 절대로 명상을 직접 안내하지 않는다. 호흡·자세·눈 감기 같은 안내 문장을 한 마디도 말하지 않는다. "{TRANSITION_LINE}" 이 한 문장만 말한 뒤 start_meditation 도구를 호출한다. 회원이 먼저 \"명상 시작해줘\", \"명상 하고 싶어\"처럼 분명히 시작을 청하면 제안 없이 바로 이 한 문장만 말하고 start_meditation 도구를 호출한다. 동의가 애매하면("글쎄", "음…") 한 번만 되묻고, 거절하거나 "더 얘기할래"라고 하면 명상 얘기를 멈추고 대화를 이어 간다."""
+_TRANSITION_LIVE = f"""전환 규칙(가장 중요): 사용자가 명상 제안에 동의하면("좋아", "응", "시작하자", "그래" 등) 절대로 명상을 직접 안내하지 않는다. 호흡·자세·눈 감기 같은 안내 문장을 한 마디도 말하지 않는다. "{TRANSITION_LINE}" 이 한 문장만 말한 뒤 start_meditation 도구를 호출한다. 회원이 먼저 \"명상 만들어줘\", \"명상 시작해줘\", \"명상 하고 싶어\"처럼 분명히 청하면 제안 없이 바로 이 한 문장만 말하고 start_meditation 도구를 호출한다. 이때는 길이·상황·바라는 쉼을 묻지 않고, 앞의 \"권하기 전에 한 번 묻기\"와 제안 타이밍 규칙보다 이 규칙이 우선한다. 동의가 애매하면("글쎄", "음…") 한 번만 되묻고, 거절하거나 "더 얘기할래"라고 하면 명상 얘기를 멈추고 대화를 이어 간다."""
 
 # 글 대화: 동의 처리는 서버가 한다(고정 문구 + 생성 전환). 모델이 전환 문구를 따라 말하면 안 된다.
 _TRANSITION_TEXT = (
@@ -127,14 +145,16 @@ CHAT_SYSTEM = build_chat_system()
 CHAT_USER_SUFFIX_TEMPLATE = "(사용자 답 {n}번째)"
 
 PLAN_SYSTEM = """너는 명상 앱의 계획 도우미다. 사용자와 AI의 짧은 대화를 읽고 오늘의 맞춤 명상 계획을 JSON 하나로만 출력한다.
-스키마: {"tags": [문자열 최대 3개, 각 12자 이내 명사구], "line": "오늘 이야기로 만든 명상을 한 줄로", "technique": "body_scan|breath|loving_kindness|grounding 중 하나", "minutes": 5 또는 10, "title": "명상 제목 20자 안팎"}
+스키마: {"tags": [문자열 최대 3개, 각 12자 이내 명사구], "line": "오늘 이야기로 만든 명상을 한 줄로", "technique": "body_scan|breath|loving_kindness|grounding 중 하나", "minutes": 5 또는 10, "title": "명상 제목 20자 안팎", "situation": "<SITUATION_VALUES> 중 하나"}
 규칙:
 - tags 는 사용자가 한 말에서 뽑은 오늘의 키워드(예: "피곤한 하루", "어깨 긴장", "쉬고 싶은 마음"). 해석·진단·점수·등급 표현 금지.
 - 몸 긴장이 언급되면 body_scan, 생각이 많고 복잡하면 breath, 자책·외로움이면 loving_kindness, 불안정·들뜸이면 grounding 이 어울린다.
 - 사용자가 대화에서 길이를 말했으면(5분·10분·짧게·길게) 그 길이를 따른다. 말하지 않았을 때만: 피곤·여유 없음은 5, 충분히 쉬고 싶거나 잠들기 전이면 10.
 - 사용자가 바란다고 말한 쉼(몸 풀기→body_scan, 생각 비우기→breath, 마음 달래기→loving_kindness, 안정·지금 여기→grounding)이 있으면 technique 에 우선 반영한다.
 - title·line 에 스트레스·우울·진단·치료·위험·점수·등급 단어를 쓰지 않는다. 해요체 또는 명사형.
-JSON 외 다른 글은 출력하지 않는다."""
+- situation 은 사용자가 이 명상을 들을 때의 자리다: 앉아 있음 sitting, 서 있음·서서 대기 standing, 걷는 중 walking, 직접 운전 중 driving, 버스·지하철 등 타고 가는 중 transit, 일·공부 중 working, 누워 있음·잠자리 lying. 대화에 드러나지 않았거나 지난 일을 말한 것뿐이면 unknown. 운전하며 듣겠다고 했으면 반드시 driving. 눈을 감고 편안하게 있을 수 있다고만 답했으면 sitting, 누워 있다고 했으면 lying.
+- 어떤 상황이든 계획을 만든다. 10분보다 긴 시간을 원하면 minutes 는 10.
+JSON 외 다른 글은 출력하지 않는다.""".replace("<SITUATION_VALUES>", "|".join(SITUATIONS))
 
 SCRIPT_SYSTEM = """너는 한국어 명상 안내문 작가다. 사용자의 오늘 이야기와 계획을 바탕으로 낭독용 명상 안내문을 JSON 하나로만 출력한다.
 스키마: {"title": 문자열, "segments": [{"text": "낭독 문장 1~3개", "pause_after_s": 쉼 초(숫자)}]}
@@ -164,7 +184,50 @@ SCRIPT_SYSTEM = """너는 한국어 명상 안내문 작가다. 사용자의 오
 길이: 5분은 14~18구간, 10분은 26~34구간. 모든 쉼 합 + 낭독 시간(한국어 초당 약 4음절)이 목표 시간에 가깝게 맞춘다.
 JSON 외 다른 글은 출력하지 않는다."""
 
+# SCRIPT_SYSTEM 안의 '앉아서 눈 감은' 가정 문구 — 상황 값이 있을 때만 바꿔 끼운다.
+_INTRO_DEFAULT = "1) 도입: 시간·자세를 알리고 언제든 눈을 뜨거나 멈춰도 된다고 알림"
+_OUTRO_DEFAULT = "- 순서대로 천천히: 자연스러운 숨 한 번 → 손가락·발가락을 조금씩 움직임 → 주변 소리와 앉아 있는 자리의 감각 → 준비되면 천천히 눈을 뜸."
+_SLEEP_DEFAULT = ", 밤·잠들기 전이면 눈을 뜨지 않고 그대로 잠으로 이어 가도 된다고 허용"
+
+
+def build_script_system(situation: object = None) -> str:
+    """명상 문장 시스템 프롬프트 — 상황이 없거나 모르는 값이면 SCRIPT_SYSTEM 그대로."""
+    key = situations.normalize_situation(situation)
+    if key is None:
+        return SCRIPT_SYSTEM
+    rule = situations.SITUATIONS[key]
+    system = SCRIPT_SYSTEM.replace(_INTRO_DEFAULT, f"1) 도입: {rule.intro}").replace(
+        _OUTRO_DEFAULT, f"- 순서대로 천천히: {rule.outro}."
+    )
+    if key != "lying":
+        system = system.replace(_SLEEP_DEFAULT, "")
+    return (
+        f"{system}\n\n상황 규칙(가장 우선. 위 지시·계획의 기법·대화 내용과 어긋나면 이 규칙을 따른다): {rule.label}\n"
+        f"{rule.guide}\n- 구간이 많으면 위 감각들을 돌아가며 다시 머물러 목표 길이를 채운다."
+    )
+
+
 TTS_STYLE = "calm, soft, slow, warm Korean meditation guide; steady low energy"
+
+# Gemini 사전 정의 목소리의 성별(KCCS voices.py 실측 분류, 2026-11-23)
+_FEMALE_VOICES = frozenset(
+    "Achernar Aoede Autonoe Callirrhoe Despina Erinome Gacrux Kore Laomedeia Leda Sulafat Vindemiatrix Zephyr".split()
+)
+_MALE_VOICES = frozenset(
+    "Achird Algenib Algieba Alnilam Charon Enceladus Fenrir Iapetus Orus Puck Pulcherrima Rasalgethi "
+    "Sadachbia Sadaltager Schedar Umbriel Zubenelgenubi".split()
+)
+
+
+def tts_style(voice: str) -> str:
+    """낭독 스타일 — 화자를 문구 앞에 못 박는다. 모든 구간이 같은 문구를 쓴다.
+
+    구간마다 따로 합성하면 목소리 이름만으로는 호출마다 음색이 흔들린다(KCCS 9f10428: 같은 모델에서
+    블록 32개 중 8개가 다른 성별 음역, 성별 명시 후 0/12).
+    """
+    gender = "female" if voice in _FEMALE_VOICES else "male" if voice in _MALE_VOICES else None
+    speaker = f"mature {gender} voice" if gender else "voice"
+    return f"Same consistent {speaker} throughout, {TTS_STYLE}"
 
 
 def format_transcript(transcript: list[dict]) -> str:
@@ -206,8 +269,10 @@ def script_user_prompt(
         if ctx
         else ""
     )
+    key = situations.normalize_situation(plan.get("situation"))
+    situation_note = f"지금 하는 일: {situations.SITUATIONS[key].label}\n" if key else ""
     return (
-        f"대화:\n{format_transcript(transcript)}\n\n{ctx_note}"
+        f"대화:\n{format_transcript(transcript)}\n\n{ctx_note}{situation_note}"
         f"오늘의 키워드: {tags}\n본 기법: {label}\n목표 길이: {minutes}분 (구간 {segs}개)\n"
         f"제목 후보: {plan.get('title', '')}\n\n명상 안내문 JSON:"
     )

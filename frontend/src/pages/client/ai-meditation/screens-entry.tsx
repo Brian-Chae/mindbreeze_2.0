@@ -7,7 +7,7 @@ import { Icon } from './icons';
 import { WaveCanvas } from './wave-canvas';
 
 export function StartScreen(props: {
-  name: string; freeLabel: string; notice: string | null; busy: boolean;
+  name: string; freeLabel: string; notice: string | null; busy: boolean; micNotice?: string | null;
   onVoice: () => void; onText: () => void; onClose: () => void;
 }) {
   return (
@@ -26,8 +26,9 @@ export function StartScreen(props: {
         </div>
         <div className="aim-bot aim-bot--row">
           {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
-          <button type="button" className="aim-cta" data-start-voice onClick={props.onVoice} disabled={props.busy}><b><Icon name="mic" /></b>말로 시작하기</button>
-          <button type="button" className="aim-ghost" onClick={props.onText} disabled={props.busy}><b><Icon name="kbd" /></b>글로 할게요</button>
+          {props.micNotice && <p className="aim-notice" role="alert">{props.micNotice}</p>}
+          <button type="button" className="aim-cta" data-start-voice onClick={props.onVoice} disabled={props.busy}><b><Icon name="mic" /></b>{props.micNotice ? '다시 시도' : '말로 시작하기'}</button>
+          <button type="button" className="aim-ghost" onClick={props.onText} disabled={props.busy}><b><Icon name="kbd" /></b>{props.micNotice ? '글로 하기' : '글로 할게요'}</button>
           <p className="aim-note"><b><Icon name="shield" small /></b>AI와 나누는 대화예요 · {props.freeLabel}</p>
         </div>
       </div>

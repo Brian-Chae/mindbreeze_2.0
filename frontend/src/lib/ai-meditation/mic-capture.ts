@@ -1,16 +1,21 @@
 // SDD-338 F2 — 마이크 캡처. getUserMedia → AudioWorklet(인라인 Blob 모듈)로 샘플을 받아 16kHz 모노 PCM16 100ms 조각으로 낸다.
 import { analyserLevel } from './audio-level';
+import { micKindOf, type MicErrorKind } from './mic-error';
 import { PcmChunker } from './pcm';
 
-export type MicErrorKind = 'unsupported' | 'denied' | 'failed';
+export type { MicErrorKind };
 
 export class MicError extends Error {
   readonly kind: MicErrorKind;
 
-  constructor(kind: MicErrorKind, message: string) {
+  /** getUserMedia 가 낸 DOMException 이름(원인 판별용). */
+  readonly domName: string | undefined;
+
+  constructor(kind: MicErrorKind, message: string, domName?: string) {
     super(message);
     this.name = 'MicError';
     this.kind = kind;
+    this.domName = domName;
   }
 }
 
@@ -42,17 +47,14 @@ export class MicCapture {
 
   /** 마이크 권한을 얻고 장치를 연다(전송은 start 후). 거부·미지원이면 MicError. */
   async open(): Promise<void> {
-    if (!isMicSupported()) throw new MicError('unsupported', '이 기기에서는 마이크를 쓸 수 없어요.');
+    if (!isMicSupported()) throw new MicError('unsupported', '이 기기에서는 마이크를 쓸 수 없어요.', 'Unsupported');
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (e) {
       const name = e instanceof DOMException ? e.name : '';
-      if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
-        throw new MicError('denied', '마이크 사용이 허용되지 않았어요.');
-      }
-      throw new MicError('failed', '마이크를 열지 못했어요.');
+      throw new MicError(micKindOf(name), '마이크를 열지 못했어요.', name);
     }
   }
 

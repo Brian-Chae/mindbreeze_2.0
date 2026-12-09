@@ -2,6 +2,8 @@
 // 흐름: 임시 토큰 → WebSocket → setup → setupComplete → (AI 먼저 말하기 + 마이크 스트리밍).
 // 서버 계약(토큰 발급·발화 저장)은 호출부(onTurn/getToken)가 맡고, 이 클래스는 소켓·오디오만 다룬다.
 import type { AiMedLiveToken } from '../api/ai-meditation';
+import { aimLog } from './aim-log';
+import { micErrorName } from './mic-error';
 import { base64FromBytes } from './pcm';
 import { hasRefusalMarker, isConsentUtterance, isDirectStartRequest, isMeditationOffer } from './flow';
 import {
@@ -136,8 +138,8 @@ export class LiveClient {
     this.clearSettle();
     this.settleTimer = setTimeout(() => {
       this.settleTimer = null;
-      if (this.stopped || this.judged || !this.turn.user) return;
-      if (this.offerPending) { this.judgeConsent(); return; }
+      if (this.stopped || this.suppress || !this.turn.user) return;
+      if (this.offerPending && !this.judged) { this.judgeConsent(); return; }
       this.judgeDirectStart(); // SDD-341: 제안 없이 '명상 시작해줘'
     }, this.o.settleMs ?? 400);
   }
@@ -187,7 +189,7 @@ export class LiveClient {
           this.o.onTranscript?.(this.turn);
           // 모델 음성이 이미 버퍼에 있다면 전사가 잠시 멈춘 뒤 동의 여부를 판정한다(조각 단위로 커밋 금지).
           if (this.buffered.length > 0 && this.offerPending && !this.judged) this.scheduleSettle();
-          else if (!this.offerPending && !this.judged && isDirectStartRequest(this.turn.user)) this.scheduleSettle(); // SDD-341
+          else if (!this.offerPending && !this.suppress && isDirectStartRequest(this.turn.user)) this.scheduleSettle(); // SDD-341
           break;
         case 'outputText':
           // 동의 수락 뒤 모델이 이어 말하는 내용은 화면·저장에 쓰지 않는다.
@@ -201,7 +203,8 @@ export class LiveClient {
           this.clearSettle();
           // 회원 전사가 끝났는데 아직 판정 전이면 지금 판정한다(동의면 버퍼 음성은 버려진다).
           if (this.offerPending && !this.judged && this.turn.user) this.judgeConsent();
-          else if (!this.offerPending && !this.judged && this.turn.user) this.judgeDirectStart(); // SDD-341
+          // 앞 조각을 '동의 아님'으로 판정한 뒤 이어진 직접 요청도 턴 끝에서 다시 본다.
+          if (!this.suppress && this.turn.user) this.judgeDirectStart(); // SDD-341
           this.releaseBuffered();
           this.finishTurn();
           break;
@@ -234,7 +237,7 @@ export class LiveClient {
     this.clearSettle();
     this.judged = true;
     const user = this.turn.user.trim();
-    if (isConsentUtterance(user)) {
+    if (isConsentUtterance(user) || isDirectStartRequest(user)) {
       this.acceptConsent('transcript', user);
       return true;
     }
@@ -284,7 +287,7 @@ export class LiveClient {
       // 도구 호출이 주 경로다: 직전 제안이 열려 있고(offerPending) 회원 발화에 거절·보류·되묻기 표지가 없으면 수락한다.
       // 어휘 목록에 정확히 맞아야 한다는 조건은 전사 단독 경로에만 쓴다('그래 한번 해보자'를 거절하지 않기 위해).
       // SDD-341: 제안이 없어도 회원이 분명히 시작을 청한 발화('명상 시작해줘')면 수락한다.
-      const ok = (this.offerPending || isDirectStartRequest(user)) && !hasRefusalMarker(user);
+      const ok = isDirectStartRequest(user) || (this.offerPending && !hasRefusalMarker(user));
       if (!ok) {
         this.respondTool(socket, call, { accepted: false, reason: 'not_consented' });
         continue;
@@ -323,7 +326,8 @@ export class LiveClient {
       try {
         await this.o.mic.start((pcm) => this.sendAudio(pcm));
         this.micStarted = true;
-      } catch {
+      } catch (e) {
+        aimLog({ event: 'mic', stage: 'start', name: micErrorName(e) });
         this.fail('mic');
         return;
       }

@@ -10,7 +10,9 @@ import {
   eventForApiError, flowReducer, freeCountLabel, initialFlow, SESSION_CLOSED_MESSAGE, TRANSITION_LINE, type Stage,
 } from '../../../lib/ai-meditation/flow';
 import { FEELING_MAX } from '../../../lib/ai-meditation/flow';
+import { aimLog } from '../../../lib/ai-meditation/aim-log';
 import { MicCapture } from '../../../lib/ai-meditation/mic-capture';
+import { MIC_FAIL_NOTICE, micErrorKind, micErrorName } from '../../../lib/ai-meditation/mic-error';
 import { PcmPlayer } from '../../../lib/ai-meditation/pcm-player';
 import './ai-meditation.css';
 import { ConsentSheet, CrisisScreen, DoneScreen, ErrorScreen, LimitScreen, StartScreen } from './screens-entry';
@@ -31,7 +33,6 @@ const BG: Record<Stage, string> = {
 };
 
 const GREETING = '안녕하세요, 저는 AI예요. 오늘 하루는 어땠어요? 편하게 이야기해 주세요.';
-const MIC_FALLBACK_NOTICE = '마이크를 쓸 수 없어서 글로 이야기해요.';
 const FAILED_MESSAGE = '명상을 만들지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
 const VOICE_SAVE_FAILED = '방금 말을 저장하지 못했어요. 글로 한 번 더 보내 주시면 이어서 명상을 만들 수 있어요.';
 const FINISH_SAVE_FAILED = '소감을 저장하지 못했어요. 다시 눌러 저장하거나, 저장하지 않고 홈으로 갈 수 있어요.';
@@ -72,6 +73,8 @@ export default function AiMeditationPage() {
   const [session, setSession] = useState<AiMedSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [startNotice, setStartNotice] = useState<string | null>(null);
+  /** 마이크를 열지 못한 사유 — 시작 화면에 남아 [다시 시도]·[글로 하기]를 준다. */
+  const [micNotice, setMicNotice] = useState<string | null>(null);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [voiceHandles, setVoiceHandles] = useState<VoiceHandles | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -148,18 +151,28 @@ export default function AiMeditationPage() {
     }
   }, [addMessage, refreshStatus]);
 
+  /** 세션을 만들지 않고 시작 화면에 남는다(무료 횟수는 회원이 고를 때만 쓴다). */
+  const failMic = useCallback((error: unknown): void => {
+    aimLog({ event: 'mic', stage: 'open', name: micErrorName(error) });
+    if (!mounted.current) return;
+    setMicNotice(MIC_FAIL_NOTICE[micErrorKind(error)]);
+    dispatch({ type: 'CONSENT_CANCEL' }); // 동의 시트를 거쳤어도 시작 화면으로
+  }, []);
+
   const proceedVoice = useCallback(async (handles: VoiceHandles): Promise<void> => {
     setBusy(true);
     try {
-      // 마이크 권한은 세션을 만들기 전에 확인한다(거부되면 글 세션으로 간다 — 세션 방식은 중간에 못 바꾼다).
+      // 마이크 권한은 세션을 만들기 전에 확인한다.
       try {
         await handles.mic.open();
-      } catch {
+      } catch (e) {
         releaseHandles(handles);
         pendingHandles.current = null;
-        await openTextSession(MIC_FALLBACK_NOTICE);
+        failMic(e);
         return;
       }
+      // 권한 대기 중 화면을 벗어났으면 세션을 만들지 않는다.
+      if (!mounted.current) { releaseHandles(handles); return; }
       let s: AiMedSession;
       try {
         s = await createAiMedSession('voice');
@@ -178,18 +191,20 @@ export default function AiMeditationPage() {
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [openTextSession, refreshStatus]);
+  }, [failMic, refreshStatus]);
 
   /** 재생기·마이크는 사용자 제스처 안에서 만들어 둬야 iOS 에서 막히지 않는다. */
   const makeHandles = (): VoiceHandles | null => {
-    try { return { mic: new MicCapture(), player: new PcmPlayer() }; } catch { return null; }
+    try { return { mic: new MicCapture(), player: new PcmPlayer() }; } catch (e) { failMic(e); return null; }
   };
 
   const handleVoice = (): void => {
     if (busy) return;
     setStartNotice(null);
+    setMicNotice(null);
+    releaseHandles(pendingHandles.current);
     const handles = makeHandles();
-    if (!handles) { void openTextSession(MIC_FALLBACK_NOTICE); return; }
+    if (!handles) return;
     pendingHandles.current = handles;
     if (!status?.consented) {
       dispatch({ type: 'REQUEST_START', mode: 'voice', consented: false });
@@ -201,6 +216,7 @@ export default function AiMeditationPage() {
   const handleText = (): void => {
     if (busy) return;
     setStartNotice(null);
+    setMicNotice(null);
     if (!status?.consented) {
       dispatch({ type: 'REQUEST_START', mode: 'text', consented: false });
       return;
@@ -223,7 +239,7 @@ export default function AiMeditationPage() {
     }
     if (mode === 'voice') {
       const h = pendingHandles.current ?? makeHandles();
-      if (!h) { await openTextSession(MIC_FALLBACK_NOTICE); return; }
+      if (!h) { setBusy(false); return; }
       pendingHandles.current = h;
       await proceedVoice(h);
     } else {
@@ -462,7 +478,7 @@ export default function AiMeditationPage() {
     case 'consent':
       body = (
         <>
-          <StartScreen name={name} busy={busy || stage === 'consent'} notice={startNotice}
+          <StartScreen name={name} busy={busy || stage === 'consent'} notice={startNotice} micNotice={micNotice}
             freeLabel={status ? freeCountLabel(status.free_total, status.free_used) : '무료 체험'}
             onVoice={handleVoice} onText={handleText} onClose={goHome} />
           {stage === 'consent' && <ConsentSheet busy={busy} error={consentError} onAgree={() => { void handleAgree(); }} onCancel={handleCancelConsent} />}
