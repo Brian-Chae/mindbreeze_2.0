@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { getAiMedSession, type AiMedSession } from '../../../lib/api/ai-meditation';
 
 export const POLL_INTERVAL_MS = 2000;
+/** SDD-345: 긴 명상이 재생할 만큼 쌓인 뒤의 간격. */
+export const POLL_BUFFERED_MS = 10_000;
 
 export function isTerminalStatus(status: AiMedSession['status']): boolean {
   return status === 'ready' || status === 'failed' || status === 'stopped_safety' || status === 'done';
@@ -36,6 +38,7 @@ export function useSessionPoll(
         setConnectionLost(false);
         cb.current(s);
         if (isTerminalStatus(s.status)) return;
+        if ((s.plan?.minutes ?? 0) >= 11 && s.progress?.playable) next = POLL_BUFFERED_MS;
       } catch {
         fails += 1;
         if (fails >= POLL_FAIL_LIMIT && !stopped) setConnectionLost(true);

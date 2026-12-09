@@ -165,11 +165,35 @@ SITUATIONS: dict[str, SituationRule] = {
     ),
 }
 
+# 상황은 모르지만 눈을 감을 수 없다고 한 경우 — plan["situation"] 값이 아니라 plan["eyes_open"] 으로 고른다.
+EYES_OPEN = "eyes_open"
+RULES: dict[str, SituationRule] = {
+    **SITUATIONS,
+    EYES_OPEN: SituationRule(
+        label="눈을 감을 수 없는 상황",
+        intro="시간을 알리고, 눈은 뜬 채 지금 자세 그대로 듣고 언제든 멈춰도 된다고 알림",
+        outro="자연스러운 숨 한 번 → 손가락과 어깨를 조금씩 움직임 → 주변의 모습과 소리를 알아차리며 하던 일로 돌아감",
+        guide=(
+            "- 듣는 사람은 눈을 감을 수 없다. 무엇을 하는 중인지는 모른다. 눈을 감거나 뜨라는 말, 눕거나 자세를 바꾸라는 말, 졸음·잠으로 이끄는 말을 쓰지 않는다.\n"
+            "- 쓸 수 있는 감각: 호흡, 발바닥이나 몸이 닿은 느낌, 손의 감각, 주변 소리와 눈에 보이는 것."
+        ),
+        forbidden=_EYES + _LIE + _SLEEP + _DRIVE,
+        anchors=r"발바닥|손|소리|보이는",
+        fallbacks=("눈은 편하게 둔 채, 손에 닿는 느낌을 알아차려 봅니다.", "자연스럽게 드나드는 숨을 느껴 봅니다."),
+    ),
+}
+
+
+def rule_key(plan: dict) -> str | None:
+    """계획에 적용할 규칙 — 알려진 상황이 먼저, 없으면 눈 뜬 명상."""
+    return normalize_situation(plan.get("situation")) or (EYES_OPEN if plan.get("eyes_open") else None)
+
+
 # 허용값의 단일 정의 — 규칙이 있는 상황 + 모름. 대화·계획 프롬프트와 plan["situation"] 검증이 이 값을 쓴다.
 DEFAULT_SITUATION = "unknown"
 SITUATION_VALUES: tuple[str, ...] = (*SITUATIONS, DEFAULT_SITUATION)
 
-_COMPILED = {key: tuple(re.compile(p) for p in rule.forbidden) for key, rule in SITUATIONS.items()}
+_COMPILED = {key: tuple(re.compile(p) for p in rule.forbidden) for key, rule in RULES.items()}
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?。…])\s+|\n+")
 
 
@@ -191,21 +215,21 @@ def script_conflicts(segments: list[dict], situation: str | None) -> list[str]:
 
 
 def has_anchor(text: str, situation: str) -> bool:
-    return bool(re.search(SITUATIONS[situation].anchors, text))
+    return bool(re.search(RULES[situation].anchors, text))
 
 
 def _append(segments: list[dict], index: int, line: str) -> list[dict]:
     return [{**s, "text": f"{s['text']} {line}"} if i == index else s for i, s in enumerate(segments)]
 
 
-def repair_segments(segments: list[dict], situation: str | None) -> list[dict]:
+def repair_segments(segments: list[dict], situation: str | None, *, additions: bool = True) -> list[dict]:
     """충돌 문장을 덜어 낸 새 목록. 구간 수·쉼은 유지해 길이가 줄지 않게 한다.
 
     문장이 모두 걸린 구간은 안전 문장으로 채우고, 앵커·안전 안내가 빠졌으면 덧붙인다.
     """
-    if situation not in SITUATIONS or not segments:
+    if situation not in RULES or not segments:
         return [dict(s) for s in segments]
-    rule = SITUATIONS[situation]
+    rule = RULES[situation]
     out: list[dict] = []
     used = 0
     for segment in segments:
@@ -217,6 +241,8 @@ def repair_segments(segments: list[dict], situation: str | None) -> list[dict]:
                 used += 1
             text = " ".join(kept)
         out.append({**segment, "text": text})
+    if not additions:
+        return out
     if rule.safety_line and not any(re.search(rule.safety_pattern, s["text"]) for s in out):
         out = _append(out, 0, rule.safety_line)
     if not any(has_anchor(s["text"], situation) for s in out):

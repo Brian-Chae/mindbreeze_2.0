@@ -28,6 +28,9 @@ export interface MeditationPlayerView {
   skip: (delta: -1 | 1) => void;
   /** 실패한 구간을 새 URL 로 다시 불러온다. */
   retry: () => void;
+  /** SDD-345: 오래 기다릴 때의 선택. finishEarly 는 생성 실패에도 쓴다. */
+  keepWaiting: () => void;
+  finishEarly: () => void;
   /** 낭독 음량 0~1(물결 source). */
   getLevel: () => number;
   /** 배경음 조절(음량 0~1·음원 선택). 기기에 기억한다. */
@@ -47,7 +50,16 @@ function isComplete(s: AiMedSession): boolean {
     || (s.segments_total > 0 && s.segments.length >= s.segments_total && s.segments_ready >= s.segments_total);
 }
 
-export function useMeditationPlayer(session: AiMedSession | null, enabled: boolean, onEnded: () => void): MeditationPlayerView {
+/** SDD-345: 재생기에 넘기는 세션 옵션(11분 이상은 긴 명상). */
+function playerOptions(s: AiMedSession) {
+  return {
+    complete: isComplete(s), totalCount: s.segments_total,
+    fallbackTotalSeconds: (s.plan?.minutes ?? 0) * 60, generation: s.generation ?? 0,
+    long: (s.plan?.minutes ?? 0) >= 11, urlTtlSeconds: s.audio_url_ttl_s,
+  };
+}
+
+export function useMeditationPlayer(session: AiMedSession | null, enabled: boolean, onEnded: (last: PlayerState) => void): MeditationPlayerView {
   const [state, setState] = useState<PlayerState>(IDLE);
   const [firstReadyRaw, setFirstReady] = useState(false);
   const [held, setHeld] = useState(false);
@@ -84,12 +96,7 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
   // 폴링으로 구간이 늘어날 때마다 재생기에 반영한다.
   useEffect(() => {
     if (!session || !playerRef.current) return;
-    playerRef.current.setSegments(session.segments, {
-      complete: isComplete(session),
-      totalCount: session.segments_total,
-      fallbackTotalSeconds: (session.plan?.minutes ?? 0) * 60,
-      generation: session.generation ?? 0,
-    });
+    playerRef.current.setSegments(session.segments, playerOptions(session));
   }, [session]);
 
   // 세대가 바뀌면(5↔10분) 이전 세대 Blob·요청을 모두 버리고 첫 구간을 다시 확인한다.
@@ -156,14 +163,11 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
       onChange: (s) => {
         phaseRef.current = s.phase;
         setState(s);
-        if (s.phase === 'ended') endedRef.current();
+        if (s.phase === 'ended') endedRef.current(s);
       },
     });
     playerRef.current = player;
-    player.setSegments(session.segments, {
-      complete: isComplete(session), totalCount: session.segments_total,
-      fallbackTotalSeconds: (session.plan?.minutes ?? 0) * 60, generation: session.generation ?? 0,
-    });
+    player.setSegments(session.segments, playerOptions(session));
     player.start();
   }, [session, refreshSegments, bgmTrack.src, bgmVolume]);
 
@@ -216,6 +220,9 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
     if (hold) setFirstReady(false);
   }, []);
 
+  const keepWaiting = useCallback(() => playerRef.current?.keepWaiting(), []);
+  const finishEarly = useCallback(() => playerRef.current?.finishEarly(), []);
+
   const getLevel = useCallback((): number => {
     if (phaseRef.current !== 'playing') return 0;
     // 가상 음량: 음절 리듬(약 4Hz)의 부드러운 일렁임
@@ -239,5 +246,5 @@ export function useMeditationPlayer(session: AiMedSession | null, enabled: boole
 
   const bgm: BgmControls = { volume: bgmVolume, setVolume: setBgmVolume, track: bgmTrack, tracks: BGM_TRACKS, setTrack: setBgmTrack };
 
-  return { state, firstReady, firstFailed, failure: state.failure, holdStart, begin, toggle, skip, retry, getLevel, bgm };
+  return { state, firstReady, firstFailed, failure: state.failure, holdStart, begin, toggle, skip, retry, keepWaiting, finishEarly, getLevel, bgm };
 }

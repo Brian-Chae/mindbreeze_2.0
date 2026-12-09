@@ -407,3 +407,6 @@ canvas.aim-pf{position:absolute;left:50%;top:var(--aim-center);transform:transla
 .aim-root .aim-hist-bg{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:#060a10aa}
 .aim-root .aim-hist-bg .aim-cfg{border-bottom:1px solid #ffffff40}
 @media (min-width:768px){.aim-root .aim-hist-bg{align-items:center}.aim-root .aim-hist-bg .aim-cfg{border-radius:24px;max-height:86%}}
+
+/* SDD-345 — 길이 선택·오래 기다릴 때의 선택 */
+.aim-len { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

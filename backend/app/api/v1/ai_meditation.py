@@ -172,7 +172,7 @@ def delete_session(session_id: str, current_user: dict = Depends(_client_only), 
 @router.get("/sessions/{session_id}", response_model=AiMedSessionResponse)
 def get_session(session_id: str, current_user: dict = Depends(_client_only), db: DBSession = Depends(get_db)):
     try:
-        return svc.serialize_session(svc.get_owned_session(db, current_user["id"], session_id))
+        return svc.serialize_session(svc.recover_stalled(db, svc.get_owned_session(db, current_user["id"], session_id)))
     except AiMeditationError as exc:
         _raise(exc)
 

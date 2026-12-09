@@ -37,6 +37,10 @@ export interface PlayerState {
   recovering: boolean;
   /** 브라우저가 자동 재생을 막아 '눌러서 이어 듣기'가 필요(phase 는 paused). */
   needsGesture: boolean;
+  /** SDD-345: 다음 구간을 오래 기다리는 중 — '기다리기 / 마무리하고 끝내기'를 보인다. */
+  waitingLong?: boolean;
+  /** SDD-345: 실제로 들은 초(마무리로 건너뛴 구간 제외). */
+  listened?: number;
 }
 
 /** 실패 복구용 최신 세션 조회 결과. */
@@ -66,6 +70,11 @@ const BGM_FADE_TAIL_S = 4;
 /** 명상이 끝난 뒤 남은 배경음을 걷어 내는 시간. */
 const BGM_END_FADE_S = 3;
 const DEFAULT_SEGMENT_SECONDS = 10;
+/** SDD-345: 긴 명상에서 다음 구간을 이만큼 기다리면 선택지를 보이고, 더 지나면 마무리로 넘어간다. */
+const WAIT_PROMPT_MS = 90_000;
+const WAIT_CLOSE_MS = 300_000;
+/** 서명 URL 만료 이만큼 전이면 새로 받는다. */
+const URL_MARGIN_S = 60;
 
 const isNotAllowed = (e: unknown): boolean => (e as { name?: string } | null)?.name === 'NotAllowedError';
 const isAbort = (e: unknown): boolean => (e as { name?: string } | null)?.name === 'AbortError';
@@ -94,6 +103,13 @@ export class MeditationPlayer {
   private readonly autoRetried = new Set<number>();
   private bgmHeld = false;
   private destroyed = false;
+  private long = false;
+  private urlTtlS = 0;
+  private urlsAt = 0;
+  private waitTimers: unknown[] = [];
+  private waitingLong = false;
+  private closingRequested = false;
+  private skippedSeconds = 0;
   private readonly loader: SegmentLoader;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (id: unknown) => void;
@@ -114,12 +130,15 @@ export class MeditationPlayer {
   }
 
   /** 폴링 결과 반영. complete=false 면 아직 구간이 더 생길 수 있다. generation 이 바뀌면 이전 세대 재생을 버린다. */
-  setSegments(segs: AiMedSegment[], opts: { complete: boolean; totalCount?: number; fallbackTotalSeconds?: number; generation?: number }): void {
+  setSegments(segs: AiMedSegment[], opts: { complete: boolean; totalCount?: number; fallbackTotalSeconds?: number; generation?: number; long?: boolean; urlTtlSeconds?: number }): void {
     if (opts.generation !== undefined) {
       if (this.generation !== null && opts.generation !== this.generation) this.resetForNewGeneration();
       this.generation = opts.generation;
     }
     this.segs = segs;
+    this.urlsAt = this.now();
+    this.long = opts.long ?? false;
+    this.urlTtlS = opts.urlTtlSeconds ?? 0;
     this.complete = opts.complete;
     this.totalCount = Math.max(opts.totalCount ?? segs.length, segs.length);
     this.fallbackTotal = opts.fallbackTotalSeconds ?? 0;
@@ -149,6 +168,7 @@ export class MeditationPlayer {
       this.cancelTimer();
       this.restRemainingMs = Math.max(0, this.restRemainingMs - (this.now() - this.restStartedAt));
     }
+    this.clearWait();
     this.d.bgm?.pause();
     this.phase = 'paused';
     this.emit();
@@ -189,12 +209,26 @@ export class MeditationPlayer {
     this.needsGesture = false;
     this.failure = null;
     this.cancelTimer();
+    this.clearWait();
     this.d.audio.pause();
     const target = Math.max(0, Math.min(this.segs.length - 1, this.index + delta));
     if (delta > 0 && this.index >= this.segs.length - 1 && this.complete) { this.end(); return; }
     this.index = target;
     if (wasPaused) { this.resumePhase = 'waiting'; this.emit(); return; }
     this.playIndex(target);
+  }
+
+  /** '기다리기' — 선택지만 접는다. */
+  keepWaiting(): void {
+    this.waitingLong = false;
+    this.emit();
+  }
+
+  /** 마무리하고 끝내기 · 생성 실패 — 준비 안 된 곳에 닿으면 마무리 구간으로 간다. 듣던 문장은 끊지 않는다. */
+  finishEarly(): void {
+    if (this.phase === 'idle' || this.phase === 'ended') return;
+    this.closingRequested = true;
+    if (this.phase === 'waiting') this.jumpToClosing();
   }
 
   /** 실패 화면의 수동 재시도 — 같은 구간을 새 URL 로 다시 불러온다(자동 재시도 예산을 다시 연다). */
@@ -208,6 +242,7 @@ export class MeditationPlayer {
     this.destroyed = true;
     this.attempt += 1;
     this.cancelTimer();
+    this.clearWait();
     this.d.audio.onended = null;
     this.d.audio.onerror = null;
     this.d.audio.pause();
@@ -220,6 +255,7 @@ export class MeditationPlayer {
     return {
       index: this.index, phase: this.phase, elapsed: this.elapsed(), total: this.total(),
       failure: this.failure, recovering: this.recovering, needsGesture: this.needsGesture,
+      waitingLong: this.waitingLong, listened: Math.max(0, this.elapsed() - this.skippedSeconds),
     };
   }
 
@@ -234,6 +270,9 @@ export class MeditationPlayer {
     this.autoRetried.clear();
     this.recoveryPaused = false;
     this.cancelTimer();
+    this.clearWait();
+    this.closingRequested = false;
+    this.skippedSeconds = 0;
     this.d.audio.pause();
     this.d.bgm?.pause();
     this.loader.abortAll();
@@ -251,14 +290,24 @@ export class MeditationPlayer {
       this.enterWaiting();
       return;
     }
+    if (seg.state === 'silent') {
+      this.clearWait();
+      this.attempt += 1;
+      this.loading = false;
+      this.d.audio.pause();
+      if (this.bgmHeld) { this.bgmHeld = false; this.playBgm(); }
+      this.startRest(Math.max(0, seg.pause_after_s * 1000));
+      return;
+    }
     if (!seg.audio_url) { this.enterWaiting(); return; }
+    this.clearWait();
     this.phase = 'playing';
     const token = (this.attempt += 1);
     const ready = this.loader.peek(i);
     if (ready) { this.startAudio(ready, i, token); return; }
     this.loading = true;
     this.emit();
-    this.loader.load(i, seg.audio_url).then(
+    this.freshUrl(i, seg.audio_url).then((url) => this.loader.load(i, url)).then(
       (url) => {
         if (this.destroyed || token !== this.attempt) return;
         this.loading = false;
@@ -272,11 +321,54 @@ export class MeditationPlayer {
     );
   }
 
-  /** 다음 구간이 아직 없으면 낭독·BGM 모두 대기한다. */
+  /** 다음 구간이 아직 없으면 대기한다. 긴 명상은 배경음을 이어 둔 채 기다린다. */
   private enterWaiting(): void {
     this.phase = 'waiting';
-    if (this.index > 0) { this.d.bgm?.pause(); this.bgmHeld = true; }
+    if (this.closingRequested) { this.jumpToClosing(); return; }
+    if (this.index > 0 && !this.long) { this.d.bgm?.pause(); this.bgmHeld = true; }
+    // 폴링 갱신으로 다시 들어와도 대기 시계는 되돌리지 않는다.
+    if (this.long && this.index > 0 && this.waitTimers.length === 0) {
+      this.waitTimers = [
+        this.setTimer(() => { this.waitingLong = true; this.emit(); }, WAIT_PROMPT_MS),
+        this.setTimer(() => { this.finishEarly(); }, WAIT_CLOSE_MS),
+      ];
+    }
     this.emit();
+  }
+
+  private clearWait(): void {
+    this.waitTimers.forEach((t) => this.clearTimer(t));
+    this.waitTimers = [];
+    this.waitingLong = false;
+  }
+
+  /** 지금 자리 뒤의 첫 마무리 구간으로. 없으면 여기서 끝낸다. */
+  private jumpToClosing(): void {
+    this.clearWait();
+    const k = this.segs.findIndex((s, n) => n >= this.index && s.section === 'closing' && Boolean(s.audio_url));
+    const to = k >= 0 ? k : this.segs.length;
+    const avg = this.avgDuration();
+    this.skippedSeconds += this.segs.slice(this.index, to).reduce((a, s) => a + this.segSeconds(s, avg), 0);
+    this.closingRequested = false;
+    this.complete = true;
+    if (k < 0) { this.index = to; this.end(); return; }
+    this.playIndex(k);
+  }
+
+  /** 폴링이 멈춘 뒤 오래 들으면 서명 URL 이 만료된다 — 만료 직전이면 먼저 새로 받는다. */
+  private freshUrl(i: number, url: string): Promise<string> {
+    const refresh = this.d.refreshSegments;
+    const stale = this.urlTtlS > 0 && this.now() - this.urlsAt > (this.urlTtlS - URL_MARGIN_S) * 1000;
+    if (!stale || !refresh) return Promise.resolve(url);
+    return refresh().then(
+      (fresh) => {
+        if (!fresh || (fresh.generation !== undefined && this.generation !== null && fresh.generation !== this.generation)) return url;
+        this.segs = fresh.segments;
+        this.urlsAt = this.now();
+        return fresh.segments[i]?.audio_url ?? url;
+      },
+      () => url,
+    );
   }
 
   private startAudio(objectUrl: string, i: number, token: number): void {
@@ -333,6 +425,7 @@ export class MeditationPlayer {
   private prefetch(i: number): void {
     const seg = this.segs[i];
     if (!seg?.audio_url || this.loader.peek(i)) return;
+    if (this.urlTtlS > 0 && this.now() - this.urlsAt > (this.urlTtlS - URL_MARGIN_S) * 1000) return; // 만료 직전 URL 은 차례에 새로 받는다.
     this.loader.load(i, seg.audio_url).catch(() => undefined); // 실패하면 실제 차례에 다시 받는다.
   }
 
@@ -371,6 +464,7 @@ export class MeditationPlayer {
           return;
         }
         this.segs = fresh.segments;
+        this.urlsAt = this.now();
         this.complete = fresh.complete;
         this.totalCount = Math.max(fresh.totalCount ?? fresh.segments.length, fresh.segments.length);
         this.recovering = true;
@@ -451,7 +545,8 @@ export class MeditationPlayer {
   private emit(): void { this.d.onChange?.(this.getState()); }
 
   private segSeconds(s: AiMedSegment, avg: number): number {
-    return (s.duration_s ?? avg) + (s.pause_after_s ?? 0);
+    const speech = s.state === 'silent' ? 0 : (s.duration_s ?? avg);
+    return speech + (s.pause_after_s ?? 0);
   }
 
   private avgDuration(): number {
@@ -488,7 +583,7 @@ export class MeditationPlayer {
       const remaining = this.phase === 'resting'
         ? Math.max(0, this.restRemainingMs - (this.now() - this.restStartedAt))
         : this.restRemainingMs;
-      return before + (seg.duration_s ?? avg) + Math.max(0, rest - remaining / 1000);
+      return before + this.segSeconds(seg, avg) - rest + Math.max(0, rest - remaining / 1000);
     }
     return before;
   }

@@ -25,7 +25,7 @@ export interface AimSideInfo {
   /** 오늘 이야기 태그(없으면 빈 배열) */
   tags: string[];
   title?: string;
-  minutes?: 5 | 10;
+  minutes?: number;
   /** 명상 구성 6단계 중 현재(0~5), 모르면 undefined */
   stepIndex?: number;
   /** 재생 중 자막(본문 무대에서만 보이고 패널에는 중복 표시하지 않는다) */

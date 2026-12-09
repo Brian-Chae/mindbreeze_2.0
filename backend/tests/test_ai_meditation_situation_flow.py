@@ -16,7 +16,7 @@ def test_글_음성_프롬프트에_무거절과_상황_유도_지시(live):
     system = prompts.build_chat_system(live=live)
     for must in ("거절하지 않는다", "운전", "걷", "대중교통", "업무", "누워"):
         assert must in system, must
-    for must in ("다시 묻지 않는다", "체크리스트", "눈은 뜬", "잠들기", "10분"):
+    for must in ("다시 묻지 않는다", "체크리스트", "눈은 뜬", "잠들기", "60분"):
         assert must in system, must
 
 
@@ -53,7 +53,8 @@ def test_plan_API_는_situation_을_저장하고_응답_형태는_유지(client)
     ):
         res = client.post(f"{BASE}/sessions/{sid}/plan", json={}, headers=m["h"])
     assert res.status_code == 200, res.text
-    assert set(res.json()["plan"]) == {"minutes", "title"}
+    assert set(res.json()["plan"]) == {"minutes", "title", "requested_minutes"}  # SDD-345 선택 필드(60분 이하면 null)
+    assert res.json()["plan"]["requested_minutes"] is None
     with SessionLocal() as db:
         row = db.get(AiMeditationSession, uuid.UUID(sid))
         assert row.plan["situation"] == "driving"

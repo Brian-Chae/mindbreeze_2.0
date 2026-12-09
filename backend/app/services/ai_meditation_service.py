@@ -24,6 +24,7 @@ from app.config import settings
 from app.models.ai_meditation import AiMeditationSession
 from app.models.consent import Consent
 from app.services import agent_guard, agent_risk, ai_meditation_context as med_context, ai_meditation_prompts as prompts
+from app.services import ai_meditation_length as length
 from app.services import ai_meditation_situation as situations
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
@@ -39,6 +40,8 @@ LIVE_WS_URL = (
 )
 
 MAX_LIVE_TOKENS = 3
+MAX_GENERATIONS = 4  # 세션당 생성(길이 변경·재시도 포함) 상한 — TTS 비용 방어
+STALL_SECONDS = 300  # 실행 중이던 생성이 이만큼 조용하면 끊긴 것으로 본다
 SESSION_TOKEN_TTL_MIN = 8
 NEW_SESSION_TTL_MIN = 1
 HTTP_TIMEOUT_SEC = 30.0
@@ -274,6 +277,7 @@ def _generate_text(
     json_mode: bool = False,
     temperature: float = 0.8,
     max_tokens: int = 1024,
+    timeout: float = HTTP_TIMEOUT_SEC,
 ) -> str:
     gen_config: dict[str, Any] = {
         "temperature": temperature,
@@ -288,7 +292,7 @@ def _generate_text(
         "generationConfig": gen_config,
     }
     url = f"{GEMINI_BASE}/v1beta/models/{text_model()}:generateContent"
-    data = _post_json(url, body)
+    data = _post_json(url, body, timeout=timeout)
     try:
         parts = data["candidates"][0]["content"]["parts"]
         text = "".join(p.get("text", "") for p in parts).strip()
@@ -299,7 +303,9 @@ def _generate_text(
     return text
 
 
-def generate_json(system: str, user_text: str, *, max_tokens: int = 4096, temperature: float = 0.7) -> dict:
+def generate_json(
+    system: str, user_text: str, *, max_tokens: int = 4096, temperature: float = 0.7, timeout: float = HTTP_TIMEOUT_SEC
+) -> dict:
     """JSON 모드 텍스트 생성 — 파싱 실패 시 1회 재시도."""
     last_exc: BaseException | None = None
     for _ in (1, 2):
@@ -309,6 +315,7 @@ def generate_json(system: str, user_text: str, *, max_tokens: int = 4096, temper
             json_mode=True,
             temperature=temperature,
             max_tokens=max_tokens,
+            timeout=timeout,
         )
         try:
             parsed = json.loads(_strip_fence(text))
@@ -799,27 +806,59 @@ def offer_state(transcript: list[dict], user_text: str = "") -> dict:
     return {"allowed": gap_ok and signal, "nudge": False, "force": False, "n": n, "promote": False}
 
 
-_MIN_DIGIT_RE = re.compile(r"(\d{1,2})\s*분")
-_MIN_KO_RE = re.compile(r"(?<![가-힣])(오|십)분")
+_KO_MINUTES = {"오": 5, "십": 10, "십오": 15, "이십": 20, "이십오": 25, "삼십": 30, "사십": 40, "사십오": 45, "오십": 50, "육십": 60}
+_KO_HOURS = {"한": 1, "두": 2, "세": 3, "네": 4}
+_HOUR_RE = re.compile(r"(?:(\d{1,2})|(?<![가-힣])(한|두|세|네))\s*시간(?:\s*(반)|\s*(\d{1,2}|삼십|십오)\s*분)?|(?<![가-힣])반\s*시간")
+_MIN_DIGIT_RE = re.compile(r"(\d{1,3})\s*분")
+_MIN_KO_RE = re.compile(r"(?<![가-힣])(이십오|이십|삼십|사십오|사십|오십|육십|십오|십|오)\s*분")
 _SHORT_RE = re.compile(r"짧게|짧은")
 _LONG_RE = re.compile(r"길게|긴 시간|푹|충분히")
+# 지난 일·일정·거절을 말하는 문장 — '명상' 낱말이 없으면 길이 요청으로 보지 않는다.
+_NOT_LENGTH_RE = re.compile(r"걸렸|걸려|걸리|기다|늦|거리|회의|(?:분|시간)\s*(?:뒤|후|전)|길어|길다|길었|남았|이나")
+_LENGTH_CUE_RE = re.compile(r"명상|짜리|쉬|해\s*줘|해\s*주|부탁|할래|할게|하자|만들|운전|동안|(?:분|시간)\s*(?:만|으로)")
+_LENGTH_FILLER_RE = re.compile(r"정도|쯤|이요|요|만|으로|로|이|면|돼|좋아|아니|그냥|약|[\s.,!?~…]")
+
+
+def _length_hits(text: str) -> list[tuple[int, int, bool]]:
+    """(위치, 분, 5·10 인가) — 시간 표현을 먼저 읽고 그 자리는 지워 중복 인식을 막는다."""
+    hits: list[tuple[int, int, bool]] = []
+
+    def _hour(m: re.Match) -> str:
+        if m.group(1) is None and m.group(2) is None:
+            value = 30
+        else:
+            hours = int(m.group(1)) if m.group(1) else _KO_HOURS[m.group(2)]
+            extra = 30 if m.group(3) else 0
+            if m.group(4):
+                extra = int(m.group(4)) if m.group(4).isdigit() else _KO_MINUTES[m.group(4)]
+            value = hours * 60 + extra
+        hits.append((m.start(), value, False))
+        return " " * len(m.group(0))
+
+    rest = _HOUR_RE.sub(_hour, text)
+    for m in _MIN_DIGIT_RE.finditer(rest):
+        hits.append((m.start(), int(m.group(1)), int(m.group(1)) in (5, 10)))
+    for m in _MIN_KO_RE.finditer(rest):
+        value = _KO_MINUTES[m.group(1)]
+        hits.append((m.start(), value, value in (5, 10)))
+    return hits
 
 
 def extract_minutes(user_texts: list[str]) -> int | None:
-    """회원이 대화에서 말한 명상 길이(5 또는 10분) — 가장 나중에 말한 것. 말하지 않았거나 5·10이 아니면 None(SDD-341)."""
+    """회원이 대화에서 말한 명상 길이(분, 범위를 벗어난 원래 값 포함) — 가장 나중에 말한 것.
+
+    5·10분은 그대로 인정하고, 그 밖의 값은 요청 단서가 있거나 길이만 답했을 때만 인정한다(일상 시간 오인식 방지).
+    """
     found: int | None = None
     for text in user_texts:
         t = text or ""
-        hits: list[tuple[int, int]] = []
-        for m in _MIN_DIGIT_RE.finditer(t):
-            if int(m.group(1)) in (5, 10):
-                hits.append((m.start(), int(m.group(1))))
-        for m in _MIN_KO_RE.finditer(t):
-            hits.append((m.start(), 5 if m.group(1) == "오" else 10))
-        for m in _SHORT_RE.finditer(t):
-            hits.append((m.start(), 5))
-        for m in _LONG_RE.finditer(t):
-            hits.append((m.start(), 10))
+        raw = _length_hits(t)
+        blocked = bool(_NOT_LENGTH_RE.search(t)) and "명상" not in t
+        residue = _LENGTH_FILLER_RE.sub("", _MIN_KO_RE.sub("", _MIN_DIGIT_RE.sub("", _HOUR_RE.sub("", t))))
+        asked = bool(_LENGTH_CUE_RE.search(t)) or len(residue) <= 2
+        hits = [(pos, value) for pos, value, plain in raw if not blocked and (plain or asked)]
+        hits += [(m.start(), 5) for m in _SHORT_RE.finditer(t)]
+        hits += [(m.start(), 10) for m in _LONG_RE.finditer(t)]
         if hits:
             found = max(hits)[1]
     return found
@@ -835,14 +874,14 @@ def nudge_line(transcript: list[dict], user_text: str = "") -> str:
     n = sum(1 for i in transcript if i.get("role") == "user")
     minutes = extract_minutes(_user_texts(transcript, user_text))
     if minutes:
-        return prompts.NUDGE_LINES_WITH_MINUTES[n % len(prompts.NUDGE_LINES_WITH_MINUTES)].format(m=minutes)
+        return prompts.NUDGE_LINES_WITH_MINUTES[n % len(prompts.NUDGE_LINES_WITH_MINUTES)].format(m=length.clamp_minutes(minutes))
     return prompts.NUDGE_LINES[n % len(prompts.NUDGE_LINES)]
 
 
 SHAPE_MIN_TURNS = 5  # 마무리 신호가 없어도 이 횟수부터는 도출 질문으로 자연스럽게 제안 길을 연다
 
 
-_SHAPE_ASKED_RE = re.compile(r"[?？]|5\s*분|10\s*분|오\s*분|십\s*분|몇\s*분")
+_SHAPE_ASKED_RE = re.compile(r"[?？]|\d+\s*분|오\s*분|십\s*분|몇\s*분")
 
 
 def _asked_shape(reply: str) -> bool:
@@ -878,7 +917,7 @@ def _phase_note(state: dict, nudge: str = prompts.NUDGE_LINE) -> str:
     if state.get("ask_shape"):
         return (
             "(이번 턴 진행 안내: 이야기가 한숨 돌리는 지점이다. 직전 말에 먼저 짧게 반응한 뒤, 오늘 어떤 쪽이 제일 편해지면 좋을지"
-            "(몸 풀기·생각 비우기·마음 달래기·잠들기 중 상대 이야기에 맞는 둘쯤)와 얼마나 쉬고 싶은지(짧게 5분, 조금 길게 10분)를 "
+            "(몸 풀기·생각 비우기·마음 달래기·잠들기 중 상대 이야기에 맞는 둘쯤)와 몇 분쯤 쉬고 싶은지(5분부터 60분까지)를 "
             "한 번에 편하게, 두 문장 안으로 묻는다. 이번 턴에는 '명상'이라는 낱말을 쓰지 않고 제안도 하지 않는다. 말투 참고: "
             f'"{prompts.SHAPE_ASK_EXAMPLE}" — 그대로 쓰지 말고 지금 이야기에 맞게 새로 말한다.)'
         )
@@ -1115,13 +1154,36 @@ def build_plan(llm_out: dict, minutes: int | None) -> tuple[dict, dict]:
     if technique not in prompts.TECHNIQUES:
         technique = "breath"
     llm_minutes = llm_out.get("minutes")
-    chosen = minutes if minutes in (5, 10) else (llm_minutes if llm_minutes in (5, 10) else 5)
+    asked = minutes or (llm_minutes if type(llm_minutes) is int and llm_minutes > 0 else 5)
+    chosen = length.clamp_minutes(asked)
     line = agent_guard.sanitize(str(llm_out.get("line") or ""), fallback=_DEFAULT_SUMMARY["line"])[:60]
     title = agent_guard.sanitize(str(llm_out.get("title") or ""), fallback="오늘의 맞춤 명상")[:40]
     summary = {"tags": _clean_tags(llm_out.get("tags")), "line": line, "technique": technique}
     situation = situations.normalize_situation(llm_out.get("situation")) or prompts.DEFAULT_SITUATION
     plan = {"minutes": chosen, "title": title, "situation": situation}
+    if asked > length.MAX_MINUTES:
+        plan["requested_minutes"] = asked
+    if situation == prompts.DEFAULT_SITUATION and llm_out.get("eyes_closed") is False:
+        plan["eyes_open"] = True
     return summary, plan
+
+
+_EYES_STATEMENT_RE = re.compile(r"눈[은을]?\s*(?:못\s*감|감을\s*수\s*(?:가\s*)?없|감으면\s*안|감기\s*(?:힘|어려|곤란))")
+_EYES_NO_RE = re.compile(r"^\s*(?:아니|아뇨|안\s*돼|안돼|못|어려|힘들)")
+
+
+def cannot_close_eyes(transcript: list[dict]) -> bool:
+    """회원이 눈을 감을 수 없다고 했는가 — 직접 말했거나, '눈 감고 있을 수 있나' 질문에 아니라고 답했다."""
+    asked = False
+    for item in transcript:
+        role, text = item.get("role"), str(item.get("text", ""))
+        if role == "ai":
+            asked = "눈" in text and "감" in text and ("?" in text or "？" in text)
+        elif role == "user":
+            if _EYES_STATEMENT_RE.search(text) or (asked and _EYES_NO_RE.match(text)):
+                return True
+            asked = False
+    return False
 
 
 def _crisis_error() -> AiMeditationError:
@@ -1140,7 +1202,7 @@ def make_plan(
     talking → preparing. 준비 중/완료(ready) 상태에서 길이를 바꿔 다시 부르면 새 세대(gen)로 재생성한다.
     SDD-339: 안전 우선(위기·미저장 발화가 있으면 거부), 상태·세대 조건부 단일 enqueue, 실패(failed)에서 재시도 가능.
     """
-    row = get_owned_session(db, user_id, session_id)
+    row = recover_stalled(db, get_owned_session(db, user_id, session_id))
     if row.status == STATUS_STOPPED:
         # 기존 계약 유지 — 안전 종료된 세션의 상태(stopped_safety)는 GET 으로 확인한다.
         raise AiMeditationError(409, "AI_MED_SESSION_CLOSED", "이미 끝난 대화예요.")
@@ -1166,11 +1228,13 @@ def make_plan(
 
     observed_status = row.status
     observed_gen = int(prev_plan.get("gen", 0))
+    if observed_gen >= MAX_GENERATIONS:
+        raise AiMeditationError(409, "AI_MED_REGEN_LIMIT", "이 대화에서는 더 새로 만들 수 없어요.")
     # SDD-341: 버튼으로 고른 길이가 우선, 없으면 대화에서 회원이 말한 길이(5·10분)를 따른다.
-    chosen_minutes = minutes if minutes in (5, 10) else extract_minutes([str(i.get("text", "")) for i in user_items])
+    chosen_minutes = minutes or extract_minutes([str(i.get("text", "")) for i in user_items])
     try:
         llm_out = generate_json(
-            prompts.PLAN_SYSTEM, prompts.plan_user_prompt(transcript, chosen_minutes), max_tokens=512, temperature=0.5
+            prompts.PLAN_SYSTEM, prompts.plan_user_prompt(transcript, length.clamp_minutes(chosen_minutes) if chosen_minutes else None), max_tokens=512, temperature=0.5
         )
     except LLMUnavailableError:
         logger.warning("[ai_meditation] 계획 LLM 실패 — 기본 계획 사용")
@@ -1180,6 +1244,9 @@ def make_plan(
     known = situations.normalize_situation(prev_plan.get("situation"))
     if known:
         plan["situation"] = known
+        plan.pop("eyes_open", None)
+    if plan["situation"] == prompts.DEFAULT_SITUATION and (prev_plan.get("eyes_open") or cannot_close_eyes(transcript)):
+        plan["eyes_open"] = True
 
     # 조건부 갱신 — LLM 호출 동안 다른 요청이 상태·세대를 바꿨다면 최신 상태만 돌려주고 enqueue 하지 않는다.
     from app.models.ai_meditation import AiMeditationSession as _Row
@@ -1237,7 +1304,7 @@ def _is_history_row(row: AiMeditationSession) -> bool:
     """목록에 보일 기록인가 — 계획이 있고 모든 구간 오디오가 저장된 완료 세션."""
     segments = row.segments or []
     plan = row.plan or {}
-    return bool(plan.get("title")) and bool(segments) and all(seg.get("s3_key") for seg in segments)
+    return bool(plan.get("title")) and bool(segments) and all(seg.get("s3_key") or seg.get("state") == "silent" for seg in segments)
 
 
 def _history_item(row: AiMeditationSession) -> dict:
@@ -1313,7 +1380,7 @@ def delete_history_session(db: DBSession, user_id: str | uuid.UUID, session_id: 
     """
     from app.services import storage_service
 
-    row = get_owned_session(db, user_id, session_id)
+    row = recover_stalled(db, get_owned_session(db, user_id, session_id))
     if row.status in (STATUS_TALKING, STATUS_PREPARING):
         raise AiMeditationError(409, "AI_MED_SESSION_BUSY", "진행 중인 명상은 지울 수 없어요.")
     try:
@@ -1336,10 +1403,60 @@ def finish(db: DBSession, user_id: str | uuid.UUID, session_id: str, feeling: st
     row = get_owned_session(db, user_id, session_id)
     if row.status in (STATUS_STOPPED, STATUS_FAILED):
         raise AiMeditationError(409, "AI_MED_SESSION_CLOSED", "이미 끝난 대화예요.")
-    row.status = STATUS_DONE
+    if row.status == STATUS_PREPARING and any(s.get("s3_key") for s in row.segments or []):
+        # 듣다가 마친 경우 — 다시 들을 수 있게 생성은 끝까지 진행하고, 완성되면 태스크가 done 으로 바꾼다.
+        row.plan = {**(row.plan or {}), "finished": True}
+    else:
+        row.status = STATUS_DONE
     row.feeling = (feeling or "").strip()[:40] or None
     row.finished_at = _now()
     db.commit()
+    db.refresh(row)
+    return row
+
+
+# ---------------------------------------------------------------------------
+# SDD-345 — 끊긴 생성 복구
+# ---------------------------------------------------------------------------
+
+
+def _stalled(row: AiMeditationSession) -> bool:
+    """실행 중이던 태스크가 오래 조용한가. 줄에서 기다리는 중(heartbeat 없음)은 끊김이 아니다."""
+    beat = (row.plan or {}).get("heartbeat")
+    if row.status != STATUS_PREPARING or not beat:
+        return False
+    return (_now() - datetime.fromisoformat(beat)).total_seconds() > STALL_SECONDS
+
+
+def recover_stalled(db: DBSession, row: AiMeditationSession) -> AiMeditationSession:
+    """배포 재시작 등으로 죽은 생성 — 한 번만 다시 발행하고, 또 멈추면 만든 만큼으로 마무리한다."""
+    if not _stalled(row):
+        return row
+    from app.tasks import ai_meditation_task as task
+
+    locked = db.query(AiMeditationSession).filter(AiMeditationSession.id == row.id).populate_existing().with_for_update().first()
+    if locked is None or not _stalled(locked):
+        db.rollback()
+        db.refresh(row)
+        return row
+    plan = {**locked.plan, "heartbeat": None}
+    gen = int(plan.get("gen", 0))
+    if plan.get("resumed"):
+        locked.plan = plan
+        db.commit()
+        task.finalize_or_fail(str(locked.id), gen)
+    else:
+        filling = plan.get("stage") == "fill"
+        plan["resumed"] = 1
+        plan.pop("filled_gen" if filling else "claimed_gen", None)
+        locked.plan = plan
+        db.commit()
+        job = task.fill_ai_meditation if filling else task.generate_ai_meditation
+        try:
+            job.apply_async(args=[str(locked.id), gen])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[ai_meditation] 생성 재발행 실패: %s", _failure_reason(exc))
+            task.finalize_or_fail(str(locked.id), gen)
     db.refresh(row)
     return row
 
@@ -1375,13 +1492,13 @@ def presign_audio(s3_key: str) -> str | None:
 
 
 def serialize_session(row: AiMeditationSession) -> dict:
+    from app.tasks.ai_meditation_task import progress_of
+
     segments = []
-    ready = 0
     for seg in row.segments or []:
         key = seg.get("s3_key")
         url = presign_audio(key) if key else None
-        if url:
-            ready += 1
+        silent = seg.get("state") == "silent"
         segments.append(
             {
                 "index": seg.get("index"),
@@ -1389,9 +1506,18 @@ def serialize_session(row: AiMeditationSession) -> dict:
                 "pause_after_s": seg.get("pause_after_s", 0),
                 "audio_url": url,
                 "duration_s": seg.get("duration_s") if url else None,
+                "state": "silent" if silent else "ready" if url else "pending",
+                "section": seg.get("section"),
             }
         )
     plan = row.plan or None
+    progress = progress_of(
+        row.segments or [],
+        minutes=int((plan or {}).get("minutes") or 0),
+        status=row.status,
+        head_done=(plan or {}).get("stage") == "fill",
+        degraded=bool((plan or {}).get("degraded")),
+    )
     return {
         "id": str(row.id),
         "mode": row.mode,
@@ -1399,11 +1525,17 @@ def serialize_session(row: AiMeditationSession) -> dict:
         "started_at": row.started_at,
         "turn_count": row.turn_count or 0,
         "summary": row.summary or None,
-        "plan": ({"minutes": plan.get("minutes"), "title": plan.get("title")} if plan else None),
+        "plan": (
+            {"minutes": plan.get("minutes"), "title": plan.get("title"), "requested_minutes": plan.get("requested_minutes")}
+            if plan
+            else None
+        ),
         "generation": int((plan or {}).get("gen", 0)),
         "opening_line": session_opening_line(row),
         "segments": segments,
         "segments_total": len(segments),
-        "segments_ready": ready,
+        "segments_ready": progress["ready"],
+        "progress": progress,
+        "audio_url_ttl_s": AUDIO_URL_TTL_SEC,
         "feeling": row.feeling,
     }

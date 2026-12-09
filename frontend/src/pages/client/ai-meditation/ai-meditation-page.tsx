@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
+import { useWakeLock } from '../../../hooks/useWakeLock';
 import {
   agreeAiMed, aiMedErrorCode, createAiMedSession, finishAiMed, getAiMedSession, getAiMedStatus, planAiMed, postAiMedMessage,
   type AiMedSession, type AiMedStatusInfo,
@@ -20,6 +21,7 @@ import { TextScreen, TransitionScreen, VoiceScreen, type ChatMessage } from './s
 import { NarrationFailureScreen, PlayerScreen, PrepScreen } from './screens-meditation';
 import { AimLayout, type AimSideInfo } from './aim-layout';
 import { HistoryDetailSheet, ReplayDoneScreen } from './history-ui';
+import type { PlayerState } from '../../../lib/ai-meditation/player';
 import { useAiMedHistory } from './use-ai-med-history';
 import { useLiveVoice, type VoiceControl, type VoiceHandles } from './use-live-voice';
 import { useMeditationPlayer } from './use-meditation-player';
@@ -89,6 +91,9 @@ export default function AiMeditationPage() {
   const finishFailedRef = useRef(false);
   const [pollEpoch, setPollEpoch] = useState(0);
   const genRef = useRef(0);
+  const finishEarlyRef = useRef<() => void>(() => undefined);
+  /** SDD-345: 마무리로 건너뛰어 끝낸 경우 실제로 들은 분. */
+  const [listenedMinutes, setListenedMinutes] = useState<number | null>(null);
   const minutesLock = useRef(false);
   const holdStartRef = useRef<(hold: boolean) => void>(() => undefined);
   const pendingHandles = useRef<VoiceHandles | null>(null);
@@ -369,7 +374,7 @@ export default function AiMeditationPage() {
     }
   }, [session, addMessage, transition, resolveClosed]);
 
-  const changeMinutes = useCallback(async (minutes: 5 | 10): Promise<void> => {
+  const changeMinutes = useCallback(async (minutes: number): Promise<void> => {
     if (!session || minutesLock.current) return;
     minutesLock.current = true;
     setBusy(true);
@@ -382,8 +387,12 @@ export default function AiMeditationPage() {
       setSession(s);
       setPrepNotice(null);
       setPollEpoch((n) => n + 1);
-    } catch {
-      if (mounted.current) { setPrepNotice('길이를 바꾸지 못했어요. 이대로 진행할게요.'); holdStartRef.current(false); }
+    } catch (e) {
+      if (mounted.current) {
+        setPrepNotice(aiMedErrorCode(e) === 'AI_MED_REGEN_LIMIT'
+          ? '이 대화에서는 더 새로 만들 수 없어요. 이대로 진행할게요.' : '길이를 바꾸지 못했어요. 이대로 진행할게요.');
+        holdStartRef.current(false);
+      }
     } finally {
       minutesLock.current = false;
       if (mounted.current) setBusy(false);
@@ -395,17 +404,25 @@ export default function AiMeditationPage() {
     if (gen < genRef.current) return; // 이전 세대의 늦은 응답
     genRef.current = gen;
     setSession(s);
-    if (s.status === 'failed') dispatch({ type: 'ERROR', message: FAILED_MESSAGE });
+    // 듣는 중에 생성이 끊기면 오류 화면 대신 마무리로 이어 간다.
+    if (s.status === 'failed' && stageRef.current === 'playing') finishEarlyRef.current();
+    else if (s.status === 'failed') dispatch({ type: 'ERROR', message: FAILED_MESSAGE });
     else if (s.status === 'stopped_safety') dispatch({ type: 'CRISIS' });
   }, []);
   const polling = flow.stage === 'preparing' || flow.stage === 'playing';
   const { connectionLost } = useSessionPoll(session?.id ?? null, polling, onPolled, pollEpoch * 1000 + (session?.generation ?? 0));
 
-  const onEnded = useCallback(() => dispatch({ type: 'PLAY_ENDED' }), []);
+  const onEnded = useCallback((last: PlayerState) => {
+    const skipped = last.listened !== undefined && last.elapsed - last.listened >= 60;
+    setListenedMinutes(skipped ? Math.max(1, Math.round((last.listened ?? 0) / 60)) : null);
+    dispatch({ type: 'PLAY_ENDED' });
+  }, []);
   const player = useMeditationPlayer(
     session, flow.stage === 'preparing' || flow.stage === 'playing' || flow.stage === 'failed', onEnded,
   );
   holdStartRef.current = player.holdStart;
+  finishEarlyRef.current = player.finishEarly;
+  useWakeLock(flow.stage === 'playing');
   // 낭독 구간 실패는 '낭독을 불러오지 못했어요' 화면으로, 복구되면 재생 화면으로 돌아간다.
   const playerPhase = player.state.phase;
   useEffect(() => {
@@ -453,7 +470,8 @@ export default function AiMeditationPage() {
   const rootStyle = { '--aim-bg': `url(/images/${BG[stage]}.webp)` } as CSSProperties;
   const name = userName?.trim() || '회원';
   // 첫 구간 Blob 을 받아 재생 가능함을 확인한 뒤에만 시작 버튼을 연다.
-  const canStart = player.firstReady;
+  // 긴 명상은 이어진 3분이 준비돼야 연다(서버 판정).
+  const canStart = player.firstReady && (session?.progress?.playable ?? true);
   const prepNoticeText = prepNotice
     ?? (connectionLost ? '연결이 불안정해요. 잠시 뒤에 다시 확인할게요.'
       : player.firstFailed ? '낭독을 준비하지 못했어요. 잠시 뒤에 다시 시도할게요.' : null);
@@ -463,7 +481,7 @@ export default function AiMeditationPage() {
   const side: AimSideInfo = {
     tags: session?.summary?.tags ?? [],
     title: session?.plan?.title,
-    minutes: session?.plan?.minutes === 5 || session?.plan?.minutes === 10 ? session.plan.minutes : undefined,
+    minutes: session?.plan?.minutes,
     stepIndex: playing && segCount > 0 ? Math.min(5, Math.floor((curIdx * 6) / segCount)) : undefined,
     captions: playing && session
       ? { prev: session.segments[curIdx - 1]?.text, current: session.segments[curIdx]?.text, next: session.segments[curIdx + 1]?.text }
@@ -518,7 +536,8 @@ export default function AiMeditationPage() {
     case 'playing':
       body = session ? (
         <PlayerScreen session={session} state={player.state} getLevel={player.getLevel}
-          onToggle={player.toggle} onSkip={player.skip} onClose={goHome} bgm={player.bgm} />
+          onToggle={player.toggle} onSkip={player.skip} onClose={goHome} bgm={player.bgm}
+          onKeepWaiting={player.keepWaiting} onFinishEarly={player.finishEarly} />
       ) : <ErrorScreen message={FAILED_MESSAGE} onRetry={restart} onHome={goHome} />;
       break;
     case 'failed':
@@ -534,7 +553,7 @@ export default function AiMeditationPage() {
           onNew={restart} onHome={goHome} />
       ) : (
         <>
-          <DoneScreen session={session} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }}
+          <DoneScreen session={session} listenedMinutes={listenedMinutes} freeLeft={status?.free_left ?? null} busy={busy} onHome={(f) => { void finishAndHome(f); }}
             saveError={finishError ?? undefined} onLeaveWithoutSave={finishError ? goHome : undefined} />
         </>
       );

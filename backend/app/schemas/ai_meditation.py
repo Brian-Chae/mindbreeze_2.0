@@ -64,7 +64,7 @@ class MessageResponse(BaseModel):
 
 
 class PlanRequest(BaseModel):
-    minutes: Literal[5, 10] | None = None
+    minutes: int | None = Field(None, ge=5, le=60)
     last_turn_id: str | None = Field(None, max_length=64)  # SDD-339: 마지막 회원 발화 저장 확인용
 
 
@@ -81,6 +81,7 @@ class SummaryOut(BaseModel):
 class PlanOut(BaseModel):
     minutes: int
     title: str
+    requested_minutes: int | None = None  # SDD-345: 60분을 넘게 말했을 때의 원래 값
 
 
 class SegmentOut(BaseModel):
@@ -89,6 +90,17 @@ class SegmentOut(BaseModel):
     pause_after_s: float
     audio_url: str | None = None
     duration_s: float | None = None
+    state: Literal["pending", "ready", "silent"] = "pending"
+    section: str | None = None  # SDD-345: intro | middle | closing
+
+
+class ProgressOut(BaseModel):
+    total: int
+    ready: int
+    ready_prefix: int
+    ready_prefix_s: float
+    playable: bool
+    degraded: bool
 
 
 class AiMedSessionResponse(BaseModel):
@@ -104,6 +116,8 @@ class AiMedSessionResponse(BaseModel):
     segments: list[SegmentOut]
     segments_total: int
     segments_ready: int
+    progress: ProgressOut | None = None
+    audio_url_ttl_s: int = 600
     feeling: str | None = None
 
 
