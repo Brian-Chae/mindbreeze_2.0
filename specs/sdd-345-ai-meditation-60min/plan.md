@@ -1,8 +1,7 @@
 # SDD-345 — 구현 계획
 
 - 상태: Stage ② — 구현 보류(`fix/aim-integration-1209` 머지 후 감독 지시)
-- 전제: spec §4.3 점진 생성 + C안. **①②(화면·차감)는 spec §8 확인 후 착수**(T0·F3·F6·T10·F7 이 영향).
-- **T0(실기기 시험)를 가장 먼저.** 통합 머지와 파일이 겹치지 않아 감독 지시가 있으면 선행 가능.
+- 전제: spec §4.3 점진 생성 + C안. 결정은 spec §8 확정(화면 켜짐 / 1회 / 반복 허용).
 
 ## 0. 착수 전
 1. `git fetch && git rebase origin/develop` (통합 머지분 포함 확인: `ai_meditation_situation.py`, `generate_segments`, `build_script_system`, `normalize_loudness`).
@@ -17,8 +16,7 @@
 | BE | `services/ai_meditation_prompts.py`, `ai_meditation_service.py`, `ai_meditation_situation.py`, **신규** `ai_meditation_length.py`, `tasks/ai_meditation_task.py`, `schemas/ai_meditation.py`, `backend/tests/test_ai_meditation_345*.py` |
 | FE | `lib/api/ai-meditation.ts`, `lib/ai-meditation/{transition,flow,player}.ts`, `pages/client/ai-meditation/*`, `frontend/tests/ai-meditation-345*.test.ts(x)` |
 
-- Android(`AndroidManifest.xml`, 전면 서비스 연결)는 FE 트랙 담당.
-- DB 마이그레이션 없음. 서버 배포 설정 변경 없음. **앱 재출시 필요**(APP 창구).
+- DB 마이그레이션 없음. 서버 배포 설정 변경 없음. 네이티브 변경 없음. 앱 반영에는 번들 갱신 출시 필요(APP 창구).
 - 병렬: BE 와 FE 는 §2 계약 고정 후 **병렬 가능**. 각 트랙 안은 순차. 워크트리 분리(`sdd/345-be`, `sdd/345-fe` → `sdd/345-integrate`, PR 1개).
 
 ## 2. 트랙 간 계약
@@ -31,11 +29,6 @@
 
 ## 3. 작업 (TDD: 실패 테스트 먼저)
 
-### 선행
-| T | 내용 | 통과 기준 |
-|---|---|---|
-| T0 | 화면 꺼짐 재생 시험(임시 시험 화면, 커밋하지 않는 코드) — 무음 오디오 연결 방식, 배경음, 네트워크 받기 | iOS 앱·Android 앱·모바일 웹에서 잠금 15분 이상 끊김 없음. 실패하면 중단하고 R2 재설계 보고 |
-
 ### BE
 | T | 내용 | 파일 | 핵심 |
 |---|---|---|---|
@@ -47,7 +40,6 @@
 | T6 | 합성 중복 제거·실패 대체 | `task.run_generation` | 같은 문장은 1회 합성 후 같은 `s3_key` 기록. 실패 처리는 T12 |
 | T7 | 시간 제한·고착 해제 | `task` 데코레이터, `service` | `soft 900/hard 960`, `SoftTimeLimitExceeded` 처리(스레드 풀 `cancel_futures`, spec §5.3). 정지 감지는 T13. 대본 호출 타임아웃 60초(`generate_json` 에 인자) |
 | T8 | 비용 상한·URL 수명 | `service.make_plan`, `presign_audio`, `serialize_session` | 세대 4회 초과 409. TTL 600 유지, `audio_url_expires_at` 응답 |
-| T10 | 무료 차감 | `service`(`_used_count`, `get_status`, `make_plan`, `delete_history_session`), `task` | spec §5.9. 계정 행 잠금 아래 남은 횟수 확인, 실패 시 되돌림, 삭제 때 `charged` 보존 |
 | T11 | 2단계 생성 | `task`(`generate`, 신규 `fill`), `prompts`, `length` | 1차 대본(도입+앵커+마무리) → 자리 M개 저장 → 도입·앵커·마무리 합성 → `fill` 발행. 세대·claim 검사를 `fill` 에도 적용(중복 배달 시 1회). 5·10분은 단일 태스크 |
 | T12 | 구간 실패 대체 | `task` | spec §4.3 1~4단계, `degraded`, `finally` 에서 `pending` 이 남지 않게. `_is_history_row` 가 `silent` 인정 |
 | T13 | 끊긴 생성 재개 | `service`(`get`·`make_plan`·삭제), `task` | 3분 정지 → 1회 재발행(행 잠금으로 중복 방지), 음성 있는 구간 건너뜀. 두 번째 정지는 채움 또는 `failed` |
@@ -59,12 +51,10 @@
 |---|---|---|---|
 | F1 | 타입 확장 | `lib/api`, `transition.ts`, `use-meditation-transition.ts`, `screens-talk.tsx`, `aim-layout.tsx`, `page` | `5\|10` → `number`, 오류 코드 추가 |
 | F2 | 길이 선택 UI | `screens-meditation.tsx`(PrepScreen), css | 칩 5·10·20·30·45·60, 현재 값 선택 표시(표 밖 값은 그 값 칩 추가). `requested_minutes` 안내. 한도 초과 문구. 다시 듣기에서는 숨김. `home-card` 문구 |
-| F3 | 화면 꺼짐 재생 | `player.ts`, `use-meditation-player.ts`, `segment-loader.ts`, `bgm-engine.ts` | `visibilitychange` 일시정지 제거, 쉼=무음 오디오(타이머 제거), 3구간 미리 받기, Media Session. 기존 재생기 테스트 갱신 |
-| F6 | Android 전면 서비스 | `AndroidManifest.xml`, 신규 훅 | 재생 중에만 `mediaPlayback` 서비스·권한. 측정·수업 서비스와 겹칠 때 서로 끄지 않게 |
-| F7 | 무료 차감 표시 | `screens-meditation.tsx`, `flow.ts`(`freeCountLabel`) | "30분 이상은 2회", 1회 남으면 30분 이상 비활성, "남은 N회" |
+| F3 | 화면 켜짐 유지 | `ai-meditation-page.tsx` | `useWakeLock(stage === 'playing')`. `visibilitychange` 일시정지는 유지 |
 | F4 | 재생 중 생성 실패 | `page.onPolled`, `use-meditation-player`, `player.ts` | 재생 중 `failed` 가 와도 오류 화면으로 가지 않음(방어). 마무리 구간이 있으면 그리로 이동 |
 | F8 | 시작 조건·진행 표시 | `screens-meditation.tsx`, `use-meditation-player.ts`, `use-session-poll.ts` | `progress.playable` + 첫 음원 확인 시 시작. "N/M 준비". 여유 180초 이상이면 10초 폴링. 생성 중 마친 뒤 재조회 불필요 |
-| F9 | 따라잡힘 대기 | `player.ts`, `screens-meditation.tsx` | 배경음 유지, 90초 선택·300초 자동 마무리, `silent` 구간은 무음 재생. 대기·침묵에 `ended` 기반 시계 |
+| F9 | 따라잡힘 대기 | `player.ts`, `screens-meditation.tsx` | 배경음 유지, 90초 선택·300초 자동 마무리, `silent` 구간은 오디오 없이 타이머로 쉼(현행 쉼 타이머 재사용) |
 | F10 | 주소 재발급 | `player.ts`, `segment-loader.ts` | 만료 60초 전 갱신 후 받기, 갱신은 동시에 1건, 기존 실패 복구 유지 |
 | F5 | 들은 시간 | `screens-entry.tsx`, `page` | 마침 화면 분 = 재생기 `elapsed` |
 
@@ -76,8 +66,13 @@
 | I3 | verify.md 수동 항목(실 TTS 60분 1회: 생성 시간·용량·실제 길이 기록) — dev 배포는 승인 후 |
 | I4 | summary.md |
 
+### 제외(후속)
+| 항목 | 내용 |
+|---|---|
+| 화면 꺼짐 재생 | 실기기 백그라운드 시험, 무음 오디오 방식 재생기, 잠금 화면 제어 |
+| Android 백그라운드 | `mediaPlayback` 전면 서비스·권한·스토어 신고 |
+
 ## 4. 함정
-- 일시정지·쉼 위치 계산이 무음 오디오의 `currentTime` 기준으로 바뀐다.
 - `ready` 전환 후 폴링이 멈춘다 — URL 수명을 늘리지 않으면 B6 재발.
 - `_is_history_row` 는 모든 구간에 `s3_key` 필요 → 실패 대체 때 빠뜨리면 기록에서 사라짐.
 - 재생기는 인덱스 기반 — 생성 중 구간 수를 줄이거나 순서를 바꾸지 않는다.
