@@ -20,7 +20,7 @@ vi.mock('../src/lib/native-measurement', () => ({
     onUploadProgress: (cb: (p: unknown) => void) => { h.uploadCb = cb; return () => undefined; },
     reconnectBand: async () => true,
     getSnapshot: async () => ({ state: 'CAPTURING', streamId: 'abcdef12-0000-4000-8000-000000000000' }),
-    reclaimJsBand: async () => true, stop: async () => ({ accepted: true }),
+    stop: async () => ({ accepted: true }),
     startForSession: async () => ({}),
   }),
 }));
@@ -44,7 +44,7 @@ describe('uploadPatchFromSnapshot (순수)', () => {
   });
   it('V3 patch → 진단 줄이 확인 전이 아님', () => {
     const p = uploadPatchFromSnapshot(iosSnap() as never)!;
-    const v = deriveConnectionDiagnostics({ path: 'native', status: 'running', code: null, nativeState: 'CAPTURING', streamIdHead: 'abcdef12', restartCount: 0, lastConfirmElapsedMs: 1, nativeFailed: false, socket: 'connected',
+    const v = deriveConnectionDiagnostics({ path: 'native', status: 'running', code: null, nativeState: 'CAPTURING', streamIdHead: 'abcdef12', restartCount: 0, lastConfirmElapsedMs: 1, socket: 'connected',
       upload: { featurePending: p.featurePending, featureAcked: p.featureAcked, rawPending: p.rawPending + p.rawUploading, rawVerified: p.rawVerified }, backlogSinceMs: null, nowMs: 1 });
     for (const c of v.counts) { expect(c.pending).not.toBe(DIAG_UNKNOWN); expect(c.arrived).not.toBe(DIAG_UNKNOWN); }
   });

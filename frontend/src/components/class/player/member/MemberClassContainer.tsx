@@ -40,6 +40,7 @@ import { useNativeMeasurementV2, type NativeDiagnostics } from '../../../../lib/
 import { getNativeMeasurement, isNativeMeasurementAvailable } from '../../../../lib/native-measurement';
 import { Capacitor } from '@capacitor/core';
 import { useBandHold } from '../../../../lib/native-measurement/band-hold';
+import { NativeManualRetryBanner } from './native-manual-retry-banner';
 import { describeNativeStartFailure, isNativeBandOwned } from '../../../../lib/native-measurement/device-status';
 import { applyBandSkipUi, readBandSkip, shouldAutoConnectBand, writeBandSkip } from '../../../../lib/class/flow/band-skip';
 import { toBandReport } from '../../../../lib/measurement-web/band-report';
@@ -249,7 +250,7 @@ export function MemberClassContainer({
     () => toBandReport({ connectionState: band.connectionState, leadOff: band.leadOff, signalQuality: band.signalQuality, battery: band.battery }),
     [band.connectionState, band.leadOff?.ch1, band.leadOff?.ch2, band.signalQuality, band.battery], // eslint-disable-line react-hooks/exhaustive-deps -- leadOff 는 값으로 비교
   );
-  // SDD-284: 네이티브 훅을 먼저 호출해 스트림 확정 실패(nativeFailed)를 웹 훅에 넘긴다(회차 내 web_wasm 단방향 하강)
+  // SDD-284: 네이티브 훅을 먼저 호출한다(SDD-347: 한도 도달 시 웹으로 내려가지 않고 수동 재시도 안내)
   const nativeM = useNativeMeasurementV2({
     v2: v2On, sessionId, participantId, accountId: user?.id ?? null, bandOptIn: bandAuto, eegConsent,
     bandConnected: band.connectionState === 'connected', enabled: connectionsActive,
@@ -268,7 +269,6 @@ export function MemberClassContainer({
     featureAuth: { entryCredential, skipAuth: !isAuthenticated },
     // 코드 입장 게스트는 앱에서도 JS BLE + WASM 로 측정한다(네이티브는 계정 JWT 가 필요)
     guest: !user?.id,
-    nativeFailed: nativeM.nativeFailed,
   });
 
   // native 소유 동안 JS BLE 는 놓였으므로 신호·접촉·연결은 native snapshot 값을 쓴다(없으면 기존 useBand).
@@ -579,7 +579,7 @@ export function MemberClassContainer({
     },
     waitlist: { title: title ?? '클래스', counselorName, startLabel: startedAt ? formatStartLabel(startedAt) : null, notifyByPush: isAuthenticated },
     socketConnected: v2On ? liveV2?.state?.phase === 'READY' : liveSocket.isConnected,
-    diag: { native: nativeM.diagnostics, nativeFailed: nativeM.nativeFailed, webPath: webM.path, webStatus: webM.status, webCode: webM.code },
+    diag: { native: nativeM.diagnostics, webPath: webM.path, webStatus: webM.status, webCode: webM.code },
   };
 
   const controls: ScreenControls = {
@@ -606,6 +606,8 @@ export function MemberClassContainer({
   };
 
   return (
+    <>
+    <NativeManualRetryBanner visible={nativeM.manualRetryNeeded} onRetry={nativeM.manualRetry} />
     <MemberMediaControls
       place={place}
       mode={mode}
@@ -621,6 +623,7 @@ export function MemberClassContainer({
     >
       {(media) => <MemberLiveScreen shared={shared} controls={controls} media={media} />}
     </MemberMediaControls>
+    </>
   );
 }
 
@@ -669,7 +672,7 @@ interface SharedScreenProps {
   waitlist: NonNullable<MemberClassViewProps['waitlist']>;
   socketConnected: boolean;
   /** SDD-284 T4: 연결 진단 원천(훅 반환값) */
-  diag: { native: NativeDiagnostics; nativeFailed: boolean; webPath: string; webStatus: string; webCode: string | null };
+  diag: { native: NativeDiagnostics; webPath: string; webStatus: string; webCode: string | null };
 }
 
 interface ScreenControls {
@@ -728,19 +731,18 @@ function MemberLiveScreen({ shared, controls, media }: MemberLiveScreenProps) {
   const bad = !online || socketBad || rtcBad;
   // SDD-284 T4: 연결 진단. 측정 경로(native / web_wasm)가 있을 때만 만든다 — 밴드 없는 회원은 null.
   const dg = shared.diag;
-  const diagPath = dg.nativeFailed || dg.native.path === 'web_wasm' || dg.webPath === 'web_wasm' ? 'web_wasm' : dg.native.path === 'native' ? 'native' : 'off';
+  const diagPath = dg.native.path === 'web_wasm' || dg.webPath === 'web_wasm' ? 'web_wasm' : dg.native.path === 'native' ? 'native' : 'off';
   const diagSocket: DiagSocketState = !everSocketConnected && !shared.socketConnected ? 'unknown' : socketBad ? 'disconnected' : 'connected';
   const diagUpload = diagPath === 'native' ? dg.native.upload : null; // 웹 경로는 업로드 집계 출처가 달라 섞지 않는다(확인 전)
   const backlogSince = useBacklogSince(diagUpload, shared.nowMs);
   const diagnostics = diagPath === 'off' ? null : deriveConnectionDiagnostics({
     path: diagPath,
     status: diagPath === 'web_wasm' ? (dg.webStatus === 'idle' ? dg.native.status : dg.webStatus) : dg.native.status,
-    code: diagPath === 'web_wasm' && !dg.nativeFailed ? dg.webCode : dg.native.code,
+    code: diagPath === 'web_wasm' ? dg.webCode : dg.native.code,
     nativeState: dg.native.nativeState,
     streamIdHead: dg.native.streamIdHead,
     restartCount: dg.native.restartCount,
     lastConfirmElapsedMs: dg.native.lastConfirmElapsedMs,
-    nativeFailed: dg.nativeFailed,
     socket: diagSocket,
     upload: diagUpload,
     backlogSinceMs: backlogSince,

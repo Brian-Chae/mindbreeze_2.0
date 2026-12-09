@@ -12,7 +12,7 @@
  capture.start (startForSession) → awaitConfirm(≤20s, streamId) → 첫 패킷 감시(≤15s, packets.eeg>0)
         │ 실패(unconfirmed / no_first_packet)
         ▼
- stop(완전 정리) → 3s×2ⁿ 후 새 requestId 로 재시작(최대 3회) → 3회째: 웹 경로(JS BLE) 하강 + 안내
+ stop(완전 정리) → 3s×2ⁿ 후 새 requestId 로 재시작(최대 3회)  → 3회째: 측정 중단 + 안내 + [다시 시도] (웹 하강 없음) → 클릭 시 카운터 초기화 후 재시작
 ```
 ### 원칙
 - `shouldStartNative` 는 플랫폼 구분 없이 "ID 확정(JS 연결·래치·알려진 ID)" 일 때만 true.
@@ -24,13 +24,15 @@
 | 구분 | 파일 | 변경 | 앱 재빌드 |
 |---|---|---|---|
 | 웹 | `frontend/src/lib/measurement-web/use-native-measurement.ts` | `shouldStartNative` iOS 예외 제거, 첫 패킷 감시(`evaluateFirstPacket`) 추가, 단계 보고 호출 | 불필요 |
-| 웹 | `frontend/src/lib/native-measurement/device-status.ts` | `describeNativeStartFailure` 에 새 코드 안내 문구 | 불필요 |
+| 웹 | `frontend/src/lib/native-measurement/device-status.ts` | 새 코드 안내 문구(`NATIVE_MANUAL_RETRY_GUIDE`) | 불필요 |
+| 웹(신규) | `frontend/src/components/class/player/member/native-manual-retry-banner.tsx` | 한도 도달 안내 + [다시 시도] | 불필요 |
+| 웹 | `measurement-path.ts`·`use-web-measurement.ts`·`connection-diagnostics-model.ts`·`MemberClassContainer.tsx`·`native-measurement/index.ts` | 웹 하강 입력(`nativeFailed`)·회수(`reclaimJsBand`)·`web_fallback` 제거, 배너 연결 | 불필요 |
 | 웹(신규) | `frontend/src/lib/class/flow/live-band-gate.ts` | `needsBandGate` 순수 함수 | 불필요 |
 | 웹(신규) | `frontend/src/components/class/flow/member/LiveBandGate.tsx` | 입장 전 점검 래퍼(BandStepContainer 재사용) | 불필요 |
 | 웹(신규) | `frontend/src/lib/native-measurement/stage-report.ts` | 단계 보고 클라이언트 | 불필요 |
 | 웹 | `frontend/src/pages/class/EntryPage.tsx` | live 분기에서 `<LiveBandGate>` 로 MemberClassContainer 감싸기(최소 변경) | 불필요 |
 | 서버 | `backend/app/api/v1/session.py` | `POST /sessions/{id}/native-stage` | - |
-| 서버 | `backend/app/schemas/biosignal.py` | `NativeStageReport` 스키마(허용 단계 enum, 숫자만) | - |
+| 서버 | `backend/app/schemas/biosignal.py` | `NativeStageReport` 스키마(허용 단계 enum: 시작 시도·확정·첫 패킷·점검 + `retry_limit_reached`·`manual_retry_shown`·`manual_retry_clicked`) | - |
 | 서버 | `backend/app/services/biosignal_service.py` | `record_native_stage` (권한 확인 후 구조화 로그만, DB 변경 없음) | - |
 | 테스트 | `frontend/tests/sdd347-*.test.ts(x)`, `backend/tests/test_sdd347_native_stage.py` | 신규 | - |
 
@@ -40,8 +42,8 @@
 ## 3. 마이그레이션
 없음(DB 변경 없음). alembic 헤드 영향 없음.
 
-## 4. 결정 필요
-- 웹 하강(3회 실패 후 JS BLE 경로)은 기존 동작을 유지한다. 대표님이 "하강 대신 안내 후 수동 재시도"를 원하시면 후속.
+## 4. 결정 (확정)
+- **수동 재시도로 확정**(대표님 2026-12-09): 3회 실패 후 웹 경로(JS BLE)로 내려가지 않는다. 측정을 멈추고 안내 + [다시 시도] 버튼. 웹 하강 코드(`descendToWeb`·`nativeFailed`·`reclaimJsBand`·`web_fallback`)는 제거했다.
 
 ## 5. 네이티브 후속(이번 PR 미포함, **앱 재빌드·심사 필요**)
 | # | 항목 | 파일 |

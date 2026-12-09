@@ -11,7 +11,7 @@ import type { MemberClassViewProps } from '../src/components/class/player/member
 
 const base: ConnectionDiagnosticsInput = {
   path: 'native', status: 'running', code: null, nativeState: 'CAPTURING', streamIdHead: 'a1b2c3d4', restartCount: 0, lastConfirmElapsedMs: 3000,
-  nativeFailed: false, socket: 'connected', upload: { featurePending: 0, featureAcked: 31, rawPending: 0, rawVerified: 1 }, backlogSinceMs: null, nowMs: 100_000,
+  socket: 'connected', upload: { featurePending: 0, featureAcked: 31, rawPending: 0, rawVerified: 1 }, backlogSinceMs: null, nowMs: 100_000,
 };
 const FORBIDDEN = ['점수', '종합점수', '좋음', '나쁨', '완료', '보증', '100%'];
 const css = readFileSync(resolve(__dirname, '../src/components/class/player/member/member-player.css'), 'utf8');

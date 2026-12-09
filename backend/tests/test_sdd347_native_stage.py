@@ -10,7 +10,7 @@ def _post(c, body):
     return c["client"].post(f"/api/v1/sessions/{c['sid']}/native-stage", json=body)
 
 
-@pytest.mark.parametrize("stage", ["start_attempt", "stream_confirmed", "first_packet", "no_first_packet", "gate_shown", "gate_connected", "gate_skipped"])
+@pytest.mark.parametrize("stage", ["start_attempt", "stream_confirmed", "first_packet", "no_first_packet", "gate_shown", "gate_connected", "gate_skipped", "retry_limit_reached", "manual_retry_shown", "manual_retry_clicked"])
 def test_유효_단계는_200과_로그(ctx, stage, caplog):  # noqa: F811
     with caplog.at_level(logging.INFO):
         res = _post(ctx, {"participant_id": ctx["pid"], "stage": stage, "platform": "ios"})

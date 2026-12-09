@@ -11,7 +11,7 @@ import {
 
 const base: ConnectionDiagnosticsInput = {
   path: 'native', status: 'running', code: null, nativeState: 'CAPTURING', streamIdHead: 'a1b2c3d4', restartCount: 0, lastConfirmElapsedMs: 3000,
-  nativeFailed: false, socket: 'connected', upload: { featurePending: 0, featureAcked: 248, rawPending: 0, rawVerified: 12 }, backlogSinceMs: null, nowMs: 100_000,
+  socket: 'connected', upload: { featurePending: 0, featureAcked: 248, rawPending: 0, rawVerified: 12 }, backlogSinceMs: null, nowMs: 100_000,
 };
 const mk = (o: Partial<ConnectionDiagnosticsInput>): ConnectionDiagnosticsInput => ({ ...base, ...o });
 const FORBIDDEN = ['점수', '종합점수', '좋음', '나쁨', '완료', '보증', '100%'];
@@ -50,10 +50,9 @@ describe('상태 판정 6종', () => {
     const atLimit = { featurePending: DIAG_BACKLOG_FEATURE_PENDING, featureAcked: 0, rawPending: DIAG_BACKLOG_RAW_PENDING, rawVerified: 0 };
     expect(deriveConnectionDiagnostics(mk({ upload: atLimit, backlogSinceMs: 0 })).kind).toBe('normal');
   });
-  it('웹 경로 전환됨', () => {
-    const v = deriveConnectionDiagnostics(mk({ path: 'web_wasm', nativeFailed: true, status: 'failed', code: 'native_stream_unconfirmed' }));
-    expect(v.kind).toBe('web_fallback'); expect(v.alerts[0].text).toContain('웹 경로로 전환했어요');
-    expect(v.rows.some((r) => r.key === 'nativeState')).toBe(false);
+  it('SDD-347: 네이티브 시작이 멈춘 상태(수동 재시도 대기)는 웹 전환이 아니라 시작 멈춤으로 보인다', () => {
+    const v = deriveConnectionDiagnostics(mk({ status: 'failed', code: 'native_no_first_packet', restartCount: 3 }));
+    expect(v.kind).toBe('start_stalled'); expect(v.alerts[0].text).toContain('측정 시작이 멈췄어요');
   });
   it('복구 중 — 재시작 진행', () => {
     const v = deriveConnectionDiagnostics(mk({ status: 'starting', code: 'native_stream_lost', restartCount: 4, streamIdHead: null }));
@@ -106,7 +105,7 @@ describe('용어·금지 표현', () => {
       mk({ status: 'starting', lastConfirmElapsedMs: 24_000, restartCount: 2, streamIdHead: null }),
       mk({ socket: 'disconnected' }),
       mk({ upload: { featurePending: 99, featureAcked: 1, rawPending: 9, rawVerified: 1 }, backlogSinceMs: 0 }),
-      mk({ path: 'web_wasm', nativeFailed: true, status: 'failed' }),
+      mk({ status: 'failed', code: 'native_no_first_packet', restartCount: 3 }),
       mk({ status: 'starting', code: 'native_stream_lost', restartCount: 3, streamIdHead: null }),
     ];
     for (const i of inputs) {
