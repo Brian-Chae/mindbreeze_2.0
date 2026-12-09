@@ -84,3 +84,20 @@ dry-run·apply 모두 앞부분에 출력: 임시 쪽 band serial(session_band_d
 3. 정다은 매핑은 추정 — dry-run 출력의 시각 비교로 사람이 승인해야 함.
 4. 리포트 자동 발송: 위 §6. 스크립트는 막지만, 이관 직후 서비스 쪽 sweep(`sweep_biosignal_orphans_cron`, `sweep_stale_reports_cron`)이 먼저 리포트를 재생성/승인하면 발송이 날 수 있음 → 이관과 재발행을 같은 작업창에서 연달아 실행.
 5. 로컬 시험은 SQLite. PG 부분 인덱스·락 동작은 동일 SQL이지만 PG 실제 확인은 못 함(운영 전 스테이징 PG에서 dry-run 권장).
+
+## 9. PG 전용 제약 점검 (2026-12-09 추가, 운영 실측 반영)
+
+운영 PostgreSQL 에서 `biosignal_manifest_revisions` UPDATE 가 불변 트리거로 실패(전체 롤백, 운영 변경 0). SQLite 시험에서는 못 잡는 종류라 `models.__table_args__`·`alembic/versions` 를 다시 훑었다.
+
+| 대상 | 종류 | 근거 | 이관 영향 | 처리 |
+|---|---|---|---|---|
+| biosignal_manifest_revisions | **BEFORE UPDATE 트리거** `trg_biosignal_manifest_revisions_immutable` | alembic `e036a0244003` | participant_id UPDATE 가 예외로 막힘 | apply 트랜잭션 안에서 해당 UPDATE 직전 `DISABLE TRIGGER`, 직후 `ENABLE TRIGGER`(같은 트랜잭션 → 롤백 시 자동 복원). 커밋 직전 `pg_trigger.tgenabled='O'` 검증, 아니면 롤백·중단. SQLite 는 분기로 건너뜀 |
+| class_attendance_events / class_guest_merges / class_member_consent_events | append-only 트리거(UPDATE/DELETE 차단) | alembic `e036a0000057` | 이관 대상 아님(출석은 실제 쪽 유지) | 건드리지 않음 |
+| capture_stream | 부분 유니크 인덱스(active 1개/참가자) + uq(participant, generation) | 모델 | 이관 stream 의 generation 재부여·실제 active 를 superseded 로 닫아 만족 | 구현·SQLite 시험 완료. PG 동작은 `--rollback-after` 로 확인 |
+| eeg_raw_chunks | CHECK `ck_eeg_raw_v2_participant`(participant_id NOT NULL), 부분 유니크(chunk_alias), `NOT VALID` CHECK 추가분 | 모델·alembic `e036a0244001` | UPDATE 후에도 pid NOT NULL 이라 통과. UPDATE 시 CHECK 재평가 | 위험 낮음, `--rollback-after` 로 확인 |
+| biosignal_artifacts | CHECK(kind/status/counts), 표현식 유니크 `uq_biosignal_artifact_slot`(COALESCE) | 모델·alembic `e036a0244002` | 사전검사에서 alias·slot 겹침 확인(정규화 중복은 §3 보강 규칙: 동일하면 삭제) | 구현 완료 |
+| eeg_feature_windows | 부분 유니크(play_group NULL) | 모델 | 실제 쪽 0건 → 충돌 없음 | 사전검사 |
+| 모든 측정 테이블 | FK → session_participants `ON DELETE CASCADE` | 모델 | 참가자 행을 지우지 않으므로 무영향 | – |
+| DDL 권한 | `ALTER TABLE … DISABLE TRIGGER` 는 테이블 소유자(또는 superuser) 필요, ACCESS EXCLUSIVE 락 | PG | 운영 DB 접속 계정 권한 확인 필요 | `--rollback-after` 로 사전 확인 |
+
+`--rollback-after`: 백업 저장 → 전 과정·사후 검증(트리거 상태 포함)까지 실행 → 무조건 롤백. 운영에서 영구 변경 없이 실제 apply 경로를 시험할 수 있다. 단 같은 트랜잭션 동안 대상 테이블 행·`biosignal_manifest_revisions` 락이 걸리므로 클래스 진행 중이 아닐 때 실행.

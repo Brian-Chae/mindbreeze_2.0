@@ -25,7 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, text, func, select, update
 from sqlalchemy.orm import Session as DBSession
 
 from app.core.database import Base
@@ -289,6 +289,24 @@ def _backup(db: DBSession, plan: Plan, backup_dir: Path) -> Path:
     return path
 
 
+# PG 전용: manifest revision 은 UPDATE 불변 트리거가 있다(alembic e036a0244003). 같은 트랜잭션에서만 잠시 끈다.
+IMMUTABLE_TRIGGER = ("biosignal_manifest_revisions", "trg_biosignal_manifest_revisions_immutable")
+
+
+def _is_pg(db: DBSession) -> bool:
+    return db.get_bind().dialect.name == "postgresql"
+
+
+def _verify_trigger_enabled(db: DBSession) -> None:
+    """커밋 전 마지막 검사: 불변 트리거가 활성('O')이어야 한다(PG 에서만)."""
+    if not _is_pg(db):
+        return
+    state = db.execute(text("SELECT tgenabled FROM pg_trigger WHERE tgname = :n AND tgrelid = CAST(:t AS regclass)"),
+                       {"n": IMMUTABLE_TRIGGER[1], "t": IMMUTABLE_TRIGGER[0]}).scalar()
+    if state != "O":
+        raise MigrationError(f"검증 실패: 트리거 {IMMUTABLE_TRIGGER[1]} 상태={state!r} (활성 'O' 이어야 함)")
+
+
 def _apply_moves(db: DBSession, plan: Plan) -> dict[str, int]:
     sid, src, dst = plan.session_id, plan.src.id, plan.dst.id
     dst_user = plan.dst.user_id
@@ -303,7 +321,14 @@ def _apply_moves(db: DBSession, plan: Plan) -> dict[str, int]:
         values: dict[str, Any] = {"participant_id": dst}
         if spec.set_user_id:
             values["user_id"] = dst_user
-        res = db.execute(update(m).where(m.session_id == sid, m.participant_id == src).values(**values))
+        guard = _is_pg(db) and m.__tablename__ == IMMUTABLE_TRIGGER[0]
+        if guard:  # 같은 트랜잭션 안에서만 끈다 → 롤백 시 자동 복원
+            db.execute(text(f"ALTER TABLE {IMMUTABLE_TRIGGER[0]} DISABLE TRIGGER {IMMUTABLE_TRIGGER[1]}"))
+        try:
+            res = db.execute(update(m).where(m.session_id == sid, m.participant_id == src).values(**values))
+        finally:
+            if guard:
+                db.execute(text(f"ALTER TABLE {IMMUTABLE_TRIGGER[0]} ENABLE TRIGGER {IMMUTABLE_TRIGGER[1]}"))
         moved[m.__tablename__] = res.rowcount or 0
 
     # capture_stream — 제약: uq(participant_id, generation), 참가자당 active 1개. 삭제 없이 보존.
@@ -367,6 +392,7 @@ def _apply_moves(db: DBSession, plan: Plan) -> dict[str, int]:
 
 
 def _verify(db: DBSession, plan: Plan, moved: dict[str, int]) -> None:
+    _verify_trigger_enabled(db)
     sid, src, dst = plan.session_id, plan.src.id, plan.dst.id
     for name, (t, r) in plan.counts.items():
         model = next((s.model for s in MOVE_SPECS if s.model.__tablename__ == name), None) or \
@@ -389,7 +415,7 @@ def _verify(db: DBSession, plan: Plan, moved: dict[str, int]) -> None:
 
 
 def run(db: DBSession, sid: uuid.UUID, src_id: uuid.UUID, dst_id: uuid.UUID, *, apply: bool,
-        backup_dir: Path | None = None, expect_serial: str | None = None,
+        backup_dir: Path | None = None, expect_serial: str | None = None, rollback_after: bool = False,
         out: Callable[[str], None] = print) -> dict[str, Any]:
     plan = build_plan(db, sid, src_id, dst_id, expect_serial)
     for line in judgement_info(db, plan):
@@ -412,6 +438,11 @@ def run(db: DBSession, sid: uuid.UUID, src_id: uuid.UUID, dst_id: uuid.UUID, *, 
     try:
         moved = _apply_moves(db, plan)
         _verify(db, plan, moved)
+        if rollback_after:  # 시험 실행: 전 과정·검증을 마친 뒤 무조건 롤백(영구 변경 없음)
+            db.rollback()
+            out("--rollback-after: 모든 단계·검증 통과, 롤백함(DB 변경 없음). 이동 건수: " + json.dumps(moved, ensure_ascii=False))
+            result.update(rolled_back=True, moved=moved, backup=str(backup_path))
+            return result
         db.commit()
     except Exception:
         db.rollback()
@@ -428,6 +459,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--to-participant", required=True, help="실제 participant id")
     p.add_argument("--apply", action="store_true", help="실제로 이관(기본은 드라이런)")
     p.add_argument("--backup-dir", help="--apply 시 백업 JSON 저장 디렉터리")
+    p.add_argument("--rollback-after", action="store_true", help="--apply 의 전 과정과 검증을 실행한 뒤 항상 롤백(백업은 저장)")
     p.add_argument("--expect-serial", help="임시 쪽 band serial 이 이것이 아니면 중단")
     a = p.parse_args(argv)
 
@@ -435,7 +467,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     db = SessionLocal()
     try:
         run(db, uuid.UUID(a.session), uuid.UUID(a.from_participant), uuid.UUID(a.to_participant),
-            apply=a.apply, backup_dir=Path(a.backup_dir) if a.backup_dir else None, expect_serial=a.expect_serial)
+            apply=a.apply, backup_dir=Path(a.backup_dir) if a.backup_dir else None, expect_serial=a.expect_serial,
+            rollback_after=a.rollback_after)
     except MigrationError as exc:
         print(f"중단: {exc}", file=sys.stderr)
         return 2

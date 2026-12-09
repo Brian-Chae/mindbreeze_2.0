@@ -303,3 +303,39 @@ def test_normalization_with_different_checksum_still_aborts(db, world, tmp_path)
     with pytest.raises(mv.MigrationError):
         mv.run(db, w["sid"], w["T"], w["R"], apply=True, backup_dir=tmp_path, out=lambda s: None)
     assert _cnt(db, BiosignalArtifact, w["T"]) == 2
+
+
+def test_rollback_after_runs_everything_then_reverts(db, world, tmp_path):
+    w = world
+    res = mv.run(db, w["sid"], w["T"], w["R"], apply=True, rollback_after=True, backup_dir=tmp_path, out=lambda s: None)
+    assert res["rolled_back"] and res["applied"] is False and res["moved"]["eeg_feature_windows"] == 35
+    assert _cnt(db, EEGFeatureWindow, w["T"]) == 35 and _cnt(db, EEGFeatureWindow, w["R"]) == 0
+    assert db.scalar(select(SessionIngestExpected.feature).where(SessionIngestExpected.participant_id == w["R"])) == 999
+    assert list(tmp_path.glob("ops-move-*.json"))
+
+
+def test_pg_trigger_disabled_only_around_manifest_update_and_checked(db, world, tmp_path, monkeypatch):
+    """PG 분기 모사: DDL 순서(DISABLE → UPDATE → ENABLE)와 말미 tgenabled 검증을 SQL 기록으로 확인한다."""
+    w = world
+    log = []
+    real_execute = db.execute
+
+    def spy(stmt, *a, **k):
+        sql = str(stmt)
+        if "pg_trigger" in sql:
+            log.append("CHECK")
+            return type("R", (), {"scalar": lambda self: "O"})()
+        if sql.startswith("ALTER TABLE"):
+            log.append(sql.split()[4] + " " + sql.split()[5])  # DISABLE/ENABLE TRIGGER name → "DISABLE TRIGGER"
+            log[-1] = sql.split()[3] + " " + sql.split()[5]
+            return None
+        if sql.startswith("UPDATE biosignal_manifest_revisions"):
+            log.append("UPDATE-manifest")
+        return real_execute(stmt, *a, **k)
+
+    monkeypatch.setattr(mv, "_is_pg", lambda d: True)
+    monkeypatch.setattr(db, "execute", spy)
+    mv.run(db, w["sid"], w["T"], w["R"], apply=True, rollback_after=True, backup_dir=tmp_path, out=lambda s: None)
+    assert log[:3] == ["DISABLE trg_biosignal_manifest_revisions_immutable", "UPDATE-manifest",
+                       "ENABLE trg_biosignal_manifest_revisions_immutable"], log
+    assert log[-1] == "CHECK"
