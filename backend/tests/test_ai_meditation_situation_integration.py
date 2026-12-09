@@ -111,3 +111,38 @@ def test_낭독_스타일은_톤만_담는다(voice):
     for word in ("eye", "sit", "lie", "lying", "driv", "walk", "posture", "sleep"):
         assert word not in style.split() and f" {word}" not in style
     assert not any("가" <= c <= "힣" for c in style)
+
+
+# ── 12/9 추가 결정: 초반 두 질문(눈 감기 가능 · 원하는 길이) ──
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_초반_두_질문_지시(live):
+    system = prompts.build_chat_system(live=live)
+    assert prompts.EYES_ASK_EXAMPLE in system and prompts.LENGTH_ASK_EXAMPLE in system
+    for must in (
+        "눈을 감고 편안하게 혼자 있을 수 있는",  # ①
+        "몇 분",  # ②
+        "어떤 상황인지 한 번만",  # 아니요 → 후속 1회 (Q3)
+        "후속 질문 없이",  # 예 → 그대로 진행 (Q1·Q2)
+        "다시 묻지 않는다",  # 이미 말함 (Q2·Q4·Q5)
+        "지금은 5분이나 10분으로",  # Q6
+        "길이는 한 번에 5분 또는 10분이다",  # SDD-345 전까지 유지
+    ):
+        assert must in system, must
+    assert "어디서 무엇을 하는 중인지" not in system
+
+
+def test_계획_프롬프트의_눈_감기_답_해석():
+    assert "눈을 감고 편안하게 있을 수 있다고" in prompts.PLAN_SYSTEM
+
+
+@pytest.mark.parametrize("question", ["EYES_ASK_EXAMPLE", "LENGTH_ASK_EXAMPLE"])
+def test_초반_질문은_제안으로_판정되지_않고_그대로_전달(client, question):
+    line = getattr(prompts, question)
+    assert "명상" not in line and not svc._looks_like_offer(line)
+    m = _member_consented(client, f"aimint-q-{uuid.uuid4().hex[:8]}@test.com")
+    sid = _create(client, m["h"], {"mode": "text"}).json()["id"]
+    with patch.object(svc, "_generate_text", return_value=line):
+        said = client.post(f"{BASE}/sessions/{sid}/messages", json={"text": "오늘 좀 피곤해"}, headers=m["h"]).json()
+    assert said["reply"] == line
