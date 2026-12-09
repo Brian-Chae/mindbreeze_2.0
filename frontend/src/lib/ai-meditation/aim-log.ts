@@ -11,7 +11,13 @@ export type AimNarrationEvent = {
   reason: 'http' | 'media' | 'network' | 'gesture';
   result: 'error' | 'recovered' | 'paused';
 };
-export type AimLogEvent = AimTransitionEvent | AimNarrationEvent;
+export type AimMicEvent = {
+  event: 'mic';
+  stage: 'open' | 'start';
+  /** 오류 이름만(예: NotAllowedError). 장치 라벨·ID·메시지는 넣지 않는다. */
+  name: string;
+};
+export type AimLogEvent = AimTransitionEvent | AimNarrationEvent | AimMicEvent;
 
 export function aimLog(payload: AimLogEvent): void {
   // dev 배포는 `vite build --mode dev` 라 DEV 가 false 다 — MODE 로도 판정한다(prod 빌드는 둘 다 아님).

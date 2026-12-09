@@ -2,6 +2,8 @@
 // 흐름: 임시 토큰 → WebSocket → setup → setupComplete → (AI 먼저 말하기 + 마이크 스트리밍).
 // 서버 계약(토큰 발급·발화 저장)은 호출부(onTurn/getToken)가 맡고, 이 클래스는 소켓·오디오만 다룬다.
 import type { AiMedLiveToken } from '../api/ai-meditation';
+import { aimLog } from './aim-log';
+import { micErrorName } from './mic-error';
 import { base64FromBytes } from './pcm';
 import { hasRefusalMarker, isConsentUtterance, isDirectStartRequest, isMeditationOffer } from './flow';
 import {
@@ -323,7 +325,8 @@ export class LiveClient {
       try {
         await this.o.mic.start((pcm) => this.sendAudio(pcm));
         this.micStarted = true;
-      } catch {
+      } catch (e) {
+        aimLog({ event: 'mic', stage: 'start', name: micErrorName(e) });
         this.fail('mic');
         return;
       }

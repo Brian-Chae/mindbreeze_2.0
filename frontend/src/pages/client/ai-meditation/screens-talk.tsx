@@ -11,12 +11,13 @@ export function VoiceScreen(props: {
   const { voice } = props;
   const connecting = voice.status === 'connecting';
   const failed = voice.status === 'failed';
+  const failText = voice.failReason === 'mic' ? '마이크를 쓸 수 없어요' : '연결이 끊겼어요';
   const speaking = voice.speaker === 'speak' && voice.status === 'live';
   const mode = speaking ? 'speak' : 'listen';
   const stateClass = connecting || voice.status === 'ended' || failed ? 'wait' : speaking ? 'speak' : 'listen';
   const stateLabel = connecting ? '연결하고 있어요'
     : voice.status === 'ended' ? '대화를 마쳤어요'
-      : failed ? '연결이 끊겼어요'
+      : failed ? failText
         : voice.muted ? '마이크가 꺼져 있어요'
           : speaking ? '이야기하는 중' : '듣고 있어요';
   const micLabel = voice.muted ? '마이크 켜기' : speaking ? 'AI가 말하는 중' : '말해 주세요';
@@ -40,7 +41,7 @@ export function VoiceScreen(props: {
         <div className="aim-dock aim-dock--voice">
           {failed && (
             <div className="aim-fail" role="alert">
-              <p>연결이 끊겼어요. 글로 이어서 이야기할 수 있어요.</p>
+              <p>{failText}. 글로 이어서 이야기할 수 있어요.</p>
               <button type="button" className="aim-ghost" onClick={props.onText} disabled={props.busy}>글로 이어가기</button>
             </div>
           )}

@@ -238,15 +238,17 @@ describe('QA338-35 오류·위기 화면', () => {
 });
 
 describe('QA338-36 마이크', () => {
-  it('마이크 거부 → 글 세션으로 열고 안내한다(음성 세션을 만들지 않는다)', async () => {
+  it('마이크 거부 → 시작 화면에 남고, 글로 하기를 고를 때만 글 세션을 연다', async () => {
     m.micOpen.mockRejectedValue(new Error('denied'));
     m.api.createAiMedSession.mockResolvedValue(sessionBase);
     await mount();
     await click('말로 시작하기');
+    expect(m.api.createAiMedSession).not.toHaveBeenCalled();
+    expect(stage()).toBe('start');
+    await click('글로 하기');
     expect(m.api.createAiMedSession).toHaveBeenCalledTimes(1);
     expect(m.api.createAiMedSession).toHaveBeenCalledWith('text');
     expect(stage()).toBe('text');
-    expect(container.textContent).toContain('마이크를 쓸 수 없어서 글로 이야기해요');
   });
 });
 

@@ -116,6 +116,7 @@ canvas.aim-pf{position:absolute;left:50%;top:var(--aim-center);transform:transla
 .aim-root .aim-credit{font-size:11.5px;line-height:1.5;color:var(--aim-muted);margin:4px 0 0}
 .aim-root .aim-credit a{color:var(--aim-lav);text-decoration:underline}
 .aim-root .aim-notice{margin:0;padding:10px 14px;border-radius:16px;background:#2b2236;border:1px solid #D2AEFC66;color:var(--aim-lav);font-size:13px;line-height:1.5;flex:none;text-align:left}
+.aim-root .aim-bot--row>.aim-notice{flex:1 0 100%;min-width:0;word-break:keep-all}
 
 /* ② 음성 */
 .aim-root .aim-state{width:max-content;max-width:100%;margin:0 auto 10px;padding:6px 14px;border-radius:9999px;background:#1a232ab3;font-size:15px;display:flex;gap:8px;justify-content:center;align-items:center}
