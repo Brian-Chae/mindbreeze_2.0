@@ -21,6 +21,8 @@ export interface AiMedSummary {
 export interface AiMedPlan {
   minutes: number;
   title: string;
+  /** SDD-345: 60분을 넘게 말했을 때의 원래 값. */
+  requested_minutes?: number | null;
 }
 
 export interface AiMedSegment {
@@ -29,6 +31,19 @@ export interface AiMedSegment {
   pause_after_s: number;
   audio_url: string | null;
   duration_s: number | null;
+  /** SDD-345: silent 는 음원 없이 쉼만 두는 대체 구간. */
+  state?: 'pending' | 'ready' | 'silent';
+  section?: 'intro' | 'middle' | 'closing' | null;
+}
+
+/** SDD-345: 점진 생성 진행 상태. */
+export interface AiMedProgress {
+  total: number;
+  ready: number;
+  ready_prefix: number;
+  ready_prefix_s: number;
+  playable: boolean;
+  degraded: boolean;
 }
 
 export interface AiMedSession {
@@ -42,6 +57,8 @@ export interface AiMedSession {
   segments: AiMedSegment[];
   segments_total: number;
   segments_ready: number;
+  progress?: AiMedProgress | null;
+  audio_url_ttl_s?: number;
   feeling: string | null;
   /** SDD-339: 생성 세대(5↔10분 재생성마다 증가). 서버가 안 내려주면 undefined → 0 취급. */
   generation?: number;
@@ -87,12 +104,13 @@ export type AiMedErrorCode =
   | 'AI_MED_CRISIS'
   | 'AI_MED_TURN_PENDING'
   | 'AI_MED_SESSION_BUSY'
-  | 'AI_MED_DELETE_FAILED';
+  | 'AI_MED_DELETE_FAILED'
+  | 'AI_MED_REGEN_LIMIT';
 
 const KNOWN_CODES: readonly string[] = [
   'AI_MEDITATION_DISABLED', 'AI_MED_CONSENT_REQUIRED', 'AI_MED_FREE_LIMIT', 'AI_MED_TOKEN_LIMIT',
   'AI_MED_MODE_MISMATCH', 'AI_MED_SESSION_CLOSED', 'AI_MED_EMPTY_TALK', 'AI_MED_LLM_UNAVAILABLE',
-  'AI_MED_CRISIS', 'AI_MED_TURN_PENDING', 'AI_MED_SESSION_BUSY', 'AI_MED_DELETE_FAILED',
+  'AI_MED_CRISIS', 'AI_MED_TURN_PENDING', 'AI_MED_SESSION_BUSY', 'AI_MED_DELETE_FAILED', 'AI_MED_REGEN_LIMIT',
 ];
 
 /** ApiError 에서 detail.code 를 꺼낸다(없거나 모르는 값이면 null). */
@@ -143,7 +161,7 @@ export const postAiMedUtterances = (id: string, items: AiMedUtterance[], turnId?
 export const postAiMedMessage = (id: string, text: string) =>
   apiClient.post<AiMedMessageResult>(`${BASE}/sessions/${encodeURIComponent(id)}/messages`, { text });
 /** lastTurnId: 마지막으로 저장된 대화 턴의 멱등 키 — 서버가 저장 누락(AI_MED_TURN_PENDING)을 막는 데 쓴다. */
-export const planAiMed = (id: string, minutes?: 5 | 10, lastTurnId?: string) =>
+export const planAiMed = (id: string, minutes?: number, lastTurnId?: string) =>
   apiClient.post<AiMedSession>(
     `${BASE}/sessions/${encodeURIComponent(id)}/plan`,
     { ...(minutes ? { minutes } : {}), ...(lastTurnId ? { last_turn_id: lastTurnId } : {}) },

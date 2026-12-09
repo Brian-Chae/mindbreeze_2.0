@@ -6,9 +6,11 @@ import { Icon } from './icons';
 import type { BgmControls } from './use-meditation-player';
 import { WaveCanvas } from './wave-canvas';
 
+const LENGTH_CHOICES = [5, 10, 20, 30, 45, 60];
+
 export function PrepScreen(props: {
   session: AiMedSession; canStart: boolean; busy: boolean; notice: string | null;
-  onStart: () => void; onChangeMinutes: (minutes: 5 | 10) => void; onClose: () => void;
+  onStart: () => void; onChangeMinutes: (minutes: number) => void; onClose: () => void;
   /** SDD-343: 저장된 명상 다시 듣기 — 만드는 중 문구·길이 변경 버튼을 숨긴다. */
   replay?: boolean;
 }) {
@@ -17,7 +19,8 @@ export function PrepScreen(props: {
   const minutes = session.plan?.minutes ?? 10;
   const total = Math.max(session.segments_total, 1);
   const pct = session.segments_total > 0 ? Math.min(100, Math.round((session.segments_ready / total) * 100)) : 8;
-  const other: 5 | 10 = minutes === 5 ? 10 : 5;
+  const choices = [...new Set([...LENGTH_CHOICES, minutes])].sort((a, b) => a - b);
+  const requested = session.plan?.requested_minutes;
   return (
     <>
       <div className="aim-scrim aim-scrim--prep" />
@@ -32,19 +35,24 @@ export function PrepScreen(props: {
         </div>
         <div className="aim-prep-bot">
           {props.notice && <p className="aim-notice" role="status">{props.notice}</p>}
+          {!props.replay && requested && requested > minutes ? <p className="aim-notice">한 번에 60분까지라 {minutes}분으로 만들었어요</p> : null}
           <div className="aim-mk">
             <div className="aim-mk-row"><b>{session.plan?.title ?? '맞춤 명상'} · {minutes}분</b>
               <span>{props.canStart ? '들을 준비가 됐어요' : '잠시만 기다려 주세요'}</span></div>
             <div className="aim-mk-bar"><i style={{ width: `${pct}%` }} /></div>
-            <p>{props.canStart ? (props.replay ? '저장해 둔 명상이에요' : '남은 부분은 듣는 동안 이어서 준비해요') : (props.replay ? '불러오는 중' : '명상 구성 중')}</p>
+            <p>{props.canStart ? (props.replay ? '저장해 둔 명상이에요' : '남은 부분은 듣는 동안 이어서 준비해요') : (props.replay ? '불러오는 중' : '명상 구성 중')}
+              {!props.replay && session.segments_total > 0 ? ` · ${session.segments_ready}/${session.segments_total} 준비` : ''}</p>
           </div>
+          {!props.replay && (
+            <div className="aim-len" role="group" aria-label="명상 길이">
+              {choices.map((m) => (
+                <button key={m} type="button" className="aim-snd-chip" aria-pressed={m === minutes} disabled={props.busy}
+                  onClick={() => { if (m !== minutes) props.onChangeMinutes(m); }}>{m}분</button>
+              ))}
+            </div>
+          )}
           <div className="aim-prep-bot--row">
             <button type="button" className="aim-cta" onClick={props.onStart} disabled={!props.canStart || props.busy}><b aria-hidden="true"><Icon name="play" small /></b>{props.canStart ? '명상 시작' : '준비하고 있어요'}</button>
-            {!props.replay && (
-              <button type="button" className="aim-ghost aim-ghost--sm" onClick={() => props.onChangeMinutes(other)} disabled={props.busy}>
-                {other === 5 ? '5분으로 줄이기' : '10분으로 늘리기'}
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -55,6 +63,7 @@ export function PrepScreen(props: {
 export function PlayerScreen(props: {
   session: AiMedSession; state: PlayerState; getLevel: () => number;
   onToggle: () => void; onSkip: (d: -1 | 1) => void; onClose: () => void;
+  onKeepWaiting?: () => void; onFinishEarly?: () => void;
   /** 배경음 음량·음원 조절(없으면 버튼을 숨긴다). */
   bgm?: BgmControls;
 }) {
@@ -98,6 +107,12 @@ export function PlayerScreen(props: {
             <div className="aim-time"><span>{formatClock(state.elapsed)}</span><span aria-hidden="true">/</span><span>{formatClock(state.total)}</span></div>
           </div>
           {waiting && <p className="aim-waiting" role="status">다음 부분을 준비하고 있어요</p>}
+          {waiting && state.waitingLong && (
+            <div className="aim-len">
+              <button type="button" className="aim-snd-chip" onClick={props.onKeepWaiting}>기다리기</button>
+              <button type="button" className="aim-snd-chip" onClick={props.onFinishEarly}>마무리하고 끝내기</button>
+            </div>
+          )}
           <div className="aim-pbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></div>
           <div className="aim-ctrl2">
             <button type="button" className="aim-tb" onClick={() => props.onSkip(-1)}>이전 문장</button>

@@ -25,7 +25,7 @@ export function AiMeditationHomeCard() {
       <span className="aim-home-card__text">
         <span className="aim-home-card__eyebrow">AI 명상 친구</span>
         <b className="aim-home-card__title">오늘 이야기로 만드는 나만의 명상</b>
-        <span className="aim-home-card__desc">말이나 글로 오늘을 들려주면 5분 맞춤 명상을 만들어 드려요</span>
+        <span className="aim-home-card__desc">말이나 글로 오늘을 들려주면 5~60분 맞춤 명상을 만들어 드려요</span>
       </span>
       <span className="aim-home-card__side">
         {freeLeft !== null && <span className="aim-home-card__chip" data-testid="ai-meditation-card-free">무료 {freeLeft}회 남음</span>}

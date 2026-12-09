@@ -18,7 +18,7 @@ export interface TransitionView {
 }
 
 export interface StartOptions {
-  minutes?: 5 | 10;
+  minutes?: number;
   userLine?: string;
   /** 음성 대화였다면 닫기·저장 손잡이. */
   voice?: VoiceControl;

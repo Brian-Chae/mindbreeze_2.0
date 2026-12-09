@@ -101,7 +101,7 @@ export function ConsentSheet(props: { busy: boolean; error: string | null; onAgr
 }
 
 export function DoneScreen(props: {
-  session: AiMedSession | null; freeLeft: number | null; busy: boolean;
+  listenedMinutes?: number | null; session: AiMedSession | null; freeLeft: number | null; busy: boolean;
   onHome: (feeling: string) => void;
   /** 소감 저장 실패 안내(있으면 '홈으로' 바로 위에 표시). */
   saveError?: string;
@@ -111,7 +111,7 @@ export function DoneScreen(props: {
   const [chip, setChip] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
   const [typing, setTyping] = useState(false);
-  const minutes = props.session?.plan?.minutes;
+  const minutes = props.listenedMinutes ?? props.session?.plan?.minutes;
   const tags = props.session?.summary?.tags ?? [];
   const feeling = (typing ? custom : chip ?? '').trim();
   return (

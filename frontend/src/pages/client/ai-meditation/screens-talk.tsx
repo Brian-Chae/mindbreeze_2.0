@@ -106,7 +106,7 @@ function TypingText(props: { text: string; onProgress: () => void; onDone: () =>
 
 export function TextScreen(props: {
   messages: ChatMessage[]; sending: boolean; suggest: boolean; notice: string | null; busy: boolean;
-  onSend: (text: string) => void; onPlan: (minutes?: 5 | 10) => void; onClose: () => void;
+  onSend: (text: string) => void; onPlan: (minutes?: number) => void; onClose: () => void;
 }) {
   const [draft, setDraft] = useState('');
   const endRef = useRef<HTMLDivElement | null>(null);

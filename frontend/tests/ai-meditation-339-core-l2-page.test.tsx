@@ -223,7 +223,7 @@ describe('L1-07 길이 변경 중에는 시작할 수 없다', () => {
     expect(button('명상 시작').disabled).toBe(false);
     let resolvePlan!: (s: AiMedSession) => void;
     m.api.planAiMed.mockImplementationOnce(() => new Promise<AiMedSession>((r) => { resolvePlan = r; }));
-    await click('10분으로 늘리기');
+    await click('10분');
     expect(button('준비하고 있어요').disabled).toBe(true);
     await act(async () => { resolvePlan({ ...readySession, generation: 2, plan: { minutes: 10, title: 't' } }); });
     await mp3Ready(); await mp3Ready();
@@ -232,7 +232,7 @@ describe('L1-07 길이 변경 중에는 시작할 수 없다', () => {
   it('변경이 실패하면 시작 버튼이 다시 열린다', async () => {
     await toPreparing();
     m.api.planAiMed.mockRejectedValueOnce(new Error('net'));
-    await click('10분으로 늘리기'); await mp3Ready();
+    await click('10분'); await mp3Ready();
     expect(button('명상 시작').disabled).toBe(false);
   });
 });

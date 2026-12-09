@@ -18,7 +18,7 @@ export interface TransitionSteps<S> {
   teardown(): void;
   /** 미저장 발화를 저장(실패분 재전송)하고 안전 결과를 돌려준다. */
   flush(): Promise<FlushResult>;
-  plan(minutes?: 5 | 10, lastTurnId?: string): Promise<S>;
+  plan(minutes?: number, lastTurnId?: string): Promise<S>;
   onStatus(status: TransitionStatus): void;
   onPlanned(session: S): void;
   onCrisis(): void;
@@ -32,7 +32,7 @@ export class TransitionController<S> {
   private running = false;
   private finished = false;
   private path: TransitionPath = 'button';
-  private minutes: 5 | 10 | undefined;
+  private minutes: number | undefined;
   private readonly steps: TransitionSteps<S>;
 
   constructor(steps: TransitionSteps<S>) { this.steps = steps; }
@@ -40,7 +40,7 @@ export class TransitionController<S> {
   get isLocked(): boolean { return this.running || this.finished; }
 
   /** 전환을 시작한다. 이미 진행 중이거나 끝났으면 false(무시). */
-  async run(path: TransitionPath, minutes?: 5 | 10): Promise<boolean> {
+  async run(path: TransitionPath, minutes?: number): Promise<boolean> {
     if (this.isLocked) return false;
     this.running = true;
     this.path = path;

@@ -191,11 +191,11 @@ describe('QA343-FE-03 상세 시트·마침·준비', () => {
     const h = mountEl(createElement(PrepScreen, { ...props, replay: true }));
     expect(h.textContent).toContain('다시 듣는 명상');
     expect(h.textContent).not.toContain('만들고 있어요');
-    expect(h.textContent).not.toContain('5분으로 줄이기');
+    expect(h.textContent).not.toContain('45분');
     act(() => rootEl!.unmount()); host!.remove();
     const h2 = mountEl(createElement(PrepScreen, props));
     expect(h2.textContent).toContain('오늘 이야기로 명상을 만들고 있어요');
-    expect(h2.textContent).toContain('5분으로 줄이기');
+    expect(h2.textContent).toContain('45분');
   });
 });
 
@@ -266,8 +266,8 @@ describe('QA343-FE-04 페이지 흐름', () => {
     expect(m.api.planAiMed).not.toHaveBeenCalled();
     expect(stage()).toBe('preparing');
     expect(container.textContent).toContain('다시 듣는 명상');
-    expect(container.textContent).not.toContain('5분으로 줄이기');
-    expect(container.textContent).not.toContain('10분으로 늘리기');
+    expect(container.textContent).not.toContain('45분');
+    expect(container.textContent).not.toContain('60분');
   });
 
   it('F5 끝까지 들으면 소감 없이 다시 듣기 마침 화면, finish 호출 없음', async () => {

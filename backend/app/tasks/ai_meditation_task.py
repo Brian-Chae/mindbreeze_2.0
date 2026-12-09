@@ -11,17 +11,20 @@ import base64
 import hashlib
 import io
 import logging
+import math
 import re
 import subprocess
 import wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 import numpy as np
+from celery.exceptions import SoftTimeLimitExceeded
 
 from app.config import settings
 from app.core.celery_app import celery_app
-from app.services import agent_guard, ai_meditation_prompts as prompts
+from app.services import agent_guard, ai_meditation_length as length, ai_meditation_prompts as prompts
 from app.services import ai_meditation_situation as situations
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
@@ -35,6 +38,11 @@ def _log_id(session_id: object) -> str:
 TTS_CONCURRENCY = 4
 TTS_TIMEOUT_SEC = 60.0
 FFMPEG_TIMEOUT_SEC = 30
+SCRIPT_TIMEOUT_SEC = 60.0
+SOFT_TIME_LIMIT_SEC = 900
+TIME_LIMIT_SEC = 960
+SHORT_BUNDLE = 3  # 10분 이하: 이 구간까지 실패하면 전체 실패, 뒤는 침묵 대체
+DEGRADED_RATIO = 0.3
 SYLLABLES_PER_SEC = 4.0  # 한국어 낭독 속도(초당 음절) — 길이 추정용
 LENGTH_TOLERANCE = 0.15
 MIN_PAUSE_S = 1.0
@@ -107,7 +115,7 @@ def generate_segments(transcript: list[dict], summary: dict, plan: dict) -> list
     """명상 문장 생성 + 상황 충돌 검증. 충돌하면 1회만 다시 만들고, 남은 충돌은 문장 단위로 보정한다."""
     from app.services import ai_meditation_service as svc
 
-    situation = situations.normalize_situation(plan.get("situation"))
+    situation = situations.rule_key(plan)
     system = prompts.build_script_system(situation)
     user = prompts.script_user_prompt(transcript, summary, plan)
 
@@ -314,11 +322,14 @@ def synthesize_and_upload(index: int, text: str, key_prefix: str) -> SegmentAudi
 # ---------------------------------------------------------------------------
 
 
-def _load(db, session_id: str, gen: int | None):
+def _load(db, session_id: str, gen: int | None, *, lock: bool = False):
     """아직 이 세대(gen)가 유효한 preparing 세션이면 행을, 아니면 None."""
     from app.models.ai_meditation import AiMeditationSession
 
-    row = db.query(AiMeditationSession).filter(AiMeditationSession.id == session_id).first()
+    query = db.query(AiMeditationSession).filter(AiMeditationSession.id == session_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    row = query.first()
     if row is None or row.status != "preparing":
         return None
     if gen is not None and (row.plan or {}).get("gen") != gen:
@@ -326,27 +337,24 @@ def _load(db, session_id: str, gen: int | None):
     return row
 
 
-def _claim(db, session_id: str, gen: int | None):
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _claim(db, session_id: str, gen: int | None, key: str = "claimed_gen"):
     """(session, gen) 을 원자적으로 한 번만 획득한다 — 중복 배달된 같은 세대는 건너뛴다.
 
-    행 잠금(SELECT … FOR UPDATE) 아래에서 plan.claimed_gen 을 확인·기록한다. gen 이 없는(구형) 호출은 획득 없이 통과.
+    행 잠금(SELECT … FOR UPDATE) 아래에서 plan[key] 를 확인·기록한다. gen 이 없는(구형) 호출은 획득 없이 통과.
     """
-    from app.models.ai_meditation import AiMeditationSession
-
-    row = (
-        db.query(AiMeditationSession)
-        .filter(AiMeditationSession.id == session_id)
-        .populate_existing()
-        .with_for_update()
-        .first()
-    )
-    if row is None or row.status != "preparing":
+    row = _load(db, session_id, None, lock=True)
+    if row is None:
         return None
     plan = dict(row.plan or {})
     if gen is not None:
-        if plan.get("gen") != gen or plan.get("claimed_gen") == gen:
+        if plan.get("gen") != gen or plan.get(key) == gen:
             return None
-        plan["claimed_gen"] = gen
+        plan[key] = gen
+        plan["heartbeat"] = _now_iso()
         row.plan = plan
         db.commit()
         db.refresh(row)
@@ -364,82 +372,389 @@ def _fail(session_id: str, gen: int | None, code: str) -> None:
             db.commit()
 
 
+def _update(session_id: str, gen: int | None, change) -> bool:
+    """행 잠금 아래에서 change(row) 를 적용하고 heartbeat 를 남긴다. 세대가 무효면 False."""
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        row = _load(db, session_id, gen, lock=True)
+        if row is None:
+            return False
+        row.plan = {**(row.plan or {}), "heartbeat": _now_iso()}
+        change(row)
+        db.commit()
+        return True
+
+
+def _snapshot(session_id: str, gen: int | None):
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        row = _load(db, session_id, gen)
+        if row is None:
+            return None
+        return (
+            list(row.transcript or []),
+            dict(row.summary or {}),
+            dict(row.plan or {}),
+            [dict(s) for s in row.segments or []],
+            str(row.user_id),
+        )
+
+
+def _done(segment: dict) -> bool:
+    return bool(segment.get("s3_key")) or segment.get("state") == "silent"
+
+
+def progress_of(
+    segments: list[dict], *, minutes: int, status: str, head_done: bool = False, degraded: bool = False
+) -> dict:
+    """생성 진행 상태 — 0번부터 이어진 준비분으로 재생 가능 여부를 정한다."""
+    prefix = 0
+    prefix_s = 0.0
+    for segment in segments:
+        if not _done(segment):
+            break
+        prefix += 1
+        prefix_s += float(segment.get("duration_s") or 0) + float(segment.get("pause_after_s") or 0)
+    total = len(segments)
+    if status in ("ready", "done"):
+        playable = total > 0
+    elif length.is_long(minutes):
+        playable = prefix > 0 and (head_done or prefix_s >= length.BUNDLE_SECONDS or prefix == total)
+    else:
+        playable = prefix > 0
+    return {
+        "total": total,
+        "ready": sum(1 for s in segments if _done(s)),
+        "ready_prefix": prefix,
+        "ready_prefix_s": round(prefix_s, 1),
+        "playable": playable,
+        "degraded": degraded,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 긴 명상 대본 · 배치
+# ---------------------------------------------------------------------------
+
+
+def _clean_part(items: object, key: str | None, *, additions: bool = False) -> list[dict]:
+    segments = parse_script({"segments": items})[1]
+    return situations.repair_segments(segments, key, additions=additions)
+
+
+def generate_head(transcript: list[dict], summary: dict, plan: dict) -> tuple[list, list, list]:
+    """1차 대본 (도입, 앵커, 마무리). 부족하면 1회 다시 만들고 그래도 부족하면 실패."""
+    from app.services import ai_meditation_service as svc
+
+    key = situations.rule_key(plan)
+    shape = length.shape(int(plan["minutes"]))
+    request = f"intro {shape.intro}개, anchors {shape.anchors}개, closing {shape.closing}개."
+    system = prompts.build_long_system(prompts.HEAD_SCRIPT_SYSTEM, key)
+    user = prompts.long_user_prompt(transcript, summary, plan, request)
+    for _ in (1, 2):
+        raw = svc.generate_json(system, user, max_tokens=8192, temperature=0.7, timeout=SCRIPT_TIMEOUT_SEC)
+        intro = parse_script({"segments": raw.get("intro")})[1][: shape.intro]
+        closing = parse_script({"segments": raw.get("closing")})[1][-shape.closing :]
+        anchors = _clean_part(raw.get("anchors"), key)[: shape.anchors]
+        if len(intro) >= 3 and len(closing) >= 2 and len(anchors) >= 3:
+            joined = situations.repair_segments(intro + closing, key)
+            safety = situations.RULES[key].safety_line if key else ""
+            texts = [a["text"] for a in anchors] + ([safety] if safety else [])
+            return joined[: len(intro)], texts, joined[len(intro) :]
+    raise LLMUnavailableError("script_too_short")
+
+
+def layout_long(intro: list[dict], anchors: list[str], closing: list[dict], plan: dict) -> list[dict]:
+    """구간 자리를 확정한다 — 이후 개수·순서는 바뀌지 않는다. 본문 자리는 비워 두고 앵커 자리는 바로 채운다."""
+    minutes = int(plan["minutes"])
+    shape = length.shape(minutes)
+    cap = length.pause_cap(situations.rule_key(plan))
+    head = [{**s, "section": "intro"} for s in intro]
+    # 도입만으로 재생 시작 분량(3분)을 넘기도록 짧은 쉼을 늘린다.
+    short_by = length.BUNDLE_SECONDS + 20 - total_estimated_s(head)
+    if short_by > 0:
+        head = [{**s, "pause_after_s": round(min(MAX_PAUSE_S, s["pause_after_s"] + short_by / len(head)), 1)} for s in head]
+    tail = [{**s, "section": "closing"} for s in closing]
+    tail[-1] = {**tail[-1], "pause_after_s": 7.0}
+
+    remaining = minutes * 60 - total_estimated_s(head) - total_estimated_s(tail)
+    anchor_s = sum(estimate_speech_s(a) for a in anchors) / len(anchors)
+    need = (remaining - shape.body * (length.BODY_SPEECH_S - anchor_s)) / (cap * 0.9 + anchor_s)
+    count = max(shape.slots - len(head) - len(tail), math.ceil(need))
+    body_at = {int((k + 0.5) * count / shape.body) for k in range(shape.body)}
+    middle: list[dict] = []
+    used = 0
+    for i in range(count):
+        if i in body_at:
+            middle.append({"text": "", "section": "middle", "kind": "body"})
+        else:
+            middle.append({"text": anchors[used % len(anchors)], "section": "middle", "kind": "anchor"})
+            used += 1
+    segments = head + _fit_middle(middle, remaining, cap) + tail
+    return [{**s, "index": i} for i, s in enumerate(segments)]
+
+
+def _fit_middle(middle: list[dict], remaining: float, cap: float) -> list[dict]:
+    """가운데 구간의 쉼을 고르게 나눠 목표 길이를 맞춘다."""
+    speech = sum(estimate_speech_s(s["text"]) if s["text"] else length.BODY_SPEECH_S for s in middle)
+    pause = round(min(cap, max(MIN_PAUSE_S, (remaining - speech) / max(1, len(middle)))), 1)
+    return [{**s, "pause_after_s": pause} for s in middle]
+
+
+def fill_body(segments: list[dict], texts: list[str], plan: dict) -> list[dict]:
+    """본문 자리에 2차 대본을 넣는다. 모자란 자리는 앵커로 채우고(남는 문장은 버림) 쉼을 다시 맞춘다."""
+    anchors = list(dict.fromkeys(s["text"] for s in segments if s.get("kind") == "anchor"))
+    queue = iter(texts)
+    out: list[dict] = []
+    filled = 0
+    for s in segments:
+        if s.get("kind") == "body" and not s["text"] and not _done(s):
+            text = next(queue, None)
+            if text is None:
+                text = anchors[filled % len(anchors)]
+                filled += 1
+            s = {**s, "text": text}
+        out.append(s)
+    outer = [s for s in out if s.get("section") != "middle"]
+    middle = [s for s in out if s.get("section") == "middle"]
+    fitted = iter(_fit_middle(middle, int(plan["minutes"]) * 60 - total_estimated_s(outer), length.pause_cap(situations.rule_key(plan))))
+    return [next(fitted) if s.get("section") == "middle" else s for s in out]
+
+
+def generate_body(transcript: list[dict], summary: dict, plan: dict, segments: list[dict]) -> list[str]:
+    """2차 대본(본문 문장). 실패해도 명상은 이어져야 하므로 빈 목록을 돌려준다."""
+    from app.services import ai_meditation_service as svc
+
+    key = situations.rule_key(plan)
+    count = sum(1 for s in segments if s.get("kind") == "body" and not s["text"])
+    if not count:
+        return []
+    intro = " ".join(s["text"] for s in segments if s.get("section") == "intro")
+    request = f"앞에서 이렇게 시작했다: {intro}\n이어지는 본문 segments {count}개."
+    try:
+        raw = svc.generate_json(
+            prompts.build_long_system(prompts.MIDDLE_SCRIPT_SYSTEM, key),
+            prompts.long_user_prompt(transcript, summary, plan, request),
+            max_tokens=8192,
+            temperature=0.7,
+            timeout=SCRIPT_TIMEOUT_SEC,
+        )
+    except LLMUnavailableError as exc:
+        logger.warning("[ai_meditation] 본문 생성 실패 — 앵커로 채움: %s", exc)
+        return []
+    return [s["text"] for s in _clean_part(raw.get("segments"), key)]
+
+
+# ---------------------------------------------------------------------------
+# 합성
+# ---------------------------------------------------------------------------
+
+
+class _Stale(Exception):
+    """재생성·삭제로 이 세대가 무효가 됐다."""
+
+
+def _synthesize(session_id: str, gen: int | None, segments: list[dict], prefix: str, *, must: set[int]) -> bool:
+    """음원이 없는 구간을 순서대로 합성한다. 같은 문장은 한 번만, 실패분은 마지막에 한 번 더.
+
+    must 에 든 구간이 끝내 실패하면 False(호출부가 전체 실패 처리).
+    """
+    wanted: dict[str, list[int]] = {}
+    for s in segments:
+        if s["text"] and not _done(s):
+            wanted.setdefault(s["text"], []).append(s["index"])
+    pending = list(wanted)
+    for _ in (1, 2):
+        failed: list[str] = []
+        pool = ThreadPoolExecutor(max_workers=TTS_CONCURRENCY, thread_name_prefix="ai-med-tts")
+        try:
+            futures = {pool.submit(synthesize_and_upload, wanted[text][0], text, prefix): text for text in pending}
+            for fut in as_completed(futures):
+                text = futures[fut]
+                try:
+                    audio = fut.result()
+                except SoftTimeLimitExceeded:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[ai_meditation] 구간 실패 index=%d: %s", wanted[text][0], _failure_reason(exc))
+                    failed.append(text)
+                    continue
+                indexes = set(wanted[text])
+
+                def _store(row, audio=audio, indexes=indexes) -> None:
+                    row.segments = [
+                        {**s, "s3_key": audio.s3_key, "duration_s": audio.duration_s} if s.get("index") in indexes else s
+                        for s in (row.segments or [])
+                    ]
+
+                if not _update(session_id, gen, _store):
+                    raise _Stale()
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+        pending = [t for t in pending if t in failed]
+        if not pending:
+            break
+    return not any(must & set(wanted[text]) for text in pending)
+
+
+def finalize(session_id: str, gen: int | None) -> int:
+    """음원이 없는 자리를 앵커 → 침묵 순으로 메우고 완성 처리한다. 구간 수는 바꾸지 않는다."""
+    counted = {"total": 0}
+
+    def _apply(row) -> None:
+        segments = list(row.segments or [])
+        spare = [s for s in segments if s.get("kind") == "anchor" and s.get("s3_key")]
+        out: list[dict] = []
+        replaced = 0
+        for s in segments:
+            if not _done(s):
+                if spare:
+                    src = spare[replaced % len(spare)]
+                    s = {**s, "text": src["text"], "s3_key": src["s3_key"], "duration_s": src.get("duration_s")}
+                else:
+                    speech = estimate_speech_s(s["text"]) if s["text"] else length.BODY_SPEECH_S
+                    s = {**s, "text": "", "state": "silent", "pause_after_s": round(speech + float(s["pause_after_s"]), 1)}
+                replaced += 1
+            out.append(s)
+        row.segments = out
+        plan = {**row.plan, "heartbeat": None}
+        if out and replaced / len(out) > DEGRADED_RATIO:
+            plan["degraded"] = True
+        row.plan = plan
+        row.status = "done" if plan.get("finished") else "ready"
+        counted["total"] = len(out)
+
+    if _update(session_id, gen, _apply):
+        logger.info("[ai_meditation] 생성 완료 session=%s gen=%s segments=%d", _log_id(session_id), gen, counted["total"])
+    return counted["total"]
+
+
+def _bundle(segments: list[dict]) -> list[dict]:
+    """재생을 시작하려면 반드시 있어야 하는 앞부분."""
+    intro = [s for s in segments if s.get("section") == "intro"]
+    return intro or segments[:SHORT_BUNDLE]
+
+
+def finalize_or_fail(session_id: str, gen: int | None) -> None:
+    snap = _snapshot(session_id, gen)
+    if snap is None:
+        return
+    segments = snap[3]
+    if segments and all(s.get("s3_key") for s in _bundle(segments)):
+        finalize(session_id, gen)
+    else:
+        _fail(session_id, gen, ERR_TTS_FAILED)
+
+
+def _prefix(user_id: str, session_id: str, gen: int | None) -> str:
+    # 세대별 prefix — 구세대의 늦은 업로드가 신세대 파일을 덮어쓰지 못한다(기존 저장 키는 s3_key 그대로 읽힘).
+    return f"ai-meditation/{user_id}/{session_id}" + (f"/g{gen}" if gen else "")
+
+
+def _failed(session_id: str, gen: int | None, code: str) -> dict:
+    logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, code)
+    _fail(session_id, gen, code)
+    return {"status": "failed", "error": code}
+
+
 def run_generation(session_id: str, gen: int | None = None) -> dict:
-    """태스크 본체 — 테스트에서 직접 호출할 수 있게 분리했다."""
+    """첫 태스크 — 10분 이하는 끝까지, 11분 이상은 도입·앵커·마무리까지 만들고 fill 을 발행한다."""
     from app.core.database import SessionLocal
 
     if not settings.ai_meditation_enabled:
-        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_DISABLED)
-        _fail(session_id, gen, ERR_DISABLED)
+        _failed(session_id, gen, ERR_DISABLED)
         return {"status": "disabled"}
 
-    # 1) 문장 생성 → 구간(오디오 없음) 먼저 저장
     with SessionLocal() as db:
-        row = _claim(db, session_id, gen)
-        if row is None:
+        if _claim(db, session_id, gen) is None:
             return {"status": "skipped"}
-        transcript, summary, plan = list(row.transcript or []), dict(row.summary or {}), dict(row.plan or {})
-        user_id = str(row.user_id)
+    snap = _snapshot(session_id, gen)
+    if snap is None:
+        return {"status": "skipped"}
+    transcript, summary, plan, segments, user_id = snap
+    long = length.is_long(int(plan.get("minutes", 5)))
+
+    if not segments:  # 이어 만들기라면 저장된 자리를 그대로 쓴다
+        try:
+            if long:
+                segments = layout_long(*generate_head(transcript, summary, plan), plan)
+            else:
+                segments = fit_pauses(generate_segments(transcript, summary, plan), int(plan.get("minutes", 5)))
+        except LLMUnavailableError as exc:
+            logger.warning("[ai_meditation] 문장 생성 실패: %s", exc)
+            return _failed(session_id, gen, ERR_SCRIPT_FAILED)
+        if not segments:
+            return _failed(session_id, gen, ERR_SCRIPT_FAILED)
+        if not _update(session_id, gen, lambda row: setattr(row, "segments", segments)):
+            return {"status": "skipped"}
+
+    # 합성 순서: 도입 → 앵커 → 마무리 (10분 이하는 index 순)
+    order = {"intro": 0, "middle": 1, "closing": 2}
+    queue = sorted(segments, key=lambda s: (order.get(s.get("section"), 0), s["index"]))
     try:
-        segments = generate_segments(transcript, summary, plan)
-    except LLMUnavailableError as exc:
-        logger.warning("[ai_meditation] 문장 생성 실패: %s", exc)
-        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_SCRIPT_FAILED)
-        _fail(session_id, gen, ERR_SCRIPT_FAILED)
-        return {"status": "failed", "error": ERR_SCRIPT_FAILED}
-    if not segments:
-        _fail(session_id, gen, ERR_SCRIPT_FAILED)
-        return {"status": "failed", "error": ERR_SCRIPT_FAILED}
-    segments = fit_pauses(segments, int(plan.get("minutes", 5)))
+        ok = _synthesize(session_id, gen, queue, _prefix(user_id, session_id, gen), must={s["index"] for s in _bundle(segments)})
+    except _Stale:
+        return {"status": "skipped"}
+    if not ok:
+        return _failed(session_id, gen, ERR_TTS_FAILED)
+    if not long:
+        return {"status": "ready", "segments": finalize(session_id, gen)}
+
+    def _to_fill(row) -> None:
+        # heartbeat 를 비운다 — 줄에서 기다리는 동안은 끊김으로 보지 않는다.
+        row.plan = {**row.plan, "stage": "fill", "heartbeat": None}
+
+    if not _update(session_id, gen, _to_fill):
+        return {"status": "skipped"}
+    try:
+        fill_ai_meditation.apply_async(args=[session_id, gen])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[ai_meditation] fill 발행 실패: %s", _failure_reason(exc))
+        finalize(session_id, gen)
+    return {"status": "partial"}
+
+
+def run_fill(session_id: str, gen: int | None = None) -> dict:
+    """긴 명상의 두 번째 태스크 — 본문 대본·합성 후 완성 처리."""
+    from app.core.database import SessionLocal
 
     with SessionLocal() as db:
-        row = _load(db, session_id, gen)
-        if row is None:
+        if _claim(db, session_id, gen, "filled_gen") is None:
             return {"status": "skipped"}
+    snap = _snapshot(session_id, gen)
+    if snap is None:
+        return {"status": "skipped"}
+    transcript, summary, plan, segments, user_id = snap
+    segments = fill_body(segments, generate_body(transcript, summary, plan, segments), plan)
+
+    def _store(row) -> None:
         row.segments = segments
-        db.commit()
 
-    # 2) 구간 TTS — index 순서로 제출, 완료될 때마다 구간별 짧은 트랜잭션으로 저장(메인 스레드가 직렬화)
-    # 세대별 prefix — 구세대의 늦은 업로드가 신세대 파일을 덮어쓰지 못한다(기존 저장 키는 s3_key 그대로 읽힘).
-    prefix = f"ai-meditation/{user_id}/{session_id}" + (f"/g{gen}" if gen else "")
-    failed = False
-    with ThreadPoolExecutor(max_workers=TTS_CONCURRENCY, thread_name_prefix="ai-med-tts") as pool:
-        futures = {pool.submit(synthesize_and_upload, s["index"], s["text"], prefix): s["index"] for s in segments}
-        for fut in as_completed(futures):
-            try:
-                audio = fut.result()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("[ai_meditation] 구간 실패 index=%d: %s", futures[fut], _failure_reason(exc))
-                failed = True
-                for other in futures:
-                    other.cancel()
-                break
-            with SessionLocal() as db:
-                row = _load(db, session_id, gen)
-                if row is None:  # 재생성·종료로 이 세대가 무효 — 중단
-                    for other in futures:
-                        other.cancel()
-                    return {"status": "skipped"}
-                row.segments = [
-                    {**s, "s3_key": audio.s3_key, "duration_s": audio.duration_s} if s.get("index") == audio.index else s
-                    for s in (row.segments or [])
-                ]
-                db.commit()
-    if failed:
-        logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_TTS_FAILED)
-        _fail(session_id, gen, ERR_TTS_FAILED)
-        return {"status": "failed", "error": ERR_TTS_FAILED}
-
-    with SessionLocal() as db:
-        row = _load(db, session_id, gen)
-        if row is not None:
-            row.status = "ready"
-            db.commit()
-            logger.info("[ai_meditation] 생성 완료 session=%s gen=%s segments=%d", _log_id(session_id), gen, len(segments))
-    return {"status": "ready", "segments": len(segments)}
+    if not _update(session_id, gen, _store):
+        return {"status": "skipped"}
+    try:
+        _synthesize(session_id, gen, segments, _prefix(user_id, session_id, gen), must=set())
+    except _Stale:
+        return {"status": "skipped"}
+    return {"status": "ready", "segments": finalize(session_id, gen)}
 
 
-@celery_app.task(name="tasks.generate_ai_meditation")
+@celery_app.task(name="tasks.generate_ai_meditation", soft_time_limit=SOFT_TIME_LIMIT_SEC, time_limit=TIME_LIMIT_SEC)
 def generate_ai_meditation(session_id: str, gen: int | None = None) -> dict:
-    """맞춤 명상 문장·음성 생성. 재시도는 걸지 않는다(유료 TTS 중복 호출 방지) — 실패는 세션 failed 로 남긴다."""
-    return run_generation(session_id, gen)
+    """맞춤 명상 문장·음성 생성. 자동 재시도는 걸지 않는다(유료 TTS 중복 호출 방지)."""
+    try:
+        return run_generation(session_id, gen)
+    except SoftTimeLimitExceeded:
+        finalize_or_fail(session_id, gen)
+        return {"status": "time_limit"}
+
+
+@celery_app.task(name="tasks.fill_ai_meditation", soft_time_limit=SOFT_TIME_LIMIT_SEC, time_limit=TIME_LIMIT_SEC)
+def fill_ai_meditation(session_id: str, gen: int | None = None) -> dict:
+    try:
+        return run_fill(session_id, gen)
+    except SoftTimeLimitExceeded:
+        finalize_or_fail(session_id, gen)
+        return {"status": "time_limit"}
