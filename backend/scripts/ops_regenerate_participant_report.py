@@ -81,7 +81,7 @@ def run(db: DBSession, sid: uuid.UUID, pids: Sequence[uuid.UUID], *, apply: bool
     counselors: list[Report] = []
     if include_counselor:
         counselors = list(db.scalars(select(Report).where(
-            Report.session_id == sid, Report.type != "client", Report.participant_id.is_(None))))
+            Report.session_id == sid, Report.type == "counselor")))  # 운영 12/9: 상담사 리포트는 participant_id 가 채워져 있어 NULL 조건이면 0건
         out(f"상담사용(회차 집계) 리포트 {len(counselors)}건 포함: " + ", ".join(f"{r.id}({r.status})" for r in counselors))
     if not apply:
         out("→ 드라이런: 변경 없음. --apply 로 실행(메일은 어떤 경우에도 보내지 않음)")
