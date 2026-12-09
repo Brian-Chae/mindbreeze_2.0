@@ -73,6 +73,8 @@ interface MemberClassContainerProps {
   liveV2?: UseLiveV2Result | null;
   /** SDD-246 T06c: 회차 EEG 수집 동의(true 일 때만 v2 웹 측정을 시작한다) */
   eegConsent?: boolean;
+  /** SDD-346: 진행 화면에서 밴드(웹 BLE 또는 네이티브) 연결 여부가 바뀔 때 알린다 — 뇌파 동의 재확인 모달 판단용 */
+  onBandConnectedChange?: (connected: boolean) => void;
 }
 
 const AI_ANALYZING_MS = 15_000;
@@ -136,7 +138,7 @@ function sendSignalV2(client: LiveClient): MemberClassViewProps['actions']['onSi
 
 export function MemberClassContainer({
   title, startedAt, durationMin, onLeave, sessionId, participantId, entryCredential, hostName = null,
-  locationType, participantMode, maxParticipants, linkbandMode, waitlisted = false, liveV2 = null, eegConsent = false,
+  locationType, participantMode, maxParticipants, linkbandMode, waitlisted = false, liveV2 = null, eegConsent = false, onBandConnectedChange,
 }: MemberClassContainerProps) {
   const v2On = isLiveProtocolV2Enabled() && liveV2 !== null;
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -279,6 +281,11 @@ export function MemberClassContainer({
   useEffect(() => {
     if (band.connectionState === 'connected' || nd?.connected) setEverConnected(true);
   }, [band.connectionState, nd?.connected]);
+  // SDD-346: 연결 여부를 위로 알린다(뇌파 동의 재확인). 구독 effect 라 값이 바뀔 때만 호출된다.
+  const bandLinked = band.connectionState === 'connected' || Boolean(nd?.connected);
+  useEffect(() => {
+    onBandConnectedChange?.(bandLinked);
+  }, [bandLinked, onBandConnectedChange]);
 
   const isLive = band.connectionState === 'connected';
   const linkState = resolveBandLinkState({ bleConnected: isLive, lastEegAt: band.lastEegAt, nowMs });

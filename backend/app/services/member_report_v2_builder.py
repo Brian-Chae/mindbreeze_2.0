@@ -62,6 +62,7 @@ class ReportInputs:
     worn: bool = True
     ap: Optional[ApInput] = None
     group_story: Optional[dict] = None  # SDD-329 D: 미측정 회원용 그룹 기록 서사(GroupStory 계약 dict)
+    no_consent: bool = False  # SDD-346: 본인 측정이 없는 이유가 뇌파 측정 미동의(표지·종합 의견 문구)
 
 
 def rebase(person: PersonMinutes, shift: int) -> PersonMinutes:
@@ -408,7 +409,7 @@ def assemble_member_report_v2(inp: ReportInputs) -> dict:
     opinion = {
         "narrative": {"eyebrow": "01 / 종합 의견", "title": "오늘의 관찰 3가지" if obs else "오늘의 기록",
                       "body": ("오늘 수업에서 눈에 띈 몸과 마음의 흐름을 세 가지로 모았어요." if obs else
-                               ("밴드 기록이 없어 수업 참여 기록만 담았어요." if not worn else
+                               (("뇌파 측정에 동의하지 않아 수업 참여 기록만 담았어요." if inp.no_consent else "밴드 기록이 없어 수업 참여 기록만 담았어요.") if not worn else
                                 "측정 시간이 짧아 안착 이후 평균과 흐름만 담았어요.")), "source": "rule"},
         "observations": obs, "interpret_title": "기록과 느낌을 나란히",
         "interpret_body": ("숫자는 수업 중 몸과 마음이 보인 흐름이에요. 더 편안했다고 느낀 순간과 맞았는지, 또는 달랐는지 "
@@ -447,7 +448,7 @@ def assemble_member_report_v2(inp: ReportInputs) -> dict:
         "member_code": inp.member_code, "program_label": inp.program_label,
         "chapter_label": f"章 1 · {inp.program_label} · {inp.session_date[5:]}", "session_date": inp.session_date,
         "start_clock": inp.start_clock,
-        "device_text": "LINK BAND 2.0 · 뇌파 · 이마 맥파" if worn else "LINK BAND 미착용", "basis_text": meta_basis,
+        "device_text": "LINK BAND 2.0 · 뇌파 · 이마 맥파" if worn else ("뇌파 측정 미동의" if inp.no_consent else "LINK BAND 미착용"), "basis_text": meta_basis,
         "reference_group_text": f"같은 수업 {group_n}명 · 회원님 제외" if group_n else None,
         "issued_on": inp.issued_on, "volume_label": "VOLUME 01", "band_status": "worn" if worn else "not_worn",
         "settle_minutes": SETTLE_MINUTES, "first_minute": 1, "last_minute": n, "valid_minutes": after_settle,
@@ -550,6 +551,8 @@ def build_member_report_v2(db, session_id: uuid.UUID | str, participant_id: uuid
     if worn and n - 0 >= MIN_VALID_MINUTES + SETTLE_MINUTES:
         ap = _ap_input(db, sid, pid, base_sec * 1000.0, shift, n, raw_reader)
     group_story = None
+    # SDD-346: 본인 측정이 없고 뇌파 수집을 명시적으로 거절(False)한 경우만 미동의로 고지한다(None=미확인은 제외).
+    no_consent = (not worn) and roster.me.eeg_collection_consented is False
     if not worn:
         # SDD-329 D: 본인 측정이 없으면 같은 회차 그룹 기록으로 수업 경험 서사를 만든다(본인 수치 아님).
         from app.services import member_report_group_story as gstory
@@ -559,12 +562,13 @@ def build_member_report_v2(db, session_id: uuid.UUID | str, participant_id: uuid
         last_win = max((m for ms in others_abs.values() for mm in ms.values() for m in mm), default=None)
         g_ext = gstory.group_extent(others_abs)
         segs, _src = v1.resolve_segments(db, session, last_win, g_ext)
-        group_story = gstory.build_group_story(others_abs, segs, segs[0].start_min, segs[-1].end_min)
+        group_story = gstory.build_group_story(others_abs, segs, segs[0].start_min, segs[-1].end_min,
+                                               no_consent=no_consent)
     inp = ReportInputs(
         program=program, program_label=f"{program} {seq}회차" if seq else program,
         member_code=f"B{seq or 1}-{roster.me_ordinal}", session_date=f"{local:%Y-%m-%d}", start_clock=f"{local:%H:%M}",
         issued_on=f"{datetime.now(v1.KST):%Y-%m-%d}", person=person, others=others, worn=worn, ap=ap,
-        group_story=group_story)
+        group_story=group_story, no_consent=no_consent)
     logger.info("[member_report_v2] session=%s 시작 보정=%s분 길이=%s분 그룹=%s명", sid, shift, n, len(others))
     return assemble_member_report_v2(inp)
 
