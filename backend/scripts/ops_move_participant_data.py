@@ -125,6 +125,8 @@ class Plan:
     notes: list[str] = field(default_factory=list)
     unknown_tables: dict[str, int] = field(default_factory=dict)
     src_serials: list[str] = field(default_factory=list)
+    # 실제 쪽과 완전히 동일한 normalization 중복 산출물(임시 쪽 행) — 이관하지 않고 백업 후 삭제(S3 객체는 유지)
+    dup_artifacts: list[BiosignalArtifact] = field(default_factory=list)
 
 
 def _load_participants(db: DBSession, sid, src_id, dst_id) -> tuple[SessionParticipant, SessionParticipant]:
@@ -137,6 +139,19 @@ def _load_participants(db: DBSession, sid, src_id, dst_id) -> tuple[SessionParti
     if src.session_id != sid or dst.session_id != sid:
         raise MigrationError("두 참가자가 모두 --session 회차 소속이어야 한다")
     return src, dst
+
+
+def _identical_normalization_dups(db: DBSession, t_rows: list, r_rows: list) -> list:
+    """임시 쪽 normalization 행 중 실제 쪽과 alias·checksum·size 가 같고, 참조하는 display_snapshots 가 0건인 것."""
+    real = {(x.artifact_alias, x.checksum, x.size_bytes) for x in r_rows if x.artifact_kind == "normalization"}
+    out = []
+    for x in t_rows:
+        if x.artifact_kind != "normalization" or (x.artifact_alias, x.checksum, x.size_bytes) not in real:
+            continue
+        refs = db.scalar(select(func.count()).select_from(DisplaySnapshot).where(DisplaySnapshot.artifact_pk == x.id)) or 0
+        if refs == 0:
+            out.append(x)
+    return out
 
 
 def build_plan(db: DBSession, sid: uuid.UUID, src_id: uuid.UUID, dst_id: uuid.UUID,
@@ -156,6 +171,10 @@ def build_plan(db: DBSession, sid: uuid.UUID, src_id: uuid.UUID, dst_id: uuid.UU
         if spec.keys and r > 0:
             t_rows = db.scalars(select(m).where(m.session_id == sid, m.participant_id == src_id)).all()
             r_rows = db.scalars(select(m).where(m.session_id == sid, m.participant_id == dst_id)).all()
+            if m is BiosignalArtifact:
+                plan.dup_artifacts = _identical_normalization_dups(db, t_rows, r_rows)
+                dup_ids = {d.id for d in plan.dup_artifacts}
+                t_rows = [x for x in t_rows if x.id not in dup_ids]
             for i, key in enumerate(spec.keys):
                 both = {k for k in map(key, t_rows) if k is not None} & {k for k in map(key, r_rows) if k is not None}
                 if both:
@@ -231,6 +250,8 @@ def render_plan(plan: Plan) -> str:
              f"{'테이블':32s} {'임시(이관)':>10s} {'실제(기존)':>10s}"]
     for name, (t, r) in plan.counts.items():
         lines.append(f"{name:32s} {t:>10d} {r:>10d}")
+    for d in plan.dup_artifacts:
+        lines.append(f"  · 중복 normalization 산출물 삭제 예정(임시 쪽, 백업 후 삭제·S3 유지): {d.artifact_alias} id={d.id}")
     for n in plan.notes:
         lines.append(f"  · {n}")
     for c in plan.conflicts:
@@ -272,6 +293,10 @@ def _apply_moves(db: DBSession, plan: Plan) -> dict[str, int]:
     sid, src, dst = plan.session_id, plan.src.id, plan.dst.id
     dst_user = plan.dst.user_id
     moved: dict[str, int] = {}
+
+    for d in plan.dup_artifacts:  # 백업(_backup)은 이미 임시 쪽 전 행을 저장했다. DB 행만 삭제, S3 객체는 건드리지 않는다
+        db.delete(d)
+    db.flush()
 
     for spec in MOVE_SPECS:
         m = spec.model
@@ -352,7 +377,7 @@ def _verify(db: DBSession, plan: Plan, moved: dict[str, int]) -> None:
             raise MigrationError(f"검증 실패: {name} 임시 쪽 {left}건 남음")
         got = _count(db, model, sid, dst)
         # band_devices(같은 serial 병합)·ingest_expected(대체)는 합계가 달라질 수 있어 하한만 본다
-        expect: int | None = r + t
+        expect: int | None = r + t - (len(plan.dup_artifacts) if name == "biosignal_artifacts" else 0)
         if name == "session_band_devices":
             expect = None
         if name == "session_ingest_expected":

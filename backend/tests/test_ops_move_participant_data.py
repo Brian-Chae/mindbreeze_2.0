@@ -269,3 +269,37 @@ def test_regenerate_after_move_uses_real_participant_and_sends_no_mail(db, world
     assert eeg.get("status") not in (None, "not_measured"), eeg  # 실제 참가자 측정이 반영됨
     assert real.report_email_sent_at is None
     assert rg.mask_email("realperson@example.test") == "re********@example.test"
+
+
+def _norm(db, sid, pid, checksum="cd99", size=674):
+    a = BiosignalArtifact(
+        session_id=sid, participant_id=pid, artifact_alias="NORM-C0139513CB64", artifact_kind="normalization", sequence=0,
+        row_count=1, schema_version="v", checksum=checksum, size_bytes=size, retention_class="meta",
+        object_key="biosignal-art/norm.bin", upload_status="uploaded")
+    db.add(a)
+    db.commit()
+    return a
+
+
+def test_identical_normalization_duplicate_is_deleted_not_moved(db, world, tmp_path):
+    w = world
+    t = _norm(db, w["sid"], w["T"])
+    _norm(db, w["sid"], w["R"])
+    out = []
+    dry = mv.run(db, w["sid"], w["T"], w["R"], apply=False, out=out.append)
+    assert not dry["conflicts"] and any("중복 normalization 산출물 삭제 예정" in x for x in "\n".join(out).splitlines())
+    tid = str(t.id)
+    mv.run(db, w["sid"], w["T"], w["R"], apply=True, backup_dir=tmp_path, out=lambda s: None)
+    assert _cnt(db, BiosignalArtifact, w["T"]) == 0
+    assert _cnt(db, BiosignalArtifact, w["R"]) == 4  # 기존 2 + 일반 1 + 실제 normalization 1(중복 임시분은 삭제)
+    data = json.loads(next(tmp_path.glob("ops-move-*.json")).read_text())
+    assert tid in {r["id"] for r in data["tables"]["biosignal_artifacts"]}  # 삭제분도 백업됨
+
+
+def test_normalization_with_different_checksum_still_aborts(db, world, tmp_path):
+    w = world
+    _norm(db, w["sid"], w["T"], checksum="aaaa")
+    _norm(db, w["sid"], w["R"])
+    with pytest.raises(mv.MigrationError):
+        mv.run(db, w["sid"], w["T"], w["R"], apply=True, backup_dir=tmp_path, out=lambda s: None)
+    assert _cnt(db, BiosignalArtifact, w["T"]) == 2
