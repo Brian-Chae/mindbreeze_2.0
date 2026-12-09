@@ -24,6 +24,7 @@ from app.config import settings
 from app.models.ai_meditation import AiMeditationSession
 from app.models.consent import Consent
 from app.services import agent_guard, agent_risk, ai_meditation_context as med_context, ai_meditation_prompts as prompts
+from app.services import ai_meditation_situation as situations
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
 logger = logging.getLogger(__name__)
@@ -1101,7 +1102,8 @@ def build_plan(llm_out: dict, minutes: int | None) -> tuple[dict, dict]:
     line = agent_guard.sanitize(str(llm_out.get("line") or ""), fallback=_DEFAULT_SUMMARY["line"])[:60]
     title = agent_guard.sanitize(str(llm_out.get("title") or ""), fallback="오늘의 맞춤 명상")[:40]
     summary = {"tags": _clean_tags(llm_out.get("tags")), "line": line, "technique": technique}
-    plan = {"minutes": chosen, "title": title}
+    situation = situations.normalize_situation(llm_out.get("situation")) or prompts.DEFAULT_SITUATION
+    plan = {"minutes": chosen, "title": title, "situation": situation}
     return summary, plan
 
 
@@ -1157,6 +1159,10 @@ def make_plan(
         logger.warning("[ai_meditation] 계획 LLM 실패 — 기본 계획 사용")
         llm_out = {}
     summary, plan = build_plan(llm_out, chosen_minutes)
+    # 대화가 끝난 뒤의 재계획(길이 변경·재시도)은 입력이 같다 — 계획 LLM 이 실패·흔들려도 이미 알아낸 상황을 유지한다.
+    known = situations.normalize_situation(prev_plan.get("situation"))
+    if known:
+        plan["situation"] = known
 
     # 조건부 갱신 — LLM 호출 동안 다른 요청이 상태·세대를 바꿨다면 최신 상태만 돌려주고 enqueue 하지 않는다.
     from app.models.ai_meditation import AiMeditationSession as _Row

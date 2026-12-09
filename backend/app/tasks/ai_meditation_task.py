@@ -22,6 +22,7 @@ import numpy as np
 from app.config import settings
 from app.core.celery_app import celery_app
 from app.services import agent_guard, ai_meditation_prompts as prompts
+from app.services import ai_meditation_situation as situations
 from app.services.agent_llm import LLMUnavailableError, _failure_reason
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,33 @@ def parse_script(raw: dict) -> tuple[str, list[dict]]:
         pause = min(MAX_PAUSE_S, max(MIN_PAUSE_S, pause))
         out.append({"index": len(out), "text": text, "pause_after_s": round(pause, 1)})
     return title, out
+
+
+def generate_segments(transcript: list[dict], summary: dict, plan: dict) -> list[dict]:
+    """명상 문장 생성 + 상황 충돌 검증. 충돌하면 1회만 다시 만들고, 남은 충돌은 문장 단위로 보정한다."""
+    from app.services import ai_meditation_service as svc
+
+    situation = situations.normalize_situation(plan.get("situation"))
+    system = prompts.build_script_system(situation)
+    user = prompts.script_user_prompt(transcript, summary, plan)
+
+    def _once(user_text: str) -> list[dict]:
+        raw = svc.generate_json(system, user_text, max_tokens=8192, temperature=0.7)
+        return parse_script(raw)[1]
+
+    segments = _once(user)
+    hits = situations.script_conflicts(segments, situation)
+    if hits:
+        logger.info("[ai_meditation] 상황 충돌 %d건 — 재생성 situation=%s", len(hits), situation)
+        found = ", ".join(sorted(set(hits)))
+        try:
+            retry = _once(f"{user}\n(방금 쓴 안내문에 이 상황에서 할 수 없는 표현이 있었다: {found}. 모두 빼고 다시 쓴다.)")
+        except LLMUnavailableError as exc:
+            logger.warning("[ai_meditation] 재생성 실패 — 첫 결과를 보정: %s", exc)
+            retry = []
+        if retry and len(situations.script_conflicts(retry, situation)) < len(hits):
+            segments = retry
+    return situations.repair_segments(segments, situation)
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +367,6 @@ def _fail(session_id: str, gen: int | None, code: str) -> None:
 def run_generation(session_id: str, gen: int | None = None) -> dict:
     """태스크 본체 — 테스트에서 직접 호출할 수 있게 분리했다."""
     from app.core.database import SessionLocal
-    from app.services import ai_meditation_service as svc
 
     if not settings.ai_meditation_enabled:
         logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_DISABLED)
@@ -354,13 +381,7 @@ def run_generation(session_id: str, gen: int | None = None) -> dict:
         transcript, summary, plan = list(row.transcript or []), dict(row.summary or {}), dict(row.plan or {})
         user_id = str(row.user_id)
     try:
-        raw = svc.generate_json(
-            prompts.SCRIPT_SYSTEM,
-            prompts.script_user_prompt(transcript, summary, plan),
-            max_tokens=8192,
-            temperature=0.7,
-        )
-        _title, segments = parse_script(raw)
+        segments = generate_segments(transcript, summary, plan)
     except LLMUnavailableError as exc:
         logger.warning("[ai_meditation] 문장 생성 실패: %s", exc)
         logger.info("[ai_meditation] 생성 실패 session=%s gen=%s code=%s", _log_id(session_id), gen, ERR_SCRIPT_FAILED)
