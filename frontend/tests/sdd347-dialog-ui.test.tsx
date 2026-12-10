@@ -44,6 +44,10 @@ describe('SDD-347 FIX 다이얼로그 톤·설정 이동', () => {
     await act(async () => { open.click(); });
     expect(h.openSettings).toHaveBeenCalledTimes(1);
     expect(onContinue).not.toHaveBeenCalled(); // 설정 이동은 권한 요청을 대신하지 않는다
+    // 버튼 위계: 주 버튼 1개(보라 채움) + 같은 규격의 보조 버튼들, 순서 = 확인하고 계속 → 설정 열기 → 나중에
+    const labeled = [...host.querySelectorAll('.mb-dialog__actions button')];
+    expect(labeled.map((b) => b.textContent)).toEqual(['확인하고 계속', '설정 열기', '나중에']);
+    expect(labeled.map((b) => b.className)).toEqual(['mb-dialog__btn mb-dialog__btn--primary', 'mb-dialog__btn', 'mb-dialog__btn']);
     const go = [...host.querySelectorAll('button')].find((b) => b.textContent === '확인하고 계속') as HTMLButtonElement;
     await act(async () => { go.click(); });
     expect(onContinue).toHaveBeenCalledTimes(1);

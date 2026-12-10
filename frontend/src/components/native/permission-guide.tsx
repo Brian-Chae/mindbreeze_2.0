@@ -27,8 +27,8 @@ export function PermissionGuide({ kind, inline = false, onContinue, children }: 
         <p className="mb-dialog__text">{text}</p>
         <div className="mb-dialog__actions">
           <button type="button" className="mb-dialog__btn mb-dialog__btn--primary" onClick={() => { setOpen(false); onContinue(); }}>확인하고 계속</button>
+          {isNativeApp() && <button type="button" data-testid="perm-guide-open-settings" className="mb-dialog__btn" onClick={() => { void openAppSettings(); }}>설정 열기</button>}
           <button type="button" className="mb-dialog__btn" onClick={() => setOpen(false)}>나중에</button>
-          {isNativeApp() && <button type="button" data-testid="perm-guide-open-settings" className="mb-dialog__btn mb-dialog__btn--link" onClick={() => { void openAppSettings(); }}>설정 열기</button>}
         </div>
       </div>
     </div>}
