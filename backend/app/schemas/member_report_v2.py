@@ -88,6 +88,12 @@ class Window(_Strict):
         return self
 
 
+class GroupStoryV2(GroupStory):
+    """SDD-346: v1 GroupStory + 미동의 사유. 본인 측정이 없는 이유가 뇌파 측정 미동의일 때만 "no_consent"."""
+
+    reason: Optional[Literal["no_consent"]] = None
+
+
 class MemberMetaV2(_Strict):
     member_code: str  # 회원 식별 코드 — 실명 금지
     program_label: str  # 프로그램 이름은 라벨로만 쓴다(구성 분기 없음)
@@ -373,7 +379,7 @@ class MemberReportV2(_Strict):
     memo: MemoPage
     method: Method
     back: BackCover
-    group_story: Optional[GroupStory] = None  # SDD-329 D: 미측정 회원의 그룹 기록 서사(없으면 기존과 동일)
+    group_story: Optional[GroupStoryV2] = None  # SDD-329 D: 미측정 회원의 그룹 기록 서사(없으면 기존과 동일)
     forbidden_words_checked: bool = True
 
     @model_validator(mode="after")

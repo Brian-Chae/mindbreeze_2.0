@@ -45,6 +45,8 @@ import {
   buildSteps, deriveEnterStage, deriveFlowStateKind, entryReducer, initialEntryState, notYetScheduledAt, startedSheetApplies, type FlowStateKind,
 } from '../../lib/class/flow/member-machine';
 import { writeBandSkip } from '../../lib/class/flow/band-skip';
+import { useEegReconfirm } from '../../hooks/useEegReconfirm';
+import { EegReconfirmModal } from '../../components/class/flow/member/EegReconfirmModal';
 import { remainingPrepLabels, type SurveyOutcome } from '../../lib/class/flow/member-prep';
 import { buildMemberReadiness, type BandSnapshot } from '../../lib/class/flow/member-presence';
 import type { FlowBandMode } from '../../lib/class/flow/types';
@@ -256,6 +258,26 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   const homePath = isAuthenticated ? '/app' : '/';
   const listPath = isAuthenticated ? '/app/sessions' : '/';
   const displayName = handoffName || (isAuthenticated && user ? user.name : '참가자');
+
+  // SDD-346: 뇌파 동의가 꺼진 채 밴드를 쓰려 하면 입장 당 한 번 다시 묻는다(대기 화면 → 진행 화면 순). 거절하면 같은 입장에서 재질문 없음.
+  const [liveBandConnected, setLiveBandConnected] = useState(false);
+  const reconfirm = useEegReconfirm({
+    linkbandMode: info?.linkbandMode,
+    eegChoice,
+    bandPresent: (machine.phase === 'wait' || machine.phase === 'live')
+      && (liveBandConnected || prep.draft.bandOutcome === 'connected' || bandSnapshot?.state === 'connected'),
+    save: async () => {
+      if (!entry) throw new Error('entry_missing');
+      await setEegCollectionConsent(sessionId, entry.credential, { consented: true, noticeVersion: EEG_COLLECTION_NOTICE_VERSION });
+      const confirmed = { ...entry, eegCollectionConsented: true };
+      saveEntry(confirmed);
+      setEntry(confirmed);
+      setEegChoiceOverride(true);
+    },
+  });
+  const reconfirmModal = (
+    <EegReconfirmModal open={reconfirm.open} saving={reconfirm.saving} error={reconfirm.error} onAgree={reconfirm.agree} onDecline={reconfirm.decline} />
+  );
 
   // 대기·진행 중에는 화면이 꺼지지 않게 한다(class-join-page 와 같은 기준)
   const classActive = machine.phase === 'wait' || machine.phase === 'live';
@@ -470,6 +492,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
     return (
       <div className="min-h-screen bg-black">
         {batteryGuide}
+        {reconfirmModal}
         <MeasuringLeaveGuard shouldGuard={shouldGuardLeave} />
         <MemberClassContainer
           title={info.title}
@@ -486,6 +509,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
           linkbandMode={info.linkbandMode}
           liveV2={v2Flag ? liveV2 : null}
           eegConsent={eegChoice === true}
+          onBandConnectedChange={setLiveBandConnected}
         />
       </div>
     );
@@ -537,6 +561,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
     return (
       <>
         {batteryGuide}
+        {reconfirmModal}
         {entry.isGuest && <GuestSignupPrompt />}
         <WaitStartContainer
           place={place} size={size} bandMode={bandMode} title={title} hostName={info.hostName} scheduledAt={info.scheduledAt}
