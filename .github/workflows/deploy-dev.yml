@@ -45,8 +45,13 @@ jobs:
           echo "VITE_LIVE_PROTOCOL_V2=true" >> .env
           # SDD-286: dev 는 로그인 화면의 비회원 코드 입장 버튼 표시 (운영은 vite.config.ts 가 false 고정)
           echo "VITE_GUEST_ENTRY_ENABLED=true" >> .env
+          echo "VITE_TEMP_MEMBER_ENTRY_ENABLED=true" >> .env
           # SDD-318: dev 는 내담자 화면 D안(UI_V2) 표시 (운영은 vite.config.ts 가 false 고정)
           echo "VITE_UI_V2=true" >> .env
+          # SDD-338: dev 는 MIND BREEZE AI 대화형 명상 시험판 표시 (운영은 vite.config.ts 가 false 고정)
+          echo "VITE_AI_MEDITATION_ENABLED=true" >> .env
+          # S3 dev 버킷 CORS 가 dev 도메인·capacitor 를 허용하므로 낭독 실제 음량으로 물결을 움직인다
+          echo "VITE_AI_MEDITATION_ANALYSER=true" >> .env
           # SDD-197: 개발용 역할 시뮬레이션(무인증 계정 생성·무비번 로그인)은 실사용자가 있는 환경에서 끈다.
           npm install --legacy-peer-deps
           npx tsc -b --clean 2>/dev/null; true
@@ -256,6 +261,12 @@ jobs:
               sed -i 's#^DEBUG=.*#DEBUG=false#' ./.env.dev
             else
               echo 'DEBUG=false' >> ./.env.dev
+            fi
+            # SDD-338: dev 는 AI 대화형 맞춤 명상 시험판 on (운영은 기본 false)
+            if grep -qE '^AI_MEDITATION_ENABLED=' ./.env.dev; then
+              sed -i 's#^AI_MEDITATION_ENABLED=.*#AI_MEDITATION_ENABLED=true#' ./.env.dev
+            else
+              echo 'AI_MEDITATION_ENABLED=true' >> ./.env.dev
             fi
             # SDD-070: PDF 렌더러 시스템 의존성. 글꼴은 app/assets/fonts에도 포함한다.
             # SDD-229: requirements.txt 해시가 직전 설치와 같으면 apt·pip 설치를 건너뛴다(배포당 약 1분).

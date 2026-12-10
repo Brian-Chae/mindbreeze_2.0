@@ -41,6 +41,7 @@ email-validator==2.3.0
 # HTTP Client
 httpx==0.28.1
 requests==2.34.2
+maxminddb==3.3.0  # SDD-339: DB-IP City Lite mmdb 로컬 조회(IP→지역, 외부 전송 없음)
 
 # WebRTC / LiveKit
 livekit==1.1.16

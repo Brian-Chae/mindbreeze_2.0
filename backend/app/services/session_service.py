@@ -136,6 +136,14 @@ def resolve_location_address(
     return agent_policy.counselor_address(host, db)
 
 
+def _temp_member_ids(db: DBSession | None, user_ids) -> set:
+    """SDD-337: 주어진 user id 중 임시 회원인 id 집합(한 번의 쿼리). 라이브 참가자 payload 의 is_temp_member 용."""
+    ids = {uid for uid in user_ids if uid}
+    if not ids or db is None:
+        return set()
+    return {r[0] for r in db.query(User.id).filter(User.id.in_(ids), User.is_temp_member.is_(True)).all()}
+
+
 def _load_user_directory(db: DBSession | None, user_ids) -> dict:
     """회원 id → {name, email} 를 한 번의 쿼리로 가져온다(직렬화 N+1 방지)."""
     ids = {uid for uid in user_ids if uid}
@@ -1619,6 +1627,7 @@ def _notify_participant_changed(s: Session, db: DBSession | None = None, *, ligh
                     names[u.id] = u.name
 
         recent = _recent_feature_participants(db, s.id, [p.id for p in active], _now()) if db is not None else set()
+        temp_ids = _temp_member_ids(db, [p.user_id for p in active if p.user_id])
         participants = []
         for p in active:
             if p.user_id:
@@ -1634,6 +1643,7 @@ def _notify_participant_changed(s: Session, db: DBSession | None = None, *, ligh
                     "user_id": str(p.user_id) if p.user_id else None,
                     "display_name": display_name,
                     "is_guest": p.user_id is None,
+                    "is_temp_member": p.user_id in temp_ids,  # SDD-337
                     "band_connected": _effective_band_connected(p, recent),
                     "device_status": None,
                     "band_battery": p.band_battery,
@@ -2212,6 +2222,7 @@ def _apply_entry_consents(
     recording_notice_version: str | None,
     eeg_collection_consent: bool | None,
     eeg_notice_version: str | None,
+    defer_temp_eeg_choice: bool = False,
 ) -> None:
     """입장 요청에 실린 동의를 참여자 행에 저장한다(커밋은 호출자). 뇌파 수집은 리포트/연구 선택과 별개로 기록한다."""
     from app.services import recording_consent_service as rcs
@@ -2220,6 +2231,9 @@ def _apply_entry_consents(
         rcs.apply_recording_consent(participant, recording_notice_version)
     if eeg_collection_consent is not None:
         rcs.apply_eeg_choice(participant, eeg_collection_consent, eeg_notice_version)
+    elif participant.eeg_collection_consented is None and defer_temp_eeg_choice:
+        # 통합 동의에서 확인할 때까지 업로드는 차단하고 고지 확인 증빙은 비워 둔다.
+        participant.eeg_collection_consented = False
     elif participant.eeg_collection_consented is None:
         # 첫 입장에서 따로 고르지 않았다 — 회원은 계정 설정값, 비회원은 미동의(true 로 추정하지 않는다).
         rcs.apply_eeg_choice(participant, rcs.account_eeg_consent(db, participant.user_id), None)
@@ -2240,6 +2254,7 @@ def _enter_resolved(
     recording_notice_version: str | None = None,
     eeg_collection_consent: bool | None = None,
     eeg_notice_version: str | None = None,
+    defer_temp_eeg_choice: bool = False,
 ) -> dict:
     """확인된 활성 클래스에 참여자를 만들거나 되살려 입장 자격과 함께 돌려준다."""
     from app.services import entry_credential_service
@@ -2254,6 +2269,7 @@ def _enter_resolved(
         recording_notice_version=recording_notice_version,
         eeg_collection_consent=eeg_collection_consent,
         eeg_notice_version=eeg_notice_version,
+        defer_temp_eeg_choice=defer_temp_eeg_choice,
     )
     membership=None
     pre_open=False  # SDD-231: 열리기 전 대기실 입장이면 출석(entered_at)을 남기지 않는다
@@ -2355,6 +2371,19 @@ def _enter_resolved(
         return _enter_response(s, participant, db, is_guest=False)
 
     # ── 비회원: 개인정보 필수 ──
+    # SDD-337: 임시 회원 입장이 켜져 있으면 신규 비회원 참가자 생성을 막는다. 스위치 off 는 기존 동작 그대로.
+    #   기존 입장 자격으로 같은 참가자에게 되돌아오는 복귀는 신규 생성이 아니므로 허용한다(과거 기록 유지).
+    if settings.temp_member_entry_enabled:
+        returning = None
+        if entry_credential:
+            try:
+                returning = entry_credential_service.resolve_participant(
+                    db, entry_credential, s.id, include_cancelled=True
+                )
+            except HTTPException:
+                returning = None
+        if returning is None:
+            raise HTTPException(status_code=403, detail={"code": "USE_APP_TEMP_ENTRY"})
     clean_name = (name or "").strip()
     if not (clean_name and gender and birth_date and email):
         raise HTTPException(
@@ -2585,6 +2614,7 @@ def get_entry_state(
         "participant_state": _participant_log_state(s.status),
         "is_waitlisted": bool(p.is_waitlisted),
         "report_included": bool(p.report_included),
+        "report_choice_acknowledged": p.report_notice_ack_at is not None,
         "started_at": s.started_at,
         "ended_at": s.ended_at,
         "band_connected": p.band_connected,
@@ -3181,6 +3211,7 @@ def get_live_metrics(session_id: str, host_id: str, db: DBSession) -> dict:
             for profile in db.query(ClientProfile).filter(ClientProfile.user_id.in_(user_ids)).all()
         }
 
+    temp_ids = _temp_member_ids(db, user_ids)
     log_state = _participant_log_state(s.status)
     # 참가자별 EEG feature 집계(최신 윈도우 + 평균 두뇌휴식도)
     stats = _aggregate_window_stats(s.id, [p.id for p in active], db)
@@ -3258,6 +3289,7 @@ def get_live_metrics(session_id: str, host_id: str, db: DBSession) -> dict:
                 "participant_id": str(p.id),
                 "user_id": str(p.user_id) if p.user_id else None,
                 "is_guest": p.user_id is None,
+                "is_temp_member": p.user_id in temp_ids,  # SDD-337
                 "display_name": display_name or "익명",
                 "gender": gender,
                 # REST와 호스트 소켓 스냅샷 모두 JSON으로 전달한다.

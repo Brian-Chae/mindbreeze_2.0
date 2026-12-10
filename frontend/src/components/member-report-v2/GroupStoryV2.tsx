@@ -36,6 +36,7 @@ export default function GroupStoryV2({ story }: { story: GroupStory }) {
     <section className="mr2-section" id="mr2-group-story" data-testid="mr2-group-story">
       <div className="mr2-eyebrow">{story.label}</div>
       <h2 className="mr2-h2">{story.title}</h2>
+      {story.reason === 'no_consent' && <p className="mr2-footnote" data-testid="mr2-no-consent-notice">뇌파 측정에 동의하지 않아 개인 측정 기록은 없어요</p>}
       {story.paragraphs.map((p) => <p key={p} className="mr2-body">{p}</p>)}
       {story.charts.map((c) => (
         <div key={c.key} className="mr2-plot">

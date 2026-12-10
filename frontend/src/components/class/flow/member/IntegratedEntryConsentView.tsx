@@ -21,6 +21,7 @@ interface Props {
   loadError: string | null;
   saving: boolean;
   saveError: string | null;
+  tempMember?: boolean;
   researchAllowed: boolean;
   eegAllowed: boolean;
   eegLocked: boolean;
@@ -30,7 +31,7 @@ interface Props {
   steps?: MemberFlowSteps;
   title?: string;
 }
-export function IntegratedEntryConsentView({ values, onChange, onSubmit, onBack, onExit, onRetry, loading, metadataPending, metadataAcquired, loadError, saving, saveError, researchAllowed, eegAllowed, eegLocked, place = 'online', sessionType, aiEnabled, steps, title }: Props) {
+export function IntegratedEntryConsentView({ values, onChange, onSubmit, onBack, onExit, onRetry, loading, metadataPending, metadataAcquired, loadError, saving, saveError, tempMember, researchAllowed, eegAllowed, eegLocked, place = 'online', sessionType, aiEnabled, steps, title }: Props) {
   const [details, setDetails] = useState(false);
   const allRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -59,7 +60,9 @@ export function IntegratedEntryConsentView({ values, onChange, onSubmit, onBack,
         <div className="iec-details">
           <section><h3>{RECORDING_HEADLINE}</h3>{recordingNoticeLines({ aiEnabled, online: place === 'online' }).map(line => <p key={line}>{line}</p>)}
             {eegAllowed && <p>뇌파는 LINK BAND를 쓸 때만 측정해요.</p>}
-            <p>기록 원본(뇌파·음성·영상)은 {RAW_RETENTION_DAYS}일이 지나면 삭제돼요.</p><PrivacyPolicyLink>개인정보 처리방침 보기</PrivacyPolicyLink>
+            {tempMember
+              ? <p>임시 계정은 30일 후 만료돼요. 연구 동의 회차의 측정 자료와 동의 기록은 개인 연결을 해제해 보관해요.</p>
+              : <p>기록 원본(뇌파·음성·영상)은 {RAW_RETENTION_DAYS}일이 지나면 삭제돼요.</p>}<PrivacyPolicyLink>개인정보 처리방침 보기</PrivacyPolicyLink>
           </section>
           {sessionType === 'meditation' && <section><h3>볼 수 있는 사람</h3>
             <p>이 클래스의 진행 지도사와 등록된 다른 지도사는 함께 진행하기 위해 기록지와 리포트를 읽을 수 있어요. 진행하지 않는 지도사에게는 전사 원문·음성 및 영상 원본·실시간 개인 뇌파 지표를 제공하지 않아요. 참관하는 지도사는 송출·녹음·발언권을 조작할 수 없어요.</p>
@@ -68,6 +71,7 @@ export function IntegratedEntryConsentView({ values, onChange, onSubmit, onBack,
           {eegAllowed && <section><h3>뇌파 수집 동의 (선택)</h3><p>LINK BAND로 측정한 뇌파를 수집해요.</p><p>동의하지 않아도 클래스에는 그대로 참여할 수 있어요.</p><p>리포트 반영, 연구 활용 선택과는 별개예요.</p><p>설정 &gt; 개인정보에서 언제든 바꿀 수 있어요.</p></section>}
           {researchAllowed && <section><h3>연구 목적 데이터 활용 (선택)</h3>
             <p>동의하면 비식별 처리한 뇌파·맥박·움직임 데이터와 지표, 이름과 생년월일에서 생성한 HMAC 가명 ID·성별·생년·월이 삭제 기한 없이 계속 보관돼요</p>
+            {tempMember && <p>임시 회원 계정은 30일 후 만료돼요. 연구에 동의한 회차의 측정 원본·분석 지표와 동의 기록은 계정과의 연결을 끊고 연구용으로 계속 보관해요.</p>}
             <p>{RESEARCH_METADATA_NOTICE}</p><p>동의하지 않아도 클래스에 참여할 수 있어요</p><p>철회하려면 운영팀에 요청해 주세요</p><p>비식별 처리해도 다른 정보와 결합하면 본인을 알아볼 가능성이 완전히 없지는 않아요</p>
           </section>}
           <section><h3>리포트 반영 (선택)</h3><p>반영하지 않아도 클래스에는 그대로 참여할 수 있어요</p><p>이미 보낸 리포트는 되돌릴 수 없어요</p><p>고르지 않으면 반영하지 않는 것으로 진행돼요</p><p>리포트 반영은 클래스가 끝나기 전까지 바꿀 수 있어요.</p></section>

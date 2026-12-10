@@ -56,7 +56,8 @@ describe('/privacy 페이지', () => {
 
   it('금지 문구(초안·법률 검토·자리표시자)를 노출하지 않는다', () => {
     const text = renderPage();
-    for (const banned of ['초안', '법률 검토', '검토 필요', 'TODO', '{', '}', '미정', '임시']) {
+    expect(text).not.toMatch(/임시(?! 회원)/);
+    for (const banned of ['초안', '법률 검토', '검토 필요', 'TODO', '{', '}', '미정']) {
       expect(text, banned).not.toContain(banned);
     }
   });

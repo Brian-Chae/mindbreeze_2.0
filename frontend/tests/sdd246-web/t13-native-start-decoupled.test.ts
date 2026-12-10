@@ -10,8 +10,8 @@ describe('shouldStartNative', () => {
     expect(shouldStartNative({ ...base, platform: 'android', knownDeviceId: 'AA:BB' })).toBe(true);
     expect(shouldStartNative({ ...base, knownDeviceId: 'UUID' })).toBe(true);
   });
-  it('iOS 는 기기 ID 없이도 시작(네이티브 스캔), Android 는 주소 없으면 대기', () => {
-    expect(shouldStartNative(base)).toBe(true);
+  it('SDD-347: iOS 도 기기 ID 가 확정되기 전에는 시작하지 않는다(Android 와 동일)', () => {
+    expect(shouldStartNative(base)).toBe(false);
     expect(shouldStartNative({ ...base, platform: 'android' })).toBe(false);
   });
   it('JS 가 연결돼 있으면 시작, 시작 후 JS 해제돼도 래치 유지', () => {

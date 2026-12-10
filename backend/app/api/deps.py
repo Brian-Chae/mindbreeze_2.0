@@ -43,7 +43,7 @@ def get_current_user(
     # TODO: DB에서 User 조회 → return user
     from app.models.user import User as UserModel
     user = db.query(UserModel).filter(UserModel.id == user_id).first()
-    if not user:
+    if not user or user.temp_access_expired:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="사용자를 찾을 수 없습니다")
     if user.status == "deleted":  # SDD-209(B1): 삭제(비활성 전환) 계정은 토큰이 남아 있어도 차단
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="사용자를 찾을 수 없습니다")

@@ -76,13 +76,45 @@ public struct ReconnectBackoff {
     public mutating func reset() { gapStart = nil; slowAttempt = 0; directFailures = 0 }
 }
 
-/// 연결할 기기 선택(순수). 저장 ID → 이미 연결된 같은 ID → (ID 없음) 이미 연결된 첫 밴드. 없으면 nil = 스캔.
+/// 연결할 기기 선택(순수). 저장 ID → 이미 연결된 같은 ID. 없으면 nil = 같은 ID 만 스캔.
+/// SDD-347 N3: 기기 ID 가 없으면 아무 밴드도 고르지 않는다(이전: 이미 연결된 첫 밴드 자동 연결 → 단체 수업에서 남의 밴드를 가져갈 수 있었다).
 public enum PeripheralPick {
     public static func choose(expected: UUID?, known: UUID?, connected: [UUID]) -> UUID? {
+        guard let e = expected else { return nil }
         if let k = known { return k }
-        if let e = expected { return connected.contains(e) ? e : nil }
-        return connected.first
+        return connected.contains(e) ? e : nil
     }
+}
+
+/// SDD-347 N2: 구독 완료 판정(순수). 세 notify 특성이 모두 발견되고 모두 notify 가 켜졌을 때만 '구독 성공'.
+/// (이전: 특성이 발견만 되면 곧바로 subscribed 로 선언 → didUpdateNotificationStateFor 오류가 묻혀 EEG 0)
+public enum NotifyProgress {
+    public enum Status: Equatable { case waitingDiscovery, waitingNotify(missing: [CBUUID]), ready }
+    public static func evaluate(discovered: [CBUUID], notifying: [CBUUID]) -> Status {
+        guard BandUUIDs.notifyChars.allSatisfy({ discovered.contains($0) }) else { return .waitingDiscovery }
+        let missing = BandUUIDs.notifyChars.filter { !notifying.contains($0) }
+        return missing.isEmpty ? .ready : .waitingNotify(missing: missing)
+    }
+}
+
+/// SDD-347 N4: 네이티브 BLE 단계 이름(웹 native-stage 보고와 같은 단어). 스냅샷 collection.ble_stages 로 노출한다.
+public enum BleStage {
+    public static let scan = "native_scan", connected = "native_connected", discovered = "native_discovered"
+    public static let notifyOK = "native_notify_ok", notifyFailed = "native_notify_failed", notifyTimeout = "native_notify_timeout"
+    public static let discoverFailed = "native_discover_failed", discoverTimeout = "native_discover_timeout", firstPacket = "native_first_packet"
+    public static let idMissing = "native_device_id_missing"
+}
+
+/// 단계 기록(순수). 같은 단계는 한 번만, 최대 개수 제한. 새 수집 시작 때 reset.
+public struct BleStageLog: Equatable {
+    public private(set) var stages: [String] = []
+    public static let limit = 16
+    public init() {}
+    @discardableResult public mutating func note(_ s: String) -> Bool {
+        guard !stages.contains(s), stages.count < Self.limit else { return false }
+        stages.append(s); return true
+    }
+    public mutating func reset() { stages = [] }
 }
 
 /// SDD-293: 대기실에서 보류(hold)로 쥔 링크를 측정 시작 때 어떻게 다룰지(순수).
@@ -132,7 +164,10 @@ public protocol BandLinkDelegate: AnyObject {
     func bandLink(didChange state: BandLinkState, reason: String?)
     func bandLink(didReadBattery pct: Int)
     func bandLink(didSelect peripheral: UUID)
+    /// SDD-347 N4: BLE 단계 도달(BleStage 이름)
+    func bandLink(didReach stage: String)
 }
+public extension BandLinkDelegate { func bandLink(didReach stage: String) {} }
 
 /// CoreBluetooth 전용 serial queue + restoration identifier. 모든 delegate 콜백은 `queue` 위에서 호출된다.
 /// BLE notify 콜백은 시각 기록 후 곧바로 delegate 로 넘기고, journal/DSP 는 delegate(Manager)가 같은 queue 에서 짧게 처리한다.
@@ -152,6 +187,10 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     private var scheduler: Scheduler
     private var retry: Cancellable?
     private var retryAttemptTimeout: Cancellable?
+    // SDD-347 N2: 연결 뒤 서비스 발견·notify 구독이 멈추지 않게 하는 제한(JS 와 같은 값: GATT 작업 5초, 발견은 여유 10초)
+    public static let discoverTimeout: TimeInterval = 10
+    public static let notifyTimeout: TimeInterval = 5
+    private var stageTimeout: Cancellable?
     private lazy var scanRecheck = ScanRecheck(scheduler: scheduler)
     // SDD-293: 보류 모드 — 연결·서비스/특성 발견까지만 하고 notify 구독은 하지 않는다(connect 가 오면 재연결 없이 구독).
     private var holding = false
@@ -198,7 +237,7 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     public func disconnect() {
         queue.async { [self] in
             holding = false; holdReady = false
-            wantConnected = false; retry?.cancel(); retry = nil; scanRecheck.cancel()
+            wantConnected = false; retry?.cancel(); retry = nil; scanRecheck.cancel(); stageTimeout?.cancel(); stageTimeout = nil
             if central.isScanning { central.stopScan() }
             // peripheral 이 nil 이거나 인계/복원으로 반영되지 않았어도 연결된 밴드를 찾아 끊는다(SDD-298).
             let connected = central.state == .poweredOn ? central.retrieveConnectedPeripherals(withServices: [BandUUIDs.eegService]) : []
@@ -217,6 +256,13 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
 
     private func attempt() {
         guard wantConnected, central.state == .poweredOn else { return }
+        // SDD-347 N3: 기기 ID 가 없으면 스캔도 연결도 하지 않는다(아무 밴드나 잡지 않음). 웹이 ID 를 확정해 다시 시작해야 한다.
+        guard expected != nil else {
+            wantConnected = false; holding = false
+            delegate?.bandLink(didReach: BleStage.idMissing)
+            set(.blocked, "device_id_missing")
+            return
+        }
         // 저장된 ID 가 없어도(JS 연결 해제 직후 캐시가 비는 경우) 이미 연결돼 있는 밴드를 먼저 집는다.
         // 연결된 기기는 광고하지 않아 스캔으로는 영영 안 보인다 — 스캔만 하면 '연결하는 중' 에서 멈춘다.
         // SDD-331: 느린 단계에서 저장 ID 직접 연결이 연속 실패하면 저장 ID 를 건너뛰고 서비스 UUID 스캔으로 같은 밴드를 다시 찾는다.
@@ -232,7 +278,7 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
             central.connect(p, options: nil)       // 타임아웃 없는 pending connect — 빠른 창 동안은 아래 10초 제한으로 끊고 다시 시도한다
             armAttemptTimeout(p)
         } else {
-            set(.scanning)
+            set(.scanning); delegate?.bandLink(didReach: BleStage.scan)
             central.scanForPeripherals(withServices: [BandUUIDs.eegService], options: nil)
             // 연결된 밴드는 광고하지 않아 스캔에 안 보인다 — 스캔이 계속되는 동안 5초마다 연결 목록을 다시 확인한다
             scanRecheck.start { [weak self] in
@@ -244,7 +290,7 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
 
     private func scheduleRetry(_ reason: String) {
         guard wantConnected else { return }
-        scanRecheck.cancel()
+        scanRecheck.cancel(); stageTimeout?.cancel(); stageTimeout = nil
         holdReady = false
         set(.reconnecting, reason)
         retry?.cancel()
@@ -315,14 +361,16 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     }
 
     public func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
-        if let id = expected, p.identifier != id { return }
+        guard let id = expected, p.identifier == id else { return }   // SDD-347 N3: ID 없는 발견은 무시
         scanRecheck.cancel(); c.stopScan(); peripheral = p; p.delegate = self; set(.connecting); c.connect(p, options: nil)
         armAttemptTimeout(p)
     }
     public func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
         retryAttemptTimeout?.cancel(); retryAttemptTimeout = nil
         backoff.reset(); expected = p.identifier; delegate?.bandLink(didSelect: p.identifier)
+        delegate?.bandLink(didReach: BleStage.connected)
         set(.discovering); p.discoverServices(BandUUIDs.services)
+        armStageTimeout(p, after: Self.discoverTimeout, stage: BleStage.discoverTimeout, reason: "discover_timeout")
     }
     public func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { scheduleRetry("connect_failed") }
     public func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) { scheduleRetry("ble_disconnect") }
@@ -330,23 +378,67 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     // MARK: CBPeripheralDelegate
 
     public func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        guard error == nil else { scheduleRetry("discover_failed"); return }
+        guard error == nil else { failStage(p, stage: BleStage.discoverFailed, reason: "discover_failed"); return }
         for s in p.services ?? [] { p.discoverCharacteristics(nil, for: s) }
     }
     public func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
-        guard error == nil else { return }
+        // SDD-347 N2: 이전엔 오류면 return 만 해서 재시도 없이 멈췄다 → 연결을 끊고 재시도 경로로 보낸다.
+        guard error == nil else { failStage(p, stage: BleStage.discoverFailed, reason: "discover_failed"); return }
         subscribe(p)
     }
+    private func discoveredChars(_ p: CBPeripheral) -> [CBCharacteristic] { (p.services ?? []).flatMap { $0.characteristics ?? [] } }
+
+    /// 단계 실패: 제한 타이머를 끄고, 멈춘 연결을 취소한 뒤 재시도를 예약한다(다음 시도는 새로 연결·발견·구독).
+    private func failStage(_ p: CBPeripheral, stage: String, reason: String) {
+        stageTimeout?.cancel(); stageTimeout = nil
+        delegate?.bandLink(didReach: stage)
+        guard wantConnected else { return }
+        central.cancelPeripheralConnection(p)
+        scheduleRetry(reason)
+    }
+    /// 연결 뒤 단계(발견·구독)가 제한 시간 안에 끝나지 않으면 실패로 본다. 같은 단계 안에서만 유효(상태가 바뀌었으면 무시).
+    private func armStageTimeout(_ p: CBPeripheral, after: TimeInterval, stage: String, reason: String) {
+        stageTimeout?.cancel()
+        let expectedState = state
+        stageTimeout = scheduler.schedule(after: after) { [weak self] in
+            guard let self, self.wantConnected, self.state == expectedState, self.state != .subscribed else { return }
+            self.failStage(p, stage: stage, reason: reason)
+        }
+    }
     private func subscribe(_ p: CBPeripheral) {
-        let chars = (p.services ?? []).flatMap { $0.characteristics ?? [] }
+        let chars = discoveredChars(p)
         if holding {
             // 보류: 특성 발견이 끝났을 때만 준비 완료로 알린다(구독·배터리 읽기는 connect 때)
-            if BandUUIDs.notifyChars.allSatisfy({ u in chars.contains { $0.uuid == u } }), !holdReady { holdReady = true; onHoldReady?() }
+            if BandUUIDs.notifyChars.allSatisfy({ u in chars.contains { $0.uuid == u } }), !holdReady {
+                holdReady = true; stageTimeout?.cancel(); stageTimeout = nil
+                delegate?.bandLink(didReach: BleStage.discovered); onHoldReady?()
+            }
             return
         }
         for c in chars where BandUUIDs.notifyChars.contains(c.uuid) && !c.isNotifying { p.setNotifyValue(true, for: c) }
         for c in chars where c.uuid == BandUUIDs.batteryChar { p.readValue(for: c) }
-        if BandUUIDs.notifyChars.allSatisfy({ u in chars.contains { $0.uuid == u } }) { set(.subscribed) }
+        // SDD-347 N2: 발견만으로 '구독됨' 이라고 선언하지 않는다. 세 notify 가 실제로 켜질 때까지 기다리고 제한 시간을 둔다.
+        if case .waitingDiscovery = NotifyProgress.evaluate(discovered: chars.map { $0.uuid }, notifying: chars.filter { $0.isNotifying }.map { $0.uuid }) { return }
+        delegate?.bandLink(didReach: BleStage.discovered)
+        stageTimeout?.cancel(); stageTimeout = nil
+        completeSubscribeIfReady(p)
+    }
+    private func completeSubscribeIfReady(_ p: CBPeripheral) {
+        let chars = discoveredChars(p)
+        switch NotifyProgress.evaluate(discovered: chars.map { $0.uuid }, notifying: chars.filter { $0.isNotifying }.map { $0.uuid }) {
+        case .ready:
+            stageTimeout?.cancel(); stageTimeout = nil
+            if state != .subscribed { delegate?.bandLink(didReach: BleStage.notifyOK); set(.subscribed) }
+        case .waitingNotify:
+            if stageTimeout == nil { armStageTimeout(p, after: Self.notifyTimeout, stage: BleStage.notifyTimeout, reason: "notify_timeout") }
+        case .waitingDiscovery: break
+        }
+    }
+    /// SDD-347 N2: notify 구독 결과. 오류면 즉시 실패 처리(이전엔 미구현이라 조용히 묻혔다).
+    public func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        guard BandUUIDs.notifyChars.contains(c.uuid), !holding else { return }
+        if error != nil { failStage(p, stage: BleStage.notifyFailed, reason: "notify_failed"); return }
+        completeSubscribeIfReady(p)
     }
     public func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         let t = MonotonicClock.nowUs()                       // 가장 먼저 도착 시각 기록

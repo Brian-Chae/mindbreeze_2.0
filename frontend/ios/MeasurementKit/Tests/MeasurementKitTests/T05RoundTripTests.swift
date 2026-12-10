@@ -38,7 +38,7 @@ final class T05RoundTripTests: XCTestCase {
 
         q.sync {
             t0 = Date()
-            _ = try? m.startMeasurement(sessionId: info["session_id"]!, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64),
+            _ = try? m.startSubscribed(sessionId: info["session_id"]!, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64),
                                         requestId: UUID().uuidString.lowercased())
             live.onDeviceRejected = { deviceRejected.append($0) }
         }
@@ -112,7 +112,7 @@ final class T05RoundTripTests: XCTestCase {
             var dbg = ""; q.sync { dbg = "member=\(member.state) host=\(host.state) m=\(m.state) acks=\(acks.map { "\($0["status"] ?? "")/\($0["code"] ?? "")" }) host=\(hostAcks.map { "\($0["command_id"] ?? "")|\($0["status"] ?? "")|\($0["code"] ?? "")" }) endId=\(endIdBox)" }
             XCTFail("timeout: \(label) \(dbg)")
         }
-        q.sync { _ = try? m.startMeasurement(sessionId: info["session_id"]!, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64),
+        q.sync { _ = try? m.startSubscribed(sessionId: info["session_id"]!, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64),
                                              requestId: UUID().uuidString.lowercased()) }
         waitFor("CAPTURING") { m.state == .capturing }
         q.sync { for i in 0..<300 { let p = EngineTests.packets[i]; m.bandLink(didReceive: p.sensor, data: p.bytes, monotonicUs: p.arrivalUs) } }

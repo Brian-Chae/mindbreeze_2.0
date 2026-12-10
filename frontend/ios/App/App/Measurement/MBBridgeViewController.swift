@@ -7,5 +7,6 @@ class MBBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NativeMeasurementPlugin())
         bridge?.registerPluginInstance(NativeAudioRecorderPlugin())
         bridge?.registerPluginInstance(AppSettingsPlugin())
+        NSLog("[MBBridge] 앱 로컬 플러그인 등록 완료(NativeMeasurement·NativeAudioRecorder·AppSettings)")
     }
 }

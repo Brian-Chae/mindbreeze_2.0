@@ -26,7 +26,7 @@ const entry = (over: Partial<StoredEntry> = {}): StoredEntry => ({
   sessionId: 's1', credential: 'cred', expiresAt: null, participantId: 'p1', isGuest: false,
   classInfo: { title: '함께 쉬어가는 명상', hostName: '코치', scheduledAt: null, startedAt: null, durationMin: 50, locationType: 'offline', locationAddress: null, participantMode: 'group', linkbandMode: 'optional', maxParticipants: 10, recordAudio: true, recordVideo: false, sessionType: 'meditation' }, ...over,
 });
-const state = () => ({ session_id: 's1', participant_id: 'p1', status: 'open', is_waitlisted: false, report_included: report, started_at: null, ended_at: null, chat_enabled: false, band_connected: false });
+const state = () => ({ session_id: 's1', participant_id: 'p1', status: 'open', is_waitlisted: false, report_included: report, report_choice_acknowledged: false, started_at: null, ended_at: null, chat_enabled: false, band_connected: false });
 const boxes = () => [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
 const box = (name: string) => { const el = container.querySelector<HTMLInputElement>(`input[data-consent="${name}"]`); expect(el, `${name} 체크박스`).not.toBeNull(); return el!; };
 const button = (label: string) => { const el = [...container.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === label); expect(el, label).toBeDefined(); return el!; };
@@ -55,6 +55,43 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); useAuthStore.setState({ isAuthenticated: false, user: null }); });
 
 describe('통합 동의와 실제 저장', () => {
+  it('임시 회원은 새 선택이 모두 켜지며 연구 동의까지 저장 후 진행한다', async () => {
+    useAuthStore.setState({ user: { id: 'temp', role: 'client', is_temp_member: true } as never });
+    research.notice_version = null;
+    await openConsent();
+    expect(boxes().map(el => el.dataset.consent)).toEqual(['all', 'required', 'eeg', 'research', 'report']);
+    expect(boxes().every(el => el.checked)).toBe(true);
+    await click(button('동의하고 계속하기'));
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url.endsWith('/research-consent'))).toBe(true);
+    expect(vi.mocked(apiClient.put).mock.calls.map(([url]) => url)).toEqual(['/sessions/s1/entry/eeg-consent', '/sessions/s1/research-consent', '/sessions/s1/report-choice']);
+    expect(container.textContent).toContain('LINK BAND 연결하기');
+  });
+  it('임시 회원이 세 선택을 해제하면 세 항목을 false로 저장하고 대기실에 들어간다', async () => {
+    useAuthStore.setState({ user: { id: 'temp', role: 'client', is_temp_member: true } as never });
+    research.notice_version = null;
+    consents.eeg_collection_consented = false;
+    await openConsent();
+    for (const field of ['eeg', 'research', 'report']) await click(box(field));
+    await click(button('동의하고 계속하기'));
+    expect(vi.mocked(apiClient.put).mock.calls.map(([url, body]) => [url, body])).toEqual([
+      ['/sessions/s1/entry/eeg-consent', expect.objectContaining({ consented: false })],
+      ['/sessions/s1/research-consent', expect.objectContaining({ consented: false })],
+      ['/sessions/s1/report-choice', expect.objectContaining({ report_included: false })],
+    ]);
+    expect(container.textContent).toContain('코치가 시작하면 자동으로 입장해요');
+  });
+  it('임시 회원이 이전에 해제한 뇌파·리포트는 재입장해도 재선택되지 않는다', async () => {
+    useAuthStore.setState({ user: { id: 'temp', role: 'client', is_temp_member: true } as never });
+    consents.eeg_collection_consented = false; consents.eeg_notice_version = 'eeg-1';
+    research.notice_version = 'r5-2-temp-1';
+    const original = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation(async path => path.includes('/entry-state')
+      ? { ...state(), report_choice_acknowledged: true } as never : original(path));
+    await openConsent();
+    expect(apiClient.put).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('코치가 시작하면 자동으로 입장해요');
+    expect(readBandSkip('s1')).toBe(true);
+  });
   it('전체/부분 선택을 동기화하고 개별 선택만으로 서버에 쓰지 않는다', async () => {
     await openConsent(); expect(boxes()).toHaveLength(5); expect(box('all').indeterminate).toBe(true);
     await click(box('all')); expect(boxes().every(el => el.checked)).toBe(true);

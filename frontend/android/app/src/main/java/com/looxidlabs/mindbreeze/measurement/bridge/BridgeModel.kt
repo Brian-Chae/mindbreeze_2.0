@@ -16,12 +16,26 @@ data class BridgeInputs(
     val socket: String, val lastAckSequence: Long, val through: JSONArray,
     val liveAcked: Long, val livePending: Int, val archive: ArchiveCounts, val lastVerifiedAtMs: Long?,
     val gaps: List<JSONObject>,
+    /** SDD-347 N4: 네이티브 BLE 단계 도달 기록(웹 native-stage 보고와 같은 이름). 기본은 밴드 상태·패킷 수에서 유도한다. */
+    val bleStages: List<String> = deriveBleStages(bandState, eegPackets),
 )
 
 /**
  * measurement-bridge 계약(MeasurementSnapshot/BridgeEvent)을 만든다. raw 샘플·토큰·서명 URL은 절대 싣지 않는다.
  * 64비트 값은 십진 문자열로 직렬화한다(JS 안전 정수 경계).
  */
+/**
+ * SDD-347 N4(순수): Android 의 band_state·EEG 패킷 수로 BLE 단계를 유도한다. Android 는 구독 완료(SubscribeSequencer)
+ * 뒤에만 connected 로 올리므로 connected 는 연결·발견·구독 성공을 뜻한다.
+ */
+fun deriveBleStages(bandState: String, eegPackets: Long): List<String> {
+    val out = ArrayList<String>()
+    if (bandState == "connecting" || bandState == "reconnecting") out.add("native_scan")
+    if (bandState == "connected") { out.add("native_connected"); out.add("native_discovered"); out.add("native_notify_ok") }
+    if (eegPackets > 0) { for (s in listOf("native_connected", "native_discovered", "native_notify_ok")) if (s !in out) out.add(s); out.add("native_first_packet") }
+    return out
+}
+
 object BridgeModel {
     const val BRIDGE_VERSION = 1
     const val DISK_LIMIT = 536870912L
@@ -53,7 +67,7 @@ object BridgeModel {
             .put("versions", JSONObject().put("native_runtime", i.nativeRuntime).put("core", i.core).put("algorithm", i.algorithm)
                 .put("model", i.model).put("device_profile", i.deviceProfile))
             .put("metrics", metricsSnapshot(i.lastFrame, i.freshness))
-            .put("collection", JSONObject().put("band_state", i.bandState)
+            .put("collection", JSONObject().put("band_state", i.bandState).put("ble_stages", JSONArray(i.bleStages))
                 .put("last_committed_sample_sequence", i.lastCommittedSample?.let { u(it) } ?: JSONObject.NULL).put("counters", counters))
             .put("live", JSONObject().put("socket", i.socket)
                 .put("last_ack_sequence", if (i.lastAckSequence >= 0) u(i.lastAckSequence) else JSONObject.NULL).put("snapshot_through", i.through))

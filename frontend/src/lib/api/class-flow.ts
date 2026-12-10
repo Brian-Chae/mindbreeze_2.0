@@ -61,6 +61,7 @@ export interface EntryStateDto {
   is_waitlisted: boolean;
   /** 본인의 리포트 반영 선택(기본 제외) */
   report_included: boolean;
+  report_choice_acknowledged?: boolean;
   /** 서버 기준 시작·종료 시각(없으면 null) — 종료 화면의 `함께한 시간` 계산에 쓴다 */
   started_at: string | null;
   ended_at: string | null;

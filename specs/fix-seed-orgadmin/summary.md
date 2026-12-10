@@ -37,3 +37,23 @@ python scripts/seed_test_accounts.py
 - 테스트의 seed fixture에서 환경만 test로 명시하고 monkeypatch로 복원한다. database_url은 변경하지 않는다. 운영 거부 테스트는 production을 자체 주입한다. 운영 코드는 변경하지 않았다.
 - 원격 설정에서도 실제 SQLite bind로 시드하는 회귀 및 main의 원격 URL 세션 생성 전 차단 회귀를 추가했다.
 - 같은 원격 URL·production 환경의 격리 런처로 관련 테스트 **35 passed / 13 skipped**. 독립 읽기 전용 리뷰에서 운영 보호 약화 없음 확인. 전체 테스트는 이번 수정에서 재실행하지 않았다.
+
+
+## OPS dev 실행 결과 — 2026-10-24
+
+- Brian의 이번 1회 dev 시드 실행 승인 및 감독의 스크립트 1개 전달 승인에 따라 수행했다.
+- Deploy Dev run `40047861929`: `c38b8de94f0aec4da8a647b0a35ebcfb50881aa3` 성공 확인. 서버 의존 모듈 9개의 파일·심볼 존재 및 승인 커밋과 SHA-256 일치를 확인했다. 서버의 구 `src/.git`은 배포본 버전 근거로 사용하지 않았다.
+- 서비스 경로에 스크립트가 없었다. 승인 커밋의 파일 1개만 `/home/ubuntu/mindbreeze/backend/scripts/seed_test_accounts.py`에 복사했다. 복사 전후 SHA-256: `e47d733556e1f608ff6b3041d26f5166a3d30387ab1cc5e691d6c6a250f1ffe1`. 복사본은 유지했다.
+- 서비스와 같은 `backend/venv` 및 `.env.dev` 환경에서 `python scripts/seed_test_accounts.py`를 **1회** 실행했다. 비밀번호는 기존 프로젝트 메모리·야간 도구 비밀 소스의 일치만 확인해 stdin으로 전달하고 자식 프로세스의 `TEST_ACCOUNTS_PASSWORD` 환경변수로만 주입했다. 값·토큰·DB URL·환경파일 본문 출력 없음. 별도 DB 조회·조작 없음. prod 가드 변경·우회 없음.
+- 실행 종료 0: **생성 1 / 갱신 2**. 연결 기관: **테스트기관**.
+- dev API에서 세 테스트 계정 각각 1회 로그인: 모두 HTTP 200 및 역할 일치. 로그인 응답에는 org_id가 없어 소속 판정은 실제 관리자 화면이 호출한 API로 확인했다. 기관관리자의 소속 상담사 API HTTP 200, `counselor@test.com` 포함 확인. 대시보드 API의 기관명도 일치했다. 개인정보는 위 최소 요약만 보고했다.
+- 야간 설정에 `orgadmin@test.com`을 추가하고 기관관리자 건너뜀을 해제했다. 로컬 nightly의 dry-run은 사본 reset/checkout을 생략하도록 보완했고, explore는 기관명·대상 상담사 포함 여부만 수집한다. 서버의 다른 파일은 변경하지 않았다.
+- 전체 `mb-e2e-nightly.py --dry-run`: 종료 **0**, 회원 8·상담사 16·기관관리자 13 = **37화면**, 발견 문제 **0**. 세 역할 모두 데스크톱·모바일 로그인 HTTP 200 및 각 홈 진입 확인. 기관명 수집 보완 후 `MAX_PAGES=1` 추가 dry-run도 종료 0, 3역할·기관명·상담사 포함 재확인.
+- 읽기 전용 탐색 가드가 채팅 읽음 PUT 1건을 차단했다. 회귀 목록·야간 상태파일·autofix 일시정지 파일의 해시 불변 확인. 외부 발송·push·배포·서비스 재시작·삭제 없음. 서비스 시작 시각은 실행 전후 `2026-10-24 01:04:30 UTC`로 동일하다.
+- 독립 검증자는 로컬 변경을 읽기 전용 리뷰했고, 감독은 실제 결과 JSON의 로그인 6건·기관명·상담사 포함 여부를 별도로 확인했다. 증거 및 변경 전 백업: `~/.hermes/share/backups/mb-ops-orgadmin-20261024-101027/`.
+- knowledge `0 Personal/Tasks/2026-10.md` MINDBREEZE의 기관관리자 시드 행 완료 및 야간 E2E 행 3역할 반영 완료.
+
+### 남은 위험 및 후속 제안
+
+- 배포 번들에 `backend/scripts/seed_test_accounts.py`가 포함되지 않는다. **이번에는 고치지 않았다.** 별도 작업에서 필요한 수동 운영 스크립트의 번들 포함 또는 검증된 전달 절차를 정할 것을 제안한다.
+- 이번 검증은 로그인·읽기 전용 탐색이다. 실제 상담/수업 생성·메일·BLE·운영 환경은 검증 범위에 포함하지 않았다. autofix는 계속 일시정지 상태다.

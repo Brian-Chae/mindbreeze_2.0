@@ -1,0 +1,39 @@
+/* FIX(SDD-346/347 후속) — 네이티브 앱 다이얼로그(동의 재확인·권한 사용 안내·수동 재시도)의 클래스 화면 톤.
+   클래스 화면 토큰(.pz-root 스코프)은 EntryPage 등 바깥에서 쓸 수 없으므로 같은 값을 폴백으로 둔다.
+   시트(.pz-sheet)와 같은 어두운 보라 글래스, 알약 버튼(.mp-pill)과 같은 우선순위 표현. */
+.mb-dialog-scrim {
+  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: var(--scrim-bottom, rgba(18, 8, 28, 0.72)); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  font-family: var(--font, "Pretendard Variable", Pretendard, "Noto Sans KR", -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif);
+}
+.mb-dialog {
+  width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 12px; padding: 20px;
+  background: linear-gradient(var(--sheet-bg-strong, rgba(24, 12, 36, 0.78)), var(--sheet-bg-strong, rgba(24, 12, 36, 0.78))), #1a1024;
+  border: 1px solid var(--sheet-border, rgba(255, 255, 255, 0.14)); border-radius: var(--r-sheet, 24px);
+  box-shadow: 0 12px 32px rgba(10, 4, 18, 0.35); color: var(--tx-hi, #F7F4F0);
+}
+.mb-dialog__icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(179, 115, 239, 0.25); color: var(--mb-pale, #D2AEFC); }
+.mb-dialog__title { margin: 0; font-size: var(--fs-18, 18px); font-weight: 700; line-height: 26px; color: var(--tx-hi, #F7F4F0); }
+.mb-dialog__text { margin: 0; font-size: var(--fs-13, 13px); line-height: 19px; color: var(--tx-mid, #CFC6D6); }
+.mb-dialog__actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.mb-dialog__btn {
+  min-height: 48px; padding: 0 18px; border-radius: var(--r-pill, 9999px); width: 100%;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: var(--fs-15, 15px); font-weight: 600; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.28); color: var(--tx-hi, #F7F4F0);
+}
+.mb-dialog__btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.mb-dialog__btn:disabled { opacity: 0.5; }
+.mb-dialog__btn--primary { background: var(--mb-purple, #5F0080); border-color: rgba(210, 174, 252, 0.55); }
+.mb-dialog__btn--primary:hover:not(:disabled) { background: var(--mb-purple-90, #6E1A8C); }
+.mb-dialog__err { margin: 0; font-size: var(--fs-13, 13px); color: var(--mb-coral, #E8B4A0); }
+
+/* 수동 재시도 배너: 상단 고정 글래스 카드 */
+.mb-retry-banner {
+  position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 12px); z-index: 50;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; max-width: 480px; margin: 0 auto;
+  background: linear-gradient(var(--sheet-bg-strong, rgba(24, 12, 36, 0.78)), var(--sheet-bg-strong, rgba(24, 12, 36, 0.78))), #1a1024;
+  border: 1px solid var(--sheet-border, rgba(255, 255, 255, 0.14)); border-radius: var(--r-card, 16px);
+  box-shadow: 0 12px 32px rgba(10, 4, 18, 0.35); color: var(--tx-hi, #F7F4F0);
+  font-family: var(--font, "Pretendard Variable", Pretendard, "Noto Sans KR", -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif);
+}
+.mb-retry-banner p { margin: 0; font-size: var(--fs-13, 13px); line-height: 19px; color: var(--tx-mid, #CFC6D6); }

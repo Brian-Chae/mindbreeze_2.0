@@ -6,6 +6,7 @@ import { IntegratedEntryConsentView } from './IntegratedEntryConsentView';
 import type { MemberFlowSteps } from './MemberFlowFrame';
 
 interface Props {
+  tempMember?: boolean;
   entry: StoredEntry | null;
   acquireEntry?: () => Promise<StoredEntry>;
   initialValues?: EntryConsentValues | null;
@@ -25,7 +26,7 @@ const decidedKey = (entry: StoredEntry): string => `mb_consent_done_${entry.sess
 const readDecided = (entry: StoredEntry): boolean => { try { return window.sessionStorage.getItem(decidedKey(entry)) === '1'; } catch { return false; } };
 const markDecided = (entry: StoredEntry): void => { try { window.sessionStorage.setItem(decidedKey(entry), '1'); } catch { /* 저장소 사용 불가면 다음 입장에서 화면을 다시 보인다 */ } };
 
-export function IntegratedEntryConsent({ entry, acquireEntry, initialValues, initialTouched, eegLockedValue, autoSkip, steps, onSaved, onTerminal, onEntryError, onBack, onExit }: Props) {
+export function IntegratedEntryConsent({ tempMember = false, entry, acquireEntry, initialValues, initialTouched, eegLockedValue, autoSkip, steps, onSaved, onTerminal, onEntryError, onBack, onExit }: Props) {
   const [resolvedEntry, setResolvedEntry] = useState(entry);
   const [values, setValues] = useState<EntryConsentValues>(initialValues ?? emptyEntryConsentValues);
   const valuesRef = useRef(values);
@@ -53,7 +54,7 @@ export function IntegratedEntryConsent({ entry, acquireEntry, initialValues, ini
     if (!resolvedEntry) return;
     let cancelled = false;
     setLoading(true); setLoadError(null);
-    void loadIntegratedEntryConsent(resolvedEntry).then(result => {
+    void loadIntegratedEntryConsent(resolvedEntry, tempMember).then(result => {
       if (cancelled) return;
       if (eegLockedValue !== undefined && result.values.eeg !== eegLockedValue) throw new Error('뇌파 동의가 다른 화면에서 변경됐어요. 이 화면을 나갔다가 다시 입장해 주세요.');
       checkpoint.current = result.checkpoint;
@@ -70,7 +71,7 @@ export function IntegratedEntryConsent({ entry, acquireEntry, initialValues, ini
       const info = resolvedEntry.classInfo;
       const cp = result.checkpoint;
       const decided = cp.required && (info?.linkbandMode === 'none' || cp.eeg !== null) && (resolvedEntry.isGuest || cp.research !== null);
-      if (autoSkipRef.current && decided && (result.values.report || readDecided(resolvedEntry)) && info && resolvedEntry.participantId && resolvedEntry.credential) {
+      if (autoSkipRef.current && decided && (tempMember ? cp.report !== null : (result.values.report || readDecided(resolvedEntry))) && info && resolvedEntry.participantId && resolvedEntry.credential) {
         savedRef.current(resolvedEntry, { ...restored, eeg: info.linkbandMode === 'none' ? false : restored.eeg, research: !resolvedEntry.isGuest && restored.research });
       }
     }).catch((error: unknown) => {
@@ -78,7 +79,7 @@ export function IntegratedEntryConsent({ entry, acquireEntry, initialValues, ini
       if (!cancelled) setLoadError(error instanceof Error && error.message.includes('다른 화면') ? error.message : '동의 정보를 확인하지 못했어요. 다시 확인해 주세요.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [resolvedEntry, attempt, eegLockedValue]);
+  }, [resolvedEntry, attempt, eegLockedValue, tempMember]);
 
   const saveWith = async (target: StoredEntry, selected: EntryConsentValues): Promise<void> => {
     if (busy.current) return;
@@ -88,7 +89,7 @@ export function IntegratedEntryConsent({ entry, acquireEntry, initialValues, ini
       await checkIntegratedEntryActive(target);
       if (!alive.current) return;
       const effective = { ...selected, eeg: target.classInfo.linkbandMode === 'none' ? false : selected.eeg, research: !target.isGuest && selected.research };
-      const saved = await persistIntegratedEntryConsent(target, effective, checkpoint.current, () => alive.current, eegLockedValue !== undefined);
+      const saved = await persistIntegratedEntryConsent(target, effective, checkpoint.current, () => alive.current, eegLockedValue !== undefined, tempMember);
       if (saved && alive.current) { markDecided(target); onSaved(target, effective); }
     } catch (error: unknown) {
       if (alive.current && error instanceof EntryConsentTerminalError) { terminal.current(error.kind); return; }
@@ -127,6 +128,6 @@ export function IntegratedEntryConsent({ entry, acquireEntry, initialValues, ini
   return <IntegratedEntryConsentView values={values} onChange={change} onSubmit={() => void submit()} onBack={onBack} onExit={onExit}
     onRetry={() => setAttempt(value => value + 1)} loading={loading} loadError={loadError} saving={saving} saveError={saveError}
     metadataPending={!resolvedEntry} metadataAcquired={!entry && Boolean(resolvedEntry)}
-    researchAllowed={!resolvedEntry?.isGuest} eegAllowed={resolvedEntry?.classInfo?.linkbandMode !== 'none'} eegLocked={eegLockedValue !== undefined}
+    tempMember={tempMember} researchAllowed={!resolvedEntry?.isGuest} eegAllowed={resolvedEntry?.classInfo?.linkbandMode !== 'none'} eegLocked={eegLockedValue !== undefined}
     place={resolvedEntry?.classInfo?.locationType} sessionType={resolvedEntry?.classInfo?.sessionType} title={resolvedEntry?.classInfo?.title ?? undefined} aiEnabled={isAiEnabled()} steps={steps} />;
 }

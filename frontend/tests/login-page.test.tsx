@@ -43,6 +43,14 @@ test('플래그 on: 회원 탭에만 하단 코드 입장 카드가 있고 링�
   }
 });
 
+test('임시 입구가 열린 회원 탭은 고정 카드 높이와 안전 영역만큼 스크롤 공간을 확보한다', () => {
+  vi.stubEnv('VITE_TEMP_MEMBER_ENTRY_ENABLED', 'true');
+  try {
+    expect(render('/login')).toContain('padding-bottom:calc(8.5rem + env(safe-area-inset-bottom))');
+    expect(render('/login?role=counselor')).not.toContain('padding-bottom:calc(8.5rem');
+  } finally { vi.unstubAllEnvs(); }
+});
+
 test('플래그 off(기본·운영): 코드 입장 카드·문구·하단 여백이 없고 로그인 폼은 그대로 (SDD-286 V-1·V-2·V-3·V-11)', () => {
   vi.stubEnv('VITE_GUEST_ENTRY_ENABLED', '');
   try {

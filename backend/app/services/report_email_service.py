@@ -70,7 +70,7 @@ def request_report_email(session_id: UUID, payload, db: DBSession, user_id: str 
         claims = _decode(payload.participant_token, "report_participant")
         if claims.get("sub") != str(participant.id) or claims.get("session_id") != str(session.id):
             raise HTTPException(403, "참가자 확인 정보가 일치하지 않습니다")
-    if participant.pii_scrubbed_at is not None:
+    if participant_report_expired(db, participant):
         raise HTTPException(409, "개인정보 보관 기간이 만료된 참가자입니다")
     if session.status != "completed":
         raise HTTPException(409, "완료된 세션에서만 리포트를 요청할 수 있습니다")
@@ -194,7 +194,7 @@ def deliver_report_email(report_id: str, db: DBSession) -> str:
     ).populate_existing().with_for_update().first()
     from app.services.report_service import fill_member_report_email
 
-    if not participant or not fill_member_report_email(participant, db):
+    if not participant or participant_report_expired(db, participant) or not fill_member_report_email(participant, db):
         return "unavailable"
     if not participant.report_included:
         # SDD-209(B3): 제외 참가자에게는 발송하지 않는다.
@@ -261,7 +261,7 @@ def resend_report_email(report_id: str, email: str, db: DBSession) -> bool:
     ).populate_existing().with_for_update().first()
     if not participant:
         raise HTTPException(400, "리포트 참가자를 찾을 수 없습니다")
-    if participant.pii_scrubbed_at is not None:
+    if participant_report_expired(db, participant):
         raise HTTPException(409, "개인정보 보관 기간이 만료된 참가자입니다")
     if not participant.report_included:
         raise HTTPException(409, "리포트에 반영되지 않은 참가자입니다")
@@ -312,6 +312,15 @@ def resend_report_email(report_id: str, email: str, db: DBSession) -> bool:
     return True
 
 
+def participant_report_expired(db: DBSession, participant: SessionParticipant) -> bool:
+    if participant.pii_scrubbed_at is not None:
+        return True
+    if not participant.user_id:
+        return False
+    owner = db.get(User, participant.user_id)
+    return bool(owner and owner.temp_access_expired)
+
+
 def get_report_view_content(token: str, db: DBSession) -> dict:
     """report_view 토큰 소유자에게 완료된 내담자 리포트 계약을 반환한다."""
     claims = _decode(token, "report_view")
@@ -331,7 +340,7 @@ def get_report_view_content(token: str, db: DBSession) -> dict:
         SessionParticipant.id == report.participant_id,
         SessionParticipant.session_id == session_id,
     ).first() if report and report.participant_id else None
-    if not participant or participant.report_email != claims.get("email"):
+    if not participant or participant_report_expired(db, participant) or participant.report_email != claims.get("email"):
         raise HTTPException(403, "리포트 접근 권한이 없습니다")
     if not participant.report_included:
         # SDD-209(B3): 이미 발송된 링크라도 제외로 바뀐 뒤에는 열람을 막는다(사본 회수 불가 한계는 고지).
@@ -361,7 +370,7 @@ def view_report_email(session_id: UUID, token: str, db: DBSession) -> str:
     report = db.query(Report).filter(Report.id == report_id, Report.session_id == session_id,
                                    Report.type == "client", Report.status == "completed").first()
     participant = db.query(SessionParticipant).filter(SessionParticipant.id == report.participant_id).first() if report else None
-    if not report or not participant or participant.report_email != claims.get("email"):
+    if not report or not participant or participant_report_expired(db, participant) or participant.report_email != claims.get("email"):
         raise HTTPException(403, "리포트 접근 권한이 없습니다")
     if not participant.report_included:
         raise HTTPException(403, "리포트에 반영되지 않은 참가자입니다")

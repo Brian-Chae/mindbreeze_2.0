@@ -154,6 +154,8 @@ export interface GroupStoryChartV2 {
 export interface GroupStoryV2 {
   label: string; title: string; paragraphs: string[]; n_people: number | null;
   charts: GroupStoryChartV2[]; chart_hidden_reason: 'min_n' | null; chart_note: string | null;
+  /** SDD-346: 본인 측정이 없는 이유가 뇌파 측정 미동의일 때만 'no_consent'(구 리포트·그 외에는 없음/null) */
+  reason?: 'no_consent' | null;
 }
 
 export interface MemberReportV2 {

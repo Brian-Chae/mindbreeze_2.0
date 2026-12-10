@@ -9,13 +9,14 @@ import { SOCKET_URL } from '../socket';
 import { buildNativeModelPayload, getNativeMeasurement } from '../native-measurement';
 import { getActiveModelCache, refreshActiveModel } from '../eeg/eegPersonalScore';
 import { clearBandHold, getBandHold } from '../native-measurement/band-hold';
+import { pickBleStages, reportNativeStage } from '../native-measurement/stage-report';
 import { uploadProgressStore, type UploadProgress } from './upload-progress';
 import { decideMeasurementPath, type MeasurementPath } from './measurement-path';
 import { subscribeAppResume, RESUME_ORDER } from '../native/app-lifecycle';
 import { isLiveProtocolV2Enabled } from '../session-live/live-flag';
 import { isNativeMeasurementAvailable } from '../native-measurement';
 import type { MeasurementSnapshot } from '../native-measurement/types';
-import { toNativeDevice, type NativeDeviceState } from '../native-measurement/device-status';
+import { isConsentBlocked, toNativeDevice, type NativeDeviceState } from '../native-measurement/device-status';
 import type { MetricSnapshot } from '../../components/class/player/member/member-metrics';
 
 /**
@@ -36,8 +37,27 @@ export function uploadPatchFromSnapshot(snap: MeasurementSnapshot | null): Parti
 export const NATIVE_POLL_MS = 2000;
 export const NATIVE_CONFIRM_MS = 20_000;
 export const NATIVE_HEALTH_MS = 10_000;
-/** 스트림 확정 실패·건강 점검 실패가 이 횟수에 이르면 web_wasm 으로 하강한다 */
-export const NATIVE_STREAM_FAIL_DESCEND_AT = 3;
+/**
+ * SDD-347: 스트림 확정 뒤 첫 EEG 패킷을 기다리는 시간. 근거: 정상 Android 는 밴드 보고 5~6초 내 첫 데이터(12/9 로그),
+ * iOS 연결 단계 제한(connect 10초·notify 5초)을 넘기지 않는 상한 15초.
+ */
+export const NATIVE_FIRST_PACKET_MS = 15_000;
+export type FirstPacketVerdict = 'ok' | 'pending' | 'missing' | 'unknown';
+/**
+ * 첫 EEG 패킷 판정(순수). 카운터는 브리지가 문자열로 준다. 카운터가 없거나 해석할 수 없으면 unknown —
+ * 구 버전 앱·스냅샷 누락으로 멀쩡한 측정을 재시작하지 않는다.
+ */
+export function evaluateFirstPacket(s: Pick<MeasurementSnapshot, 'collection'> | null, elapsedMs: number): FirstPacketVerdict {
+  const raw = s?.collection?.counters?.packets?.eeg;
+  if (typeof raw !== 'string' && typeof raw !== 'number') return 'unknown';
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 'unknown';
+  if (n > 0) return 'ok';
+  return elapsedMs >= NATIVE_FIRST_PACKET_MS ? 'missing' : 'pending';
+}
+
+/** 스트림 확정·첫 패킷·건강 점검 실패가 이 횟수에 이르면 자동 재시작을 멈추고 수동 재시도 안내를 보인다(SDD-347: 웹 하강 없음) */
+export const NATIVE_STREAM_FAIL_HALT_AT = 3;
 
 /** snapshot 이 "스트림 확정" 상태인가(순수) */
 export function isStreamConfirmed(s: Pick<MeasurementSnapshot, 'state' | 'streamId'> | null): boolean {
@@ -95,8 +115,12 @@ export interface UseNativeMeasurementResult {
   metrics: MetricSnapshot | null;
   /** native 소유 동안 기기 메뉴용 신호·접촉·연결(JS BLE 는 놓았으므로 native snapshot 에서). 아니면 null */
   device: NativeDeviceState | null;
-  /** SDD-284: 스트림 확정 실패가 반복돼 웹 경로(web_wasm)로 하강했는가(회차 내 되돌아가지 않음) */
-  nativeFailed: boolean;
+  /** SDD-347: 자동 재시작 한도에 도달해 측정을 멈추고 사용자의 수동 재시도를 기다리는가(웹 경로로 내려가지 않는다) */
+  manualRetryNeeded: boolean;
+  /** FIX: 서버가 뇌파 동의 없음으로 측정을 거절해 멈춤(수동 재시도로 풀리지 않는다) */
+  consentBlocked: boolean;
+  /** SDD-347: [다시 시도] — 재시도 카운터를 초기화하고 네이티브 시작을 다시 한다 */
+  manualRetry: () => void;
   /** SDD-284: 연결 진단 패널(T4)용 데이터 */
   diagnostics: NativeDiagnostics;
 }
@@ -137,15 +161,14 @@ export function toMetricSnapshot(s: MeasurementSnapshot): MetricSnapshot {
 /**
  * 네이티브 측정을 시작해도 되는가(순수). JS BLE 연결 순간에 묶지 않는다.
  * - 이미 시도/실행 중(latched)이면 JS 연결이 풀려도(releaseForNative) 유지한다.
- * - iOS: 저장된 기기 ID 가 없어도 네이티브가 스캔으로 밴드를 찾는다.
- * - Android: 주소(MAC) 가 필요하므로 JS 연결 중이거나 캐시된 기기 ID 가 있어야 한다.
+ * - SDD-347: 플랫폼과 무관하게 기기 번호가 확정(JS 연결 중·캐시/보류 ID)되기 전에는 시작하지 않는다.
+ *   (이전: iOS 는 ID 없이도 시작 → 네이티브가 ID 없는 스캔 상태로 고착되어 EEG 0 — 12/9 수업 실측)
  */
 export function shouldStartNative(i: {
   path: MeasurementPath; hasIds: boolean; platform: string; bandConnected: boolean; latched: boolean; knownDeviceId: string | null;
 }): boolean {
   if (i.path !== 'native' || !i.hasIds) return false;
-  if (i.latched || i.bandConnected || Boolean(i.knownDeviceId)) return true;
-  return i.platform === 'ios';
+  return i.latched || i.bandConnected || Boolean(i.knownDeviceId);
 }
 
 /**
@@ -163,19 +186,22 @@ export const NATIVE_RESTART_MAX = RETRY_MAX;
 const RETRY_BASE_MS = 3000;
 
 export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativeMeasurementResult {
-  const [nativeFailed, setNativeFailed] = useState(false);
+  const [manualRetryNeeded, setManualRetryNeeded] = useState(false);
+  // FIX: 서버가 동의 없음으로 capture.start 를 거절 — 재시작·수동 재시도로 풀리지 않으므로 멈추고 동의 안내만 한다
+  const [consentBlocked, setConsentBlocked] = useState(false);
+  const consentBlockedRef = useRef(false);
+  consentBlockedRef.current = consentBlocked;
   const path = decideMeasurementPath({
     v2: o.v2 && o.enabled && isLiveProtocolV2Enabled(), native: isNativeMeasurementAvailable(),
     webBluetooth: false, bandConnected: o.bandConnected, eegConsent: o.eegConsent, bandOptIn: o.bandOptIn,
     guest: !o.accountId, // 게스트는 네이티브를 시작하지 않는다(웹 훅이 web_wasm 으로 측정)
-    nativeFailed,
   });
   const [status, setStatus] = useState<NativeMeasurementStatus>('idle');
   const [code, setCode] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<MetricSnapshot | null>(null);
   const [device, setDevice] = useState<NativeDeviceState | null>(null);
   const [diag, setDiag] = useState<{ nativeState: string | null; streamIdHead: string | null; restartCount: number; lastConfirmElapsedMs: number | null }>({ nativeState: null, streamIdHead: null, restartCount: 0, lastConfirmElapsedMs: null });
-  // 스트림 확정 실패·건강 점검 실패 누적(하강 판단)과 재시작마다 새 requestId 를 쓰기 위한 시도 번호
+  // 스트림 확정 실패·건강 점검 실패 누적(수동 재시도 대기 판단)과 재시작마다 새 requestId 를 쓰기 위한 시도 번호
   // SDD-297: 저장 진행 이벤트를 받은 세션 — 받은 뒤에는 이벤트 값이 우선이고 snapshot 으로 되돌리지 않는다
   const uploadEventSeenRef = useRef<Set<string>>(new Set());
   const streamFailRef = useRef(0);
@@ -210,10 +236,12 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
   useEffect(() => () => stopOwned('user_left'), [o.sessionId, o.participantId, o.accountId]); // eslint-disable-line react-hooks/exhaustive-deps -- stopOwned 는 ref 만 쓴다
   // 동의 철회·수업 비활성(회차 종료/대기열)은 명시적으로 수집을 끝낸다. bandOptIn(밴드 건너뛰기) 토글은 세션을 끊지 않는다.
   useEffect(() => {
-    if (!o.eegConsent) stopOwned('consent_withdrawn');
+    if (!o.eegConsent) { stopOwned('consent_withdrawn'); setManualRetryNeeded(false); setConsentBlocked(false); }
     else if (!o.enabled || !o.v2) stopOwned('user_left');
   }, [o.eegConsent, o.enabled, o.v2]); // eslint-disable-line react-hooks/exhaustive-deps
   const [retryTick, setRetryTick] = useState(0);
+  // FIX: 네이티브 경로를 벗어나면(동의 꺼짐·밴드 선택 해제·수업 비활성) 수동 재시도 대기 상태를 남기지 않는다
+  useEffect(() => { if (path !== 'native') { setManualRetryNeeded(false); setConsentBlocked(false); } }, [path]);
   const ready = shouldStartNative({
     path, hasIds: Boolean(o.participantId && o.accountId), platform: Capacitor.getPlatform(), bandConnected: o.bandConnected,
     latched: latchedRef.current, knownDeviceId: bluetoothService.getDeviceId() || bluetoothService.getCachedDeviceId() || getBandHold().deviceId || null,
@@ -254,6 +282,8 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
     const wait = (ms: number) => new Promise<void>((res) => { const t = setTimeout(() => { timers.delete(t); res(); }, ms); timers.add(t); });
     const noteSnap = (snap: MeasurementSnapshot | null, elapsed?: number) => {
       if (cancelled || !snap) return;
+      // SDD-347 N4: 네이티브 BLE 단계를 서버 native-stage 로 합류 보고(reportNativeStage 가 같은 회차·단계는 한 번만 보낸다)
+      for (const st of pickBleStages(snap.collection?.ble_stages)) reportNativeStage(o.sessionId, o.participantId, o.accountId, st, platform);
       setDiag((d) => ({ ...d, nativeState: snap.state, streamIdHead: snap.streamId ? snap.streamId.slice(0, 8) : null, ...(elapsed !== undefined ? { lastConfirmElapsedMs: elapsed } : {}) }));
     };
     /** native stop 을 완료까지 기다린다. 이미 수집 중이 아니면(not_active) 정지된 것으로 본다. 그 밖의 실패는 false. */
@@ -271,25 +301,38 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
       ownerRef.current = null; startedRef.current = false; lastStopReasonRef.current = 'user_left';
       if (owned && activeOwner === owned.token) activeOwner = null;
     };
-    /** 재시도 소진·확정 실패 반복 → 네이티브를 완전히 멈춘 뒤 web_wasm 으로 단방향 하강. 멈춤·소유권 회수가 확인되지 않으면 하강하지 않고 오류만 남긴다. */
-    const descendToWeb = async (why: string) => {
-      const stopped = await stopNativeAndWait('user_left');
+    /**
+     * SDD-347: 재시도 소진·확정/첫 패킷 실패 반복 → 네이티브를 완전히 멈추고 수동 재시도를 기다린다.
+     * 웹 경로(JS BLE)로 내려가지 않는다(경로 일관성). 멈춤이 확인되지 않아도 안내와 [다시 시도]는 보인다.
+     */
+    let consentHalted = false;
+    /** 서버 동의 없음(consent_missing)으로 막힘 — 정리 후 멈춘다. 재시작·수동 재시도 배너 없음. */
+    const haltForConsent = async () => {
+      if (consentHalted) return;
+      consentHalted = true;
+      await stopNativeAndWait('consent_withdrawn');
       if (cancelled) return;
-      if (!stopped) { setStatus('failed'); setCode('native_stop_failed'); latchedRef.current = false; return; }
-      const reclaimed = await facade.reclaimJsBand(platform);
-      if (cancelled) return;
-      if (!reclaimed) { setStatus('failed'); setCode('js_band_reclaim_failed'); latchedRef.current = false; return; }
       releaseOwnership();
       latchedRef.current = false;
-      console.warn('[native-measurement] 웹 경로로 하강', why);
-      setStatus('failed'); setCode(why);
-      setNativeFailed(true);
+      console.warn('[native-measurement] 서버가 뇌파 동의 없음으로 거절 — 재시작하지 않음');
+      setStatus('failed'); setCode('consent_missing'); setConsentBlocked(true);
     };
-    /** 스트림 확정 실패·건강 이상 → stop 후 지수 백오프로 새 requestId 재시작. 소진되면 하강. */
-    const restartOrDescend = async (why: string) => {
+    const haltForManualRetry = async (why: string) => {
+      const stopped = await stopNativeAndWait('user_left');
+      if (cancelled) return;
+      releaseOwnership();
+      latchedRef.current = false;
+      console.warn('[native-measurement] 자동 재시도 한도 — 수동 재시도 대기', why, { stopped });
+      setStatus('failed'); setCode(stopped ? why : 'native_stop_failed');
+      setManualRetryNeeded(true);
+      reportNativeStage(o.sessionId, o.participantId, o.accountId, 'retry_limit_reached', platform);
+      reportNativeStage(o.sessionId, o.participantId, o.accountId, 'manual_retry_shown', platform);
+    };
+    /** 스트림 확정 실패·건강 이상 → stop 후 지수 백오프로 새 requestId 재시작. 소진되면 수동 재시도 대기. */
+    const restartOrHalt = async (why: string) => {
       streamFailRef.current += 1;
       setStatus('starting'); setCode(why);
-      if (streamFailRef.current >= NATIVE_STREAM_FAIL_DESCEND_AT || retryRef.current >= RETRY_MAX) { await descendToWeb(why); return; }
+      if (streamFailRef.current >= NATIVE_STREAM_FAIL_HALT_AT || retryRef.current >= RETRY_MAX) { await haltForManualRetry(why); return; }
       const stopped = await stopNativeAndWait('user_left');
       if (cancelled || !stillOwned()) return;
       if (!stopped) { setStatus('failed'); setCode('native_stop_failed'); return; }
@@ -307,7 +350,8 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         const snap = await facade.getSnapshot(o.sessionId);
         if (cancelled || !stillOwned()) return;
         noteSnap(snap);
-        if (isStreamUnhealthy(snap)) { await restartOrDescend('native_stream_lost'); return; }
+        if (isConsentBlocked(snap)) { await haltForConsent(); return; }
+        if (isStreamUnhealthy(snap)) { await restartOrHalt('native_stream_lost'); return; }
       }
     };
     /** startForSession 직후 2초 폴링으로 streamId 확정을 기다린다. 20초 안에 확정 안 되면 false */
@@ -319,14 +363,30 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         if (cancelled || !stillOwned()) return true; // 취소는 실패가 아니다(호출자가 cancelled 로 빠진다)
         const elapsed = Date.now() - t0;
         noteSnap(snap, elapsed);
+        if (isConsentBlocked(snap)) { void haltForConsent(); return true; }
         if (isStreamConfirmed(snap)) return true;
         if (elapsed >= NATIVE_CONFIRM_MS) return false;
         await wait(NATIVE_POLL_MS);
         if (cancelled) return true;
       }
     };
+    /** SDD-347: 확정 직후 첫 EEG 패킷을 기다린다. 판정 불가(unknown)면 막지 않고 통과. 시간 안에 안 오면 false */
+    const awaitFirstPacket = async (): Promise<boolean> => {
+      const t0 = Date.now();
+      for (;;) {
+        const snap = await facade.getSnapshot(o.sessionId);
+        if (cancelled || !stillOwned()) return true;
+        if (isConsentBlocked(snap)) { void haltForConsent(); return true; }
+        const verdict = evaluateFirstPacket(snap, Date.now() - t0);
+        if (verdict === 'ok' || verdict === 'unknown') return true;
+        if (verdict === 'missing') return false;
+        await wait(NATIVE_POLL_MS);
+        if (cancelled) return true;
+      }
+    };
     void (async () => {
       try {
+        reportNativeStage(o.sessionId, o.participantId, o.accountId, 'start_attempt', platform);
         await facade.attach(o.sessionId);
         if (cancelled) return;
         off = facade.onMeasurement((snap) => {
@@ -374,11 +434,17 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         console.info('[native-measurement] startForSession 반환 — 스트림 확정 대기', platform);
         // SDD-284: 반환만으로 running 이 아니다. streamId 확정(CAPTURING/RECONNECTING)을 확인한 뒤에만 running.
         const confirmed = await awaitConfirm();
-        if (cancelled || !stillOwned()) return;
-        if (!confirmed) { await restartOrDescend('native_stream_unconfirmed'); return; }
+        if (cancelled || !stillOwned() || consentHalted) return;
+        if (!confirmed) { await restartOrHalt('native_stream_unconfirmed'); return; }
+        reportNativeStage(o.sessionId, o.participantId, o.accountId, 'stream_confirmed', platform);
+        // SDD-347: 확정(streamId)만으로 정상이 아니다 — 첫 EEG 패킷이 15초 안에 와야 한다. 없으면 완전 정리 후 재시작(최대 3회 → 수동 재시도 대기).
+        const packetOk = await awaitFirstPacket();
+        if (cancelled || !stillOwned() || consentHalted) return;
+        if (!packetOk) { reportNativeStage(o.sessionId, o.participantId, o.accountId, 'no_first_packet', platform); await restartOrHalt('native_no_first_packet'); return; }
+        reportNativeStage(o.sessionId, o.participantId, o.accountId, 'first_packet', platform);
         retryRef.current = 0; streamFailRef.current = 0;
         setStatus('running');
-        console.info('[native-measurement] 스트림 확정', platform);
+        console.info('[native-measurement] 스트림 확정·첫 패킷', platform);
         void monitorHealth();
       } catch (err) {
         console.warn('[native-measurement] 시작 실패', platform, err instanceof Error ? err.message : String(err));
@@ -391,8 +457,8 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
           retryTimer = setTimeout(() => setRetryTick((n) => n + 1), delay);
         } else {
           latchedRef.current = false;
-          // SDD-284: 재시도 소진 — 네이티브를 멈추고 웹 경로로 단방향 하강(실패 시 오류 상태만)
-          await descendToWeb(err instanceof Error ? err.message : 'native_start_failed');
+          // SDD-347: 재시도 소진 — 네이티브를 멈추고 수동 재시도를 기다린다(웹 하강 없음)
+          await haltForManualRetry(err instanceof Error ? err.message : 'native_start_failed');
         }
       }
     })();
@@ -410,10 +476,25 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
   // SDD-335: 백그라운드에서 돌아오면 멈춘 엔진·시작 실패 상태를 새 requestId 로 다시 시작한다(수업 시작 때 앱이 꺼져 있던 회원 구제).
   const statusRef = useRef<NativeMeasurementStatus>('idle');
   statusRef.current = status;
+  const manualRetryNeededRef = useRef(false);
+  manualRetryNeededRef.current = manualRetryNeeded;
+  /** SDD-347: [다시 시도] — 카운터·새 requestId 로 네이티브 시작을 다시 한다 */
+  const manualRetry = () => {
+    if (!manualRetryNeededRef.current) return;
+    const so = optionsRef.current;
+    reportNativeStage(so.sessionId, so.participantId, so.accountId, 'manual_retry_clicked', Capacitor.getPlatform());
+    streamFailRef.current = 0; retryRef.current = 0; attemptRef.current += 1;
+    setDiag((d) => ({ ...d, restartCount: 0, streamIdHead: null }));
+    latchedRef.current = true;
+    setManualRetryNeeded(false); setStatus('starting'); setCode(null);
+    setRetryTick((n) => n + 1);
+  };
   useEffect(() => {
     if (path !== 'native' || !o.participantId || !o.accountId) return undefined;
     return subscribeAppResume(async () => {
       if (!optionsRef.current.eegConsent || !optionsRef.current.enabled) return;
+      if (consentBlockedRef.current) return; // FIX: 동의 없음으로 막힌 상태는 재개해도 같은 거절이 반복된다
+      if (manualRetryNeededRef.current) return; // SDD-347: 수동 재시도 대기 중에는 자동 재시작하지 않는다
       const st = statusRef.current;
       if (st === 'starting') return;
       const snap = st === 'running' ? await getNativeMeasurement().getSnapshot(optionsRef.current.sessionId).catch(() => null) : null;
@@ -438,5 +519,5 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
     upload: up ? { featurePending: up.featurePending, featureAcked: up.featureAcked, rawPending: up.rawPending + up.rawUploading, rawVerified: up.rawVerified } : null,
   };
   return { path, status: path === 'native' ? status : 'idle', code: path === 'native' ? code : null, metrics: path === 'native' && status === 'running' ? metrics : null,
-    device: path === 'native' && status === 'running' ? device : null, nativeFailed, diagnostics };
+    device: path === 'native' && status === 'running' ? device : null, manualRetryNeeded: path === 'native' && o.eegConsent && manualRetryNeeded, consentBlocked: path === 'native' && consentBlocked, manualRetry, diagnostics };
 }

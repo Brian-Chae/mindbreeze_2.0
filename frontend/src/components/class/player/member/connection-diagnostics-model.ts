@@ -18,7 +18,7 @@ export const DIAG_BACKLOG_HOLD_MS = 30_000;
 export const DIAG_START_STALL_MS = 10_000;
 
 export type DiagSocketState = 'connected' | 'disconnected' | 'unknown';
-export type DiagKind = 'normal' | 'start_stalled' | 'socket_down' | 'upload_backlog' | 'web_fallback' | 'recovering';
+export type DiagKind = 'normal' | 'start_stalled' | 'socket_down' | 'upload_backlog' | 'recovering';
 
 export interface DiagUploadCounts { featurePending: number; featureAcked: number; rawPending: number; rawVerified: number }
 
@@ -31,8 +31,6 @@ export interface ConnectionDiagnosticsInput {
   streamIdHead: string | null;
   restartCount: number | null;
   lastConfirmElapsedMs: number | null;
-  /** 스트림 확정 실패가 반복돼 웹 경로로 하강한 회차 */
-  nativeFailed: boolean;
   socket: DiagSocketState;
   /** 수집 전이면 null */
   upload: DiagUploadCounts | null;
@@ -81,7 +79,6 @@ function deriveAlerts(i: ConnectionDiagnosticsInput): DiagAlert[] {
   const alerts: DiagAlert[] = [];
   const restarts = i.restartCount ?? 0;
   const restartText = `자동 재시작 ${restarts}/${NATIVE_RESTART_MAX}`;
-  if (i.nativeFailed) alerts.push({ kind: 'web_fallback', text: '웹 경로로 전환했어요. 이 회차에서는 웹 경로를 유지해요.', tone: 'info' });
   if (i.path === 'native') {
     const restartCode = i.code !== null && RESTART_CODES.has(i.code);
     const elapsed = i.lastConfirmElapsedMs;

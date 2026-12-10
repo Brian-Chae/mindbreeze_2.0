@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// SDD-284 T1·T2 — 스트림 확정 감시·자동 재시작·웹 경로 하강
+// SDD-284 T1·T2 — 스트림 확정 감시·자동 재시작. SDD-347: 3회 실패 시 웹 하강 대신 수동 재시도 대기(웹 하강 테스트를 새 동작으로 교체)
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   calls: [] as string[], snap: { state: 'ARMING', streamId: null } as { state: string; streamId: string | null } | null,
-  stopFails: false, reclaimOk: true, requestIds: [] as string[],
+  stopFails: false, requestIds: [] as string[],
 }));
 vi.mock('../src/lib/native/app-lifecycle', () => ({ subscribeAppResume: () => () => undefined, subscribeAppPause: () => () => undefined, RESUME_ORDER: { socket: 10, rawFlush: 20, ble: 30, screen: 40, liveKit: 50, audio: 60 } })); // SDD-335: 복귀 재시작 구독은 별도 테스트(sdd335)에서 검증
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => 'ios' } }));
@@ -22,7 +22,6 @@ vi.mock('../src/lib/native-measurement', () => ({
     attach: async () => undefined, detach: async () => undefined, onMeasurement: () => () => undefined, onUploadProgress: () => () => undefined,
     reconnectBand: async () => true,
     getSnapshot: async () => h.snap,
-    reclaimJsBand: async () => { h.calls.push('reclaim'); return h.reclaimOk; },
     stop: async () => { h.calls.push('stop'); if (h.stopFails) throw new Error('stop_boom'); return { accepted: true }; },
     startForSession: async (a: { requestId: string }) => { h.calls.push('start'); h.requestIds.push(a.requestId); return {}; },
   }),
@@ -58,21 +57,19 @@ describe('SDD-284 순수 판정', () => {
   });
 });
 
-describe('decideMeasurementPath — nativeFailed', () => {
+describe('decideMeasurementPath', () => {
   const base = { v2: true, native: true, webBluetooth: true, bandConnected: true, eegConsent: true, bandOptIn: true };
-  it('기본(undefined)은 현행 native, nativeFailed 면 web_wasm, 밴드 미연결이면 off, 게스트·안드로이드 기존 동작 불변', () => {
+  it('앱 로그인 회원은 항상 native(SDD-347: 실패해도 웹으로 내려가지 않음), 게스트·웹은 web_wasm, v2 off 는 legacy', () => {
     expect(decideMeasurementPath(base)).toBe('native');
-    expect(decideMeasurementPath({ ...base, nativeFailed: false })).toBe('native');
-    expect(decideMeasurementPath({ ...base, nativeFailed: true })).toBe('web_wasm');
-    expect(decideMeasurementPath({ ...base, nativeFailed: true, bandConnected: false })).toBe('off');
+    expect(decideMeasurementPath({ ...base, bandConnected: false })).toBe('native');
     expect(decideMeasurementPath({ ...base, guest: true })).toBe('web_wasm');
     expect(decideMeasurementPath({ ...base, native: false })).toBe('web_wasm');
-    expect(decideMeasurementPath({ ...base, v2: false, nativeFailed: true })).toBe('legacy');
+    expect(decideMeasurementPath({ ...base, v2: false })).toBe('legacy');
   });
 });
 
 describe('useNativeMeasurementV2 — 스트림 확정 감시', () => {
-  beforeEach(() => { h.calls.length = 0; h.requestIds.length = 0; h.snap = { state: 'ARMING', streamId: null }; h.stopFails = false; h.reclaimOk = true; vi.useFakeTimers(); root = createRoot(document.createElement('div')); });
+  beforeEach(() => { h.calls.length = 0; h.requestIds.length = 0; h.snap = { state: 'ARMING', streamId: null }; h.stopFails = false; vi.useFakeTimers(); root = createRoot(document.createElement('div')); });
   afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); });
 
   it('시작 직후에는 running 이 아니고, 스트림이 확정되면 running + 진단 값', async () => {
@@ -99,7 +96,7 @@ describe('useNativeMeasurementV2 — 스트림 확정 감시', () => {
     expect(h.requestIds[0]).not.toBe(h.requestIds[1]);
     expect(cur().status).toBe('running');
     expect(cur().diagnostics.restartCount).toBe(1);
-    expect(cur().nativeFailed).toBe(false);
+    expect(cur().manualRetryNeeded).toBe(false);
   });
 
   it('running 중 10초 건강 점검: streamId 가 사라지면 재시작 경로', async () => {
@@ -114,38 +111,52 @@ describe('useNativeMeasurementV2 — 스트림 확정 감시', () => {
     expect(cur().code).toBe('native_stream_lost');
   });
 
-  it('확정 실패 3회면 stop → JS 밴드 소유권 회수 → web_wasm 하강, 그 뒤 native 로 되돌아가지 않음', async () => {
+  it('확정 실패 3회면 stop 후 자동 재시작을 멈추고 수동 재시도를 기다린다(웹 하강 없음)', async () => {
     await act(async () => { root.render(<Probe {...opts} />); });
     await flush();
-    for (let i = 0; i < 12 && !cur().nativeFailed; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
-    expect(cur().nativeFailed).toBe(true);
-    expect(cur().path).toBe('off'); // 시험 환경은 webBluetooth 미지원이라 off — 하강 입력(nativeFailed)이 native 를 막았다는 뜻
+    for (let i = 0; i < 12 && !cur().manualRetryNeeded; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
+    expect(cur().manualRetryNeeded).toBe(true);
+    expect(cur().status).toBe('failed');
+    expect(cur().code).toBe('native_stream_unconfirmed');
+    expect(cur().path).toBe('native'); // 웹 경로로 내려가지 않는다
     expect(h.calls.filter((c) => c === 'start')).toHaveLength(3);
-    const iStop = h.calls.lastIndexOf('stop'); const iReclaim = h.calls.indexOf('reclaim');
-    expect(iReclaim).toBeGreaterThan(iStop); // stop 이 먼저
+    expect(h.calls[h.calls.length - 1]).toBe('stop');
     h.snap = confirmed;
     await advance(120_000);
-    expect(h.calls.filter((c) => c === 'start')).toHaveLength(3); // 되돌아가 재시작하지 않음
+    expect(h.calls.filter((c) => c === 'start')).toHaveLength(3); // 자동으로 되살아나지 않음
   });
 
-  it('하강 전 stop 이 실패하면 하강하지 않고 오류 상태만', async () => {
+  it('[다시 시도]: 카운터를 초기화하고 새 requestId 로 네이티브 시작을 다시 한다', async () => {
+    await act(async () => { root.render(<Probe {...opts} />); });
+    await flush();
+    for (let i = 0; i < 12 && !cur().manualRetryNeeded; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
+    expect(cur().manualRetryNeeded).toBe(true);
+    h.snap = confirmed;
+    await act(async () => { cur().manualRetry(); });
+    await advance(3000);
+    expect(h.calls.filter((c) => c === 'start')).toHaveLength(4);
+    expect(new Set(h.requestIds).size).toBe(h.requestIds.length);
+    expect(cur().manualRetryNeeded).toBe(false);
+    expect(cur().status).toBe('running');
+    expect(cur().diagnostics.restartCount).toBe(0);
+  });
+
+  it('[다시 시도] 뒤 또 3회 실패하면 다시 수동 재시도 대기(카운터가 초기화됐다는 증거)', async () => {
+    await act(async () => { root.render(<Probe {...opts} />); });
+    await flush();
+    for (let i = 0; i < 12 && !cur().manualRetryNeeded; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
+    await act(async () => { cur().manualRetry(); });
+    for (let i = 0; i < 12 && !cur().manualRetryNeeded; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
+    expect(cur().manualRetryNeeded).toBe(true);
+    expect(h.calls.filter((c) => c === 'start')).toHaveLength(6);
+  });
+
+  it('수동 재시도 안내 전 stop 이 실패해도 안내와 [다시 시도]는 보인다(오류 코드 native_stop_failed)', async () => {
     h.stopFails = true;
     await act(async () => { root.render(<Probe {...opts} />); });
     await flush();
     for (let i = 0; i < 6; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
-    expect(cur().nativeFailed).toBe(false);
-    expect(h.calls).not.toContain('reclaim');
     expect(cur().status).toBe('failed');
     expect(cur().code).toBe('native_stop_failed');
-  });
-
-  it('소유권 회수가 거절되면 하강하지 않는다', async () => {
-    h.reclaimOk = false;
-    await act(async () => { root.render(<Probe {...opts} />); });
-    await flush();
-    for (let i = 0; i < 12; i += 1) await advance(NATIVE_CONFIRM_MS + 8000);
-    expect(h.calls).toContain('reclaim');
-    expect(cur().nativeFailed).toBe(false);
-    expect(cur().code).toBe('js_band_reclaim_failed');
   });
 });

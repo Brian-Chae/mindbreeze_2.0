@@ -52,7 +52,8 @@ final class BandBLETests: XCTestCase {
         XCTAssertEqual(PeripheralPick.choose(expected: a, known: a, connected: []), a)
         XCTAssertEqual(PeripheralPick.choose(expected: a, known: nil, connected: [b, a]), a)
         XCTAssertNil(PeripheralPick.choose(expected: a, known: nil, connected: [b]), "다른 기기는 집지 않고 스캔")
-        XCTAssertEqual(PeripheralPick.choose(expected: nil, known: nil, connected: [b]), b, "ID 없어도 이미 연결된 밴드를 잡는다")
+        XCTAssertNil(PeripheralPick.choose(expected: nil, known: nil, connected: [b]), "SDD-347 N3: ID 없으면 이미 연결된 첫 밴드도 자동 연결하지 않는다")
+        XCTAssertEqual(PeripheralPick.choose(expected: b, known: nil, connected: [a, b]), b)
         XCTAssertNil(PeripheralPick.choose(expected: nil, known: nil, connected: []))
     }
 

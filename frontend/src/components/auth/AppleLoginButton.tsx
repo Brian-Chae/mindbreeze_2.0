@@ -17,6 +17,7 @@ interface AppleLoginButtonProps {
   /** 서버 호출 전 입력 검증 — 문구를 돌려주면 onError 로 알리고 인증 창을 열지 않는다. */
   validateBeforeSubmit?: () => string | null;
   disabled?: boolean;
+  onCredential?: (credential: SocialCredential) => Promise<void>;
   /** 로그인 성공 */
   onSuccess?: (user: ReturnType<typeof useAuthStore.getState>['user']) => void;
   /** 신규 가입에 필요한 동의·생년월일이 비어 서버가 422 를 준 경우(화면이 입력란을 보여 준다) */
@@ -42,7 +43,7 @@ export default function AppleLoginButton({
   consents,
   birthDate,
   validateBeforeSubmit,
-  disabled,
+  disabled, onCredential,
   onSuccess,
   onNeedsSignupInfo,
   onError,
@@ -61,6 +62,10 @@ export default function AppleLoginButton({
     try {
       const { nonce } = await requestAppleChallenge();
       credential = await nativeAppleCredential(nonce);
+      if (onCredential) {
+        await onCredential({ provider: 'apple', ...credential });
+        return;
+      }
       const user = await loginApple(
         {
           id_token: credential.idToken,

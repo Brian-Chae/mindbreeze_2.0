@@ -154,7 +154,7 @@ def _ensure_account_active(user: User) -> None:
     - pending: 초대 수락(비밀번호 설정) 전 계정 → 403.
     이번 범위에서는 suspended/pending 만 차단한다(SDD-018 inactive/deleted 미도입).
     """
-    if user.status == "deleted":
+    if user.status == "deleted" or user.temp_access_expired:
         # SDD-209(B1): 삭제된 계정은 존재 여부를 드러내지 않는 동일 문구로 거부한다.
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="이메일 또는 비밀번호가 일치하지 않습니다")
     if user.status == "suspended":
@@ -244,6 +244,9 @@ async def login(
     # MB2-AUTH-02: 이메일 대소문자 정규화 — 'John@x.com' 과 'john@x.com' 을 같은 계정으로 취급.
     email_norm = req.email.strip().lower()
     user = db.query(User).filter(func.lower(User.email) == email_norm).first()
+    # SDD-337: 임시 회원은 이메일·비밀번호 로그인 대상이 아니다(자리표시 이메일+무작위 해시, 이중 방어).
+    if user is not None and user.is_temp_member:
+        user = None
     if not user or not verify_password(req.password, user.password_hash):
         await login_attempt_service.record_failed_attempt(req.email, redis, client_ip)
         raise HTTPException(
@@ -655,7 +658,7 @@ async def refresh(
 
     _ensure_account_active(user)
 
-    new_access = create_access_token(subject=user_id)
+    new_access = create_access_token(subject=user_id, expires_by=user.temp_access_deadline)
     new_refresh = refresh_token_service.rotate_refresh_token_with_result(
         jti, user_id, db, new_access, remember=remember
     )
@@ -832,15 +835,8 @@ def _link_social_counselor(user: User, matched, db: Session) -> None:
 # Google OAuth
 # ---------------------------------------------------------------------------
 
-@router.post("/google", response_model=LoginResponse)
-async def google_auth(
-    request: Request,
-    req: GoogleAuthRequest,
-    db: Session = Depends(get_db),
-):
-    """Google access token 검증 → User find-or-create → JWT 발급"""
-    import secrets
-
+async def verify_google_credentials(req: GoogleAuthRequest) -> tuple[str, str, bool]:
+    """앱 audience를 검증하고 정규화된 이메일·이름·인증 여부를 반환한다."""
     import httpx
 
     # 1. Google 토큰 검증 + 사용자 정보 획득
@@ -927,6 +923,19 @@ async def google_auth(
     email = raw_email.strip().lower()
     name = user_info.get("name", email.split("@")[0])
 
+    return email, name, str(user_info.get("email_verified")).lower() == "true"
+
+
+@router.post("/google", response_model=LoginResponse)
+async def google_auth(
+    request: Request,
+    req: GoogleAuthRequest,
+    db: Session = Depends(get_db),
+):
+    """Google access token 검증 → User find-or-create → JWT 발급"""
+    import secrets
+
+    email, name, _ = await verify_google_credentials(req)
     requested_role = req.role or ""
     wants_platform_admin = requested_role == "platform_admin"
 
@@ -1062,6 +1071,23 @@ def _split_apple_name(name: str | None, email: str) -> str:
     return clean[:100] if clean else email.split("@")[0]
 
 
+def invalid_apple_token() -> HTTPException:
+    return signup_policy_service.api_error(401, "APPLE_TOKEN_INVALID", "Apple 인증 정보가 올바르지 않아요. 다시 시도해 주세요")
+
+
+async def verify_apple_credentials(req: AppleAuthRequest) -> dict:
+    try:
+        claims = await apple_auth_service.verify_id_token(req.id_token)
+    except apple_auth_service.AppleTokenInvalid:
+        raise invalid_apple_token()
+    except apple_auth_service.AppleUnavailable:
+        raise signup_policy_service.api_error(503, "APPLE_UNAVAILABLE", "Apple 인증 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요")
+    if not apple_auth_service.nonce_claim_matches(claims, req.nonce):
+        raise invalid_apple_token()
+
+    return claims
+
+
 @router.post("/apple", response_model=LoginResponse)
 async def apple_auth(
     request: Request,
@@ -1082,18 +1108,7 @@ async def apple_auth(
     from app.models.account_deletion import SocialIdentity
     from sqlalchemy.exc import IntegrityError
 
-    def _invalid() -> HTTPException:
-        return signup_policy_service.api_error(401, "APPLE_TOKEN_INVALID", "Apple 인증 정보가 올바르지 않아요. 다시 시도해 주세요")
-
-    try:
-        claims = await apple_auth_service.verify_id_token(req.id_token)
-    except apple_auth_service.AppleTokenInvalid:
-        raise _invalid()
-    except apple_auth_service.AppleUnavailable:
-        raise signup_policy_service.api_error(503, "APPLE_UNAVAILABLE", "Apple 인증 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요")
-    if not apple_auth_service.nonce_claim_matches(claims, req.nonce):
-        raise _invalid()
-
+    claims = await verify_apple_credentials(req)
     subject = str(claims["sub"])
     client_id = claims["_client_id"]
     requested_role = req.role or ""
@@ -1111,7 +1126,7 @@ async def apple_auth(
     if identity is not None:
         user = db.query(User).filter(User.id == identity.user_id).first()
         if user is None:
-            raise _invalid()
+            raise invalid_apple_token()
         if user.status == "deleted":
             raise signup_policy_service.api_error(
                 409, "ACCOUNT_DELETION_PENDING", "탈퇴 처리 중인 계정이에요. 영구 삭제가 끝난 뒤 다시 가입할 수 있어요"
@@ -1145,7 +1160,7 @@ async def apple_auth(
 
     # 검증을 모두 통과한 뒤에만 nonce 를 소비한다(원자적 1회) — 병렬 replay 도 성공은 최대 1건.
     if not await apple_auth_service.consume_challenge(redis, req.nonce):
-        raise _invalid()
+        raise invalid_apple_token()
 
     if new_account:
         refresh_plain = None

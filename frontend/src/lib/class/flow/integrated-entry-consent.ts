@@ -5,6 +5,8 @@ import { EEG_COLLECTION_NOTICE_VERSION, RECORDING_NOTICE_VERSION } from './recor
 import { RESEARCH_NOTICE_VERSION, reportNoticeVersion } from './member-prep';
 import type { EntryStateDto } from '../../api/class-flow';
 
+const TEMP_RESEARCH_NOTICE_VERSION = 'r5-2-temp-1';
+
 export interface EntryConsentValues { required: boolean; eeg: boolean; research: boolean; report: boolean }
 export interface EntryConsentCheckpoint {
   required: boolean;
@@ -32,7 +34,7 @@ export async function checkIntegratedEntryActive(entry: StoredEntry): Promise<vo
   assertActiveState(await getEntryState(entry.sessionId, entry.credential), entry);
 }
 export const emptyEntryConsentValues = (): EntryConsentValues => ({ required: false, eeg: false, research: false, report: false });
-export async function loadIntegratedEntryConsent(entry: StoredEntry): Promise<{ values: EntryConsentValues; checkpoint: EntryConsentCheckpoint }> {
+export async function loadIntegratedEntryConsent(entry: StoredEntry, tempMember = false): Promise<{ values: EntryConsentValues; checkpoint: EntryConsentCheckpoint }> {
   const base = `/sessions/${encodeURIComponent(entry.sessionId)}`;
   const options = entryRequestOptions(entry.credential);
   // 종료 여부를 먼저 판단해 다른 동의 조회의 403이 종료 안내를 가리지 않게 한다.
@@ -45,16 +47,23 @@ export async function loadIntegratedEntryConsent(entry: StoredEntry): Promise<{ 
   if (!entry.participantId || consent.participant_id !== entry.participantId || research.participant_id !== entry.participantId || state.participant_id !== entry.participantId) throw new Error('동의 참여자 정보가 일치하지 않아요.');
   const required = consent.recording_consented === true && consent.recording_notice_version === RECORDING_NOTICE_VERSION;
   const eeg = consent.eeg_notice_version === EEG_COLLECTION_NOTICE_VERSION && typeof consent.eeg_collection_consented === 'boolean' ? consent.eeg_collection_consented : null;
-  const researchChoice = research.notice_version === RESEARCH_NOTICE_VERSION && typeof research.consented === 'boolean' ? research.consented : null;
+  const currentResearchNotice = research.notice_version === TEMP_RESEARCH_NOTICE_VERSION
+    || (!tempMember && research.notice_version === RESEARCH_NOTICE_VERSION);
+  const researchChoice = currentResearchNotice && typeof research.consented === 'boolean' ? research.consented : null;
   return {
-    values: { required, eeg: eeg === true, research: researchChoice === true, report: state.report_included === true },
-    // 리포트에는 별도 고지 확인 증빙이 필요하므로 제출 때 한 번 저장한다.
-    checkpoint: { required, eeg, research: researchChoice, report: null },
+    values: {
+      required,
+      eeg: eeg ?? (tempMember && consent.eeg_notice_version === null && entry.classInfo?.linkbandMode !== 'none'),
+      research: researchChoice ?? (tempMember && !entry.isGuest && !research.consented && research.notice_version === null),
+      report: state.report_included || (tempMember && state.report_choice_acknowledged === false),
+    },
+    // 임시 회원은 서버의 고지 확인 기록으로 리포트 최초 선택과 이전 거절을 구분한다.
+    checkpoint: { required, eeg, research: researchChoice, report: tempMember && state.report_choice_acknowledged ? state.report_included : null },
   };
 }
 
 /** 각 성공을 기록해 부분 실패 재시도에서 같은 값만 중복 전송하지 않는다. */
-export async function persistIntegratedEntryConsent(entry: StoredEntry, values: EntryConsentValues, checkpoint: EntryConsentCheckpoint, active: () => boolean, eegLocked: boolean): Promise<boolean> {
+export async function persistIntegratedEntryConsent(entry: StoredEntry, values: EntryConsentValues, checkpoint: EntryConsentCheckpoint, active: () => boolean, eegLocked: boolean, tempMember = false): Promise<boolean> {
   if (!values.required || !entry.participantId || !entry.credential || !active()) return false;
   const base = `/sessions/${encodeURIComponent(entry.sessionId)}`;
   if (!checkpoint.required) {
@@ -69,7 +78,7 @@ export async function persistIntegratedEntryConsent(entry: StoredEntry, values: 
   }
   if (!active()) return false;
   if (!entry.isGuest && checkpoint.research !== values.research) {
-    await setResearchConsent(entry.sessionId, entry.credential, { participantId: entry.participantId, consented: values.research, noticeVersion: RESEARCH_NOTICE_VERSION });
+    await setResearchConsent(entry.sessionId, entry.credential, { participantId: entry.participantId, consented: values.research, noticeVersion: tempMember ? TEMP_RESEARCH_NOTICE_VERSION : RESEARCH_NOTICE_VERSION });
     checkpoint.research = values.research;
   }
   if (!active()) return false;

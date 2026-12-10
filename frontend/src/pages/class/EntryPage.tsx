@@ -3,7 +3,7 @@
 import { currentEntryAuth } from '../../hooks/use-biosignal-expected-reporter';
 import { reportNoBandFinal } from '../../lib/biosignal/no-band-final';
 import { isNativeMeasurementAvailable } from '../../lib/native-measurement';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Key } from 'lucide-react';
 import { FlowStateScreen } from '../../components/class/flow/shared/FlowStateScreen';
@@ -17,6 +17,7 @@ import type { EntryConsentValues } from '../../lib/class/flow/integrated-entry-c
 import { StartedSheet } from '../../components/class/flow/member/StartedSheet';
 import { SurveyStepView } from '../../components/class/flow/member/SurveyStepView';
 import { EndContainer } from '../../components/class/flow/member/EndContainer';
+import { LiveBandGate } from '../../components/class/flow/member/LiveBandGate';
 import { MemberClassContainer } from '../../components/class/player/member/MemberClassContainer';
 import { WaitlistView } from '../../components/class/flow/member/WaitlistView';
 import { WaitStartContainer } from '../../components/class/flow/member/WaitStartContainer';
@@ -45,11 +46,15 @@ import {
   buildSteps, deriveEnterStage, deriveFlowStateKind, entryReducer, initialEntryState, notYetScheduledAt, startedSheetApplies, type FlowStateKind,
 } from '../../lib/class/flow/member-machine';
 import { writeBandSkip } from '../../lib/class/flow/band-skip';
+import { useEegReconfirm } from '../../hooks/useEegReconfirm';
+import { EegReconfirmModal } from '../../components/class/flow/member/EegReconfirmModal';
 import { remainingPrepLabels, type SurveyOutcome } from '../../lib/class/flow/member-prep';
 import { buildMemberReadiness, type BandSnapshot } from '../../lib/class/flow/member-presence';
 import type { FlowBandMode } from '../../lib/class/flow/types';
 import { useAuthStore } from '../../stores/authStore';
 import { GuestSignupPrompt } from '../../components/auth/GuestSignupPrompt';
+// SDD-337: 임시 회원 종료 선택 — 운영 번들에서는 import 가 제거된다.
+const TempEndContainer = import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true' ? lazy(() => import('../../components/temp-member/TempEndContainer').then((m) => ({ default: m.TempEndContainer }))) : null;
 
 /** Android 첫 수업 입장 시 1회 — 제조사 절전 기능이 백그라운드 서비스를 멈출 수 있어 설정 안내를 한다(SDD-222 R4). */
 function BatteryGuideDialog({ onClose }: { onClose: () => void }) {
@@ -97,6 +102,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
     const stored = loadEntry(sessionId);
     return stored?.sessionId === sessionId && stored.credential ? stored : null;
   });
+  const [tempEndCompleted, setTempEndCompleted] = useState(false);
   const [entryChecked, setEntryChecked] = useState(entry !== null);
   const [invitationError, setInvitationError] = useState<FlowStateKind | null>(null);
   const [invitationAttempt, setInvitationAttempt] = useState(0);
@@ -254,6 +260,26 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   const listPath = isAuthenticated ? '/app/sessions' : '/';
   const displayName = handoffName || (isAuthenticated && user ? user.name : '참가자');
 
+  // SDD-346: 뇌파 동의가 꺼진 채 밴드를 쓰려 하면 입장 당 한 번 다시 묻는다(대기 화면 → 진행 화면 순). 거절하면 같은 입장에서 재질문 없음.
+  const [liveBandConnected, setLiveBandConnected] = useState(false);
+  const reconfirm = useEegReconfirm({
+    linkbandMode: info?.linkbandMode,
+    eegChoice,
+    bandPresent: (machine.phase === 'wait' || machine.phase === 'live')
+      && (liveBandConnected || prep.draft.bandOutcome === 'connected' || bandSnapshot?.state === 'connected'),
+    save: async () => {
+      if (!entry) throw new Error('entry_missing');
+      await setEegCollectionConsent(sessionId, entry.credential, { consented: true, noticeVersion: EEG_COLLECTION_NOTICE_VERSION });
+      const confirmed = { ...entry, eegCollectionConsented: true };
+      saveEntry(confirmed);
+      setEntry(confirmed);
+      setEegChoiceOverride(true);
+    },
+  });
+  const reconfirmModal = (
+    <EegReconfirmModal open={reconfirm.open} saving={reconfirm.saving} error={reconfirm.error} onAgree={reconfirm.agree} onDecline={reconfirm.decline} />
+  );
+
   // 대기·진행 중에는 화면이 꺼지지 않게 한다(class-join-page 와 같은 기준)
   const classActive = machine.phase === 'wait' || machine.phase === 'live';
   useWakeLock(classActive);
@@ -407,7 +433,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   if (!entry) {
     if (!entryChecked) return <p role="status">입장 정보를 확인하고 있어요.</p>;
     if (recordingGate) {
-      return <IntegratedEntryConsent entry={null} onTerminal={(kind) => { setRecordingGate(false); setInvitationError(kind); }} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} acquireEntry={acquireRecordingEntry} onEntryError={handleConsentEntryError}
+      return <IntegratedEntryConsent tempMember={Boolean(user?.is_temp_member)} entry={null} onTerminal={(kind) => { setRecordingGate(false); setInvitationError(kind); }} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} acquireEntry={acquireRecordingEntry} onEntryError={handleConsentEntryError}
         onSaved={(next, values) => { skipNoticeOnce.current = true; acceptIntegratedConsent(next, values); setRecordingGate(false); }}
         onBack={() => navigate(homePath)} onExit={() => navigate('/join')} />;
     }
@@ -467,7 +493,13 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
     return (
       <div className="min-h-screen bg-black">
         {batteryGuide}
+        {reconfirmModal}
         <MeasuringLeaveGuard shouldGuard={shouldGuardLeave} />
+        {/* SDD-347: 밴드 연결이 확인되기 전에는 수업 화면(측정 시작)으로 넘기지 않고 연결 화면을 먼저 보인다 */}
+        <LiveBandGate
+          sessionId={sessionId} participantId={entry.participantId} accountId={user?.id ?? null} linkbandMode={info.linkbandMode}
+          eegConsent={eegChoice === true} place={place} onOutcome={(outcome) => patchPrep({ bandOutcome: outcome })} onExit={exit}
+        >
         <MemberClassContainer
           title={info.title}
           startedAt={serverState?.started_at ?? info.startedAt}
@@ -483,13 +515,26 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
           linkbandMode={info.linkbandMode}
           liveV2={v2Flag ? liveV2 : null}
           eegConsent={eegChoice === true}
+          onBandConnectedChange={setLiveBandConnected}
         />
+        </LiveBandGate>
       </div>
     );
   }
   if (machine.phase === 'end') {
     const reportMode = !serverState?.report_included ? 'excluded' : entry.isGuest ? 'guest' : 'member';
     const minutes = durationMinutes(serverState?.started_at ?? info.startedAt, serverState?.ended_at ?? null);
+    if (TempEndContainer && (user?.is_temp_member || tempEndCompleted) && !entry.isGuest) {
+      return (
+        <Suspense fallback={<p role="status">잠시만 기다려 주세요.</p>}>
+          <TempEndContainer sessionId={sessionId} className={title} onCompleted={() => setTempEndCompleted(true)} onHome={() => {
+            clearEntry(sessionId);
+            // 가입·합치기를 마친 계정은 홈으로, 그대로 임시 계정이면 이 기기에서 로그아웃하고 로그인 화면으로(공용 기기 보호).
+            if (useAuthStore.getState().user?.is_temp_member) { void useAuthStore.getState().logout().finally(() => navigate('/login', { replace: true })); } else navigate('/app', { replace: true });
+          }} />
+        </Suspense>
+      );
+    }
     return (
       <EndContainer
         sessionId={sessionId} credential={entry.credential} participantId={entry.participantId} place={place} title={title}
@@ -523,6 +568,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
     return (
       <>
         {batteryGuide}
+        {reconfirmModal}
         {entry.isGuest && <GuestSignupPrompt />}
         <WaitStartContainer
           place={place} size={size} bandMode={bandMode} title={title} hostName={info.hostName} scheduledAt={info.scheduledAt}
@@ -539,7 +585,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
   }
   if (machine.phase === 'wizard' && machine.step === 'a') {
     if (skipNoticeOnce.current) return <p role="status">다음 준비를 확인하고 있어요.</p>;
-    return <IntegratedEntryConsent entry={entry} onTerminal={(kind) => dispatch({ type: 'showState', kind })} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} steps={stepsView}
+    return <IntegratedEntryConsent tempMember={Boolean(user?.is_temp_member)} entry={entry} onTerminal={(kind) => dispatch({ type: 'showState', kind })} initialValues={pendingConsentValues} initialTouched={pendingConsentTouched} steps={stepsView}
       autoSkip={!machine.fromWait && !consentBackedRef.current}
       eegLockedValue={prep.draft.bandOutcome === 'none' || eegChoice === false ? undefined : eegChoice === true}
       onSaved={(next, values) => { acceptIntegratedConsent(next, values); dispatch({ type: 'next', steps }); }}

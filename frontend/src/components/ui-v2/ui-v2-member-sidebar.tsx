@@ -4,6 +4,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { ICONS, StrokeIcon } from '../layout/SidebarNav';
 import { loginPathForRole } from '../../lib/auth-routing';
 import { isCounselingEnabled } from '../../lib/feature-flags';
+import { isAiMeditationEnabled } from '../../lib/ai-meditation/flag';
 import { useAuthStore } from '../../stores/authStore';
 import { useNotificationStore } from '../../stores/notificationStore';
 
@@ -21,13 +22,14 @@ export function buildMemberNavItems(p: UiV2MemberSidebarProps, counselingOpen: b
   const items: MemberNavItem[] = [
     { to: '/app', label: '홈', icon: ICONS.home, end: true, badge: 0 },
     { to: '/app/classes', label: '내 클래스', icon: ICONS.calendar, badge: 0 },
+    { to: '/app/ai', label: 'AI 명상', icon: ICONS.sparkle, badge: 0 },
     { to: '/app/counseling', label: '내 상담', icon: ICONS.users, badge: 0 },
     { to: '/app/chat', label: '대화', icon: ICONS.message, badge: p.chatBadge },
     { to: '/app/reports', label: '리포트', icon: ICONS.report, badge: p.reportBadge },
     { to: '/app/profile', label: '설정', icon: ICONS.settings, badge: 0 },
     // 11/9 대표 지시: 플레이그라운드·알림은 왼쪽 메뉴에서 제거(설정 카드·상단 종 아이콘으로 접근)
   ];
-  return counselingOpen ? items : items.filter((item) => item.to !== '/app/counseling');
+  return items.filter((item) => (counselingOpen || item.to !== '/app/counseling') && (isAiMeditationEnabled() || item.to !== '/app/ai'));
 }
 
 export function UiV2MemberSidebar(props: UiV2MemberSidebarProps) {

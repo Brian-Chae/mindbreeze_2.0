@@ -25,6 +25,8 @@ from app.api.v1 import upload_status
 from app.api.v1 import band_devices
 # SDD-327: 회원 리포트 공유 메일
 from app.api.v1 import me_reports
+# SDD-338: AI 대화형 맞춤 명상(플래그 뒤)
+from app.api.v1 import ai_meditation
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth.router)
@@ -43,6 +45,8 @@ router.include_router(upload_status.router)
 router.include_router(band_devices.router)
 router.include_router(class_membership.router)
 router.include_router(class_guests.router)
+from app.api.v1 import temp_members  # SDD-337: 스위치(TEMP_MEMBER_ENTRY_ENABLED) off 이면 전 경로 404
+router.include_router(temp_members.router)
 router.include_router(class_reports.router)
 router.include_router(counseling.router)
 router.include_router(chat.router)
@@ -51,6 +55,7 @@ router.include_router(video.router)
 router.include_router(records.router)
 router.include_router(reports.router)
 router.include_router(me_reports.router)  # SDD-327
+router.include_router(ai_meditation.router)  # SDD-338
 router.include_router(admin.router)
 # [MB261026][FIX] D4: 채팅 신고 처리·금칙어 관리(플랫폼 관리자)
 router.include_router(admin_chat_reports.router)

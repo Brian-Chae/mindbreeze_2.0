@@ -18,6 +18,9 @@ from app.services.member_report_metrics import Minutes, PersonMinutes, axis_rang
 
 GROUP_LABEL = "그룹 기록"
 STORY_TITLE = "그룹 기록으로 돌아보는 수업"
+# SDD-346: 미동의 고지(점수·비교 표현 없음). 동의는 언제든 설정에서 바꿀 수 있다는 안내를 함께 둔다.
+NO_CONSENT_NOTICE = ("이번 수업에서는 뇌파 측정에 동의하지 않아 회원님의 개인 측정 기록이 없어요. "
+                     "대신 함께한 그룹의 기록으로 수업의 흐름을 돌아봐요.")
 
 _CHARTS: tuple[tuple[str, str, str], ...] = (
     ("heart_rate", "그룹이 1분 동안 뛴 횟수 · 가운데 값", "회/분"),
@@ -54,8 +57,12 @@ def _direction(key: str, before: Optional[float], after: Optional[float]) -> Opt
     return "flat" if pct < _PCT_THRESHOLD else ("up" if delta > 0 else "down")
 
 
-def build_group_story(others: Mapping[str, PersonMinutes], segments: Sequence[Segment], first: int, last: int) -> dict:
-    """GroupStory 계약 dict. `others` = 같은 회차 리포트 반영 참여자(나 제외)의 분 시계열."""
+def build_group_story(others: Mapping[str, PersonMinutes], segments: Sequence[Segment], first: int, last: int,
+                      *, no_consent: bool = False) -> dict:
+    """GroupStory 계약 dict. `others` = 같은 회차 리포트 반영 참여자(나 제외)의 분 시계열.
+
+    SDD-346: no_consent=True 면 첫 문단에 "뇌파 측정에 동의하지 않아 개인 측정 기록이 없다"를 먼저 밝힌다.
+    """
     seg = {s.key: s for s in segments}
     charts: list[dict] = []
     flows: dict[str, tuple[Optional[float], Optional[float]]] = {}
@@ -75,7 +82,7 @@ def build_group_story(others: Mapping[str, PersonMinutes], segments: Sequence[Se
         series = {m: v for m, v in zip(range(first, last + 1), values) if v is not None}
         flows[key] = (segment_median(series, seg["prep"]), segment_median(series, seg["second_half"]))
 
-    paragraphs = [
+    paragraphs = ([NO_CONSENT_NOTICE] if no_consent else []) + [
         "이 쪽은 회원님의 측정 기록이 아니라, 이번 수업에 함께한 그룹의 기록이에요. 회원님의 몸과 마음 수치는 담지 않았고, "
         "이번 수업에서 우리는 이런 과정을 함께 경험했어요.",
         "수업은 준비하며 호흡을 살피는 시간으로 시작해 몸을 움직이는 시간을 지나, 명상 전반과 후반의 고요한 시간으로 "
@@ -102,8 +109,11 @@ def build_group_story(others: Mapping[str, PersonMinutes], segments: Sequence[Se
         paragraphs.append("이번에는 그룹의 측정 인원이 적어 흐름 그래프는 담지 않았어요. 수업 과정을 글로만 남겨요.")
     paragraphs.append("그때 몸이 어떻게 느껴졌는지, 어떤 장면이 마음에 머물렀는지는 회원님의 기억과 함께 읽어 주세요.")
 
-    return dict(
+    story = dict(
         label=GROUP_LABEL, title=STORY_TITLE, paragraphs=paragraphs,
         n_people=n_people if charts else None, charts=charts,
         chart_hidden_reason=None if charts else "min_n", chart_note=chart_note,
     )
+    if no_consent:
+        story["reason"] = "no_consent"  # v1 스키마(extra 금지)에는 키를 싣지 않는다 — v2 전용 필드
+    return story

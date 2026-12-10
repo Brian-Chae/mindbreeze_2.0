@@ -34,6 +34,8 @@ export type MeasureIssueReason = 'app_update_required' | 'consent_declined' | 'a
 export interface HostParticipant {
   id: string;
   name: string;
+  /** SDD-337: 임시 회원이면 이름 옆에 '임시' 칩을 붙인다 */
+  isTemp?: boolean;
   band: HostBand;
   /** band 가 on 이 아니면 전부 null 이어야 한다(화면은 band 로 먼저 분기한다) */
   values: HostMetricValues;

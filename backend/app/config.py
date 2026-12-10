@@ -42,6 +42,13 @@ class Settings(BaseSettings):
             self.data_center_enabled = True
         return self
 
+    # SDD-337: 코드로 바로 입장(임시 회원) 서버 스위치. 기본 비활성 — dev(.env.dev)에서만 true.
+    #   꺼져 있으면 /temp-members/* 는 404, 이전 비회원 입장 경로 동작은 100% 기존 그대로다.
+    #   켜져 있을 때만 신규 비회원 참가자 생성(/sessions/enter 비로그인·guest-memberships)을 차단한다.
+    temp_member_entry_enabled: bool = False
+    # 임시 계정 보관 일수 — 최초 생성일 기준, 재입장·메일 수신으로 연장하지 않는다.
+    temp_member_retention_days: int = 30
+
     # SDD-216: 두 차례 출시. 팀 본문은 개정 고지 UI 검증 후 활성화한다.
     class_scheduling_enabled: bool = False
     class_rolling_enabled: bool = False
@@ -266,6 +273,18 @@ class Settings(BaseSettings):
     # SDD-201: 루시(AI 에이전트) 전용 Gemini 모델 — STT·요약과 분리해 감정 대화 품질을
     #   올릴 때 다른 파이프라인 비용을 건드리지 않는다. 기본값은 flash(기존 동작 유지).
     agent_llm_model: str = "gemini-2.5-flash"
+
+    # SDD-338: AI 대화형 맞춤 명상 시험판 — 호출 시점마다 settings 에서 읽는다(import 시 캐싱 금지).
+    ai_meditation_enabled: bool = False
+    ai_meditation_free_sessions: int = 3
+    ai_meditation_live_model: str = "gemini-3.8-live"
+    ai_meditation_tts_model: str = "gemini-3.8-flash-tts"
+    ai_meditation_voice: str = "Achird"
+    # 대화 응답은 빠른 flash 고정 — 루시용 AGENT_LLM_MODEL(dev=pro)로 넘어가면
+    # thinkingBudget=0 미지원으로 400 이 난다(2026-12-03 dev 확인). 응답 0.5초대.
+    ai_meditation_text_model: str = "gemini-2.5-flash"
+    # SDD-339: IP→지역 추정용 DB-IP City Lite mmdb 경로(AI_MED_GEOIP_PATH). 비우면 backend/data/dbip-city-lite.mmdb, 파일이 없으면 지명 없이 시간만.
+    ai_med_geoip_path: str = ""
 
     # SDD-231: 예약 클래스 회차가 열리기 전 대기실 입장 허용 구간(시작 예정 시각 기준, 분)
     class_pre_open_entry_lead_minutes: int = 180

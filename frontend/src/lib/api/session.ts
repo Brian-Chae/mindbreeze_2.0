@@ -162,6 +162,8 @@ export interface SessionLiveMetric extends Partial<ParticipationRow> {
   birth_date?: string | null;
   concerns?: string[];
   is_guest: boolean;
+  /** SDD-337: 코드로 바로 입장한 임시 회원(서버 payload) */
+  is_temp_member?: boolean;
   band_connected: boolean;
   /** 접촉(LeadOff) — SQI와 분리. unknown을 ok로 표시하지 않음 */
   device_status: DeviceStatus | null;

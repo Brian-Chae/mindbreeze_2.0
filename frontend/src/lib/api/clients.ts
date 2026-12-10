@@ -13,6 +13,9 @@ export interface ClientCounselorRef {
 }
 
 export type MemberType = 'member' | 'non_member';
+/** SDD-337: 기관 회원 목록 구분(정식/임시). 서버 스위치가 꺼져 있으면 내려오지 않는다. */
+export type MemberKind = 'regular' | 'temp';
+export type MemberKindFilter = 'all' | MemberKind;
 
 export interface ClientListItem {
   id: string;
@@ -29,6 +32,9 @@ export interface ClientListItem {
   counselors?: ClientCounselorRef[];
   // 기관관리자 호출에서만: member(기관 회원) / non_member(기관 상담사와 연결만). 상담사는 null.
   member_type?: MemberType | null;
+  /** SDD-337: regular(정식) / temp(코드로 바로 입장한 임시). 임시는 temp_expires_at 까지 보관 */
+  member_kind?: MemberKind | null;
+  temp_expires_at?: string | null;
   last_activity_at?: string | null;
   last_activity_source?: string | null;
 }
@@ -150,6 +156,8 @@ export interface ListClientsParams {
   active_within_days?: number;
   counselor_id?: string;
   member_type?: MemberType;
+  /** SDD-337: 정식/임시 구분 필터(all 은 보내지 않는다) */
+  member_kind?: MemberKindFilter;
   /** SDD-324 관리 필터 */
   filter?: ClientListFilter;
 }
@@ -168,6 +176,7 @@ export const listClients = (params: ListClientsParams = {}): Promise<ClientListR
   if (params.active_within_days) search.set('active_within_days', String(params.active_within_days));
   if (params.counselor_id) search.set('counselor_id', params.counselor_id);
   if (params.member_type) search.set('member_type', params.member_type);
+  if (params.member_kind && params.member_kind !== 'all') search.set('member_kind', params.member_kind);
   if (params.filter) search.set('filter', params.filter);
   const qs = search.toString();
   return apiClient.get<ClientListResponse>(`/clients${qs ? `?${qs}` : ''}`);

@@ -71,7 +71,7 @@ function HostTile({ p, metric, allOff, netBad, pressed, onSelect }: {
         aria-pressed={pressed} aria-label={`${p.name} ${checkinLabel(p)} ${presenceLabel(p)}${p.hand ? ", 손들었어요" : ""}${p.speaking ? ", 말하는 중" : ""}`} onClick={() => onSelect(p.id)}>
         {badge ? <span className="hp-tile__badge" data-kind={badge} aria-hidden="true">{badge === 'speak' ? <Mic strokeWidth={2} /> : <Hand strokeWidth={2} />}</span> : null}
         <div className="hp-avring"><span className="hp-avt">{p.name.slice(0, 1)}</span></div>
-        <span className="hp-tile__nm">{p.name}</span>
+        <span className="hp-tile__nm">{p.name}{p.isTemp ? <em className="hp-temp" data-testid="live-temp-chip">임시</em> : null}</span>
         <span className="hp-tile__st"><i className="hp-dot" data-state="off" />{p.speaking ? '말하는 중' : p.hand ? '손듦 · 대기 중' : `${checkinLabel(p)} · ${presenceLabel(p)}`}</span>
       </button>
     );
@@ -93,7 +93,7 @@ function HostTile({ p, metric, allOff, netBad, pressed, onSelect }: {
           <b className="hp-ring-num">{value === null ? (metric.key === 'respiration' || metric.key === 'hrv' ? '측정 중' : '—') : value}</b>
           <small className="hp-ring-label">{metric.short}</small>
         </StatusRing>
-        <span className="hp-tile__nm">{p.name}</span>
+        <span className="hp-tile__nm">{p.name}{p.isTemp ? <em className="hp-temp" data-testid="live-temp-chip">임시</em> : null}</span>
         <span className="hp-tile__st" data-tone={status.tone}>{status.node}</span>
       </button>
     );
@@ -115,7 +115,7 @@ function HostTile({ p, metric, allOff, netBad, pressed, onSelect }: {
       <StatusRing variant="mini" fraction={null} tone={ringTone} ariaLabel={label}>
         <span className="hp-ring-nb" data-warn={leadoff || lost || notStarted ? 'true' : undefined}>{nb}</span>
       </StatusRing>
-      <span className="hp-tile__nm">{p.name}</span>
+      <span className="hp-tile__nm">{p.name}{p.isTemp ? <em className="hp-temp" data-testid="live-temp-chip">임시</em> : null}</span>
       <span className="hp-tile__st" data-tone={leadoff || notStarted ? 'warn' : undefined} title={notStarted || declined ? measureIssueGuide(p) : undefined}>
         <i className="hp-dot" data-state={DOT_STATE[p.band]} />{p.speaking ? '말하는 중' : p.hand ? '손듦 · 대기 중' : statusText}
       </span>
@@ -140,7 +140,7 @@ function HostTable({ participants, metric, selectedId, onSelect }: {
             <tr key={p.id} data-participant-id={p.id} aria-selected={selectedId === p.id} onClick={() => onSelect(p.id)}>
               <td>
                 <button type="button" className="hp-tbl__open" onClick={(e) => { e.stopPropagation(); onSelect(p.id); }}>
-                  <span className="hp-tbl__nd"><i className="hp-dot" data-state={DOT_STATE[p.band]} />{p.name}</span>
+                  <span className="hp-tbl__nd"><i className="hp-dot" data-state={DOT_STATE[p.band]} />{p.name}{p.isTemp ? <em className="hp-temp" data-testid="live-temp-chip">임시</em> : null}</span>
                 </button>
               </td>
               {PLAYER_METRICS.map((m) => {
