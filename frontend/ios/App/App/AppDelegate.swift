@@ -20,6 +20,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, MessagingDelegate {
         return true
     }
 
+    // UIScene 수명주기 채택(iOS 27 / Xcode 27 SDK 필수). 창·URL·유니버설 링크 처리는 SceneDelegate 가 담당한다.
+    func application(_ application: UIApplication,
+                     configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: "Default Configuration",
+                                          sessionRole: connectingSceneSession.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+
     // 화면 잠금·앱 전환 중에도 수업 음성 녹음·송출이 유지되도록 playAndRecord 카테고리를 사용한다(SDD-222 + 백그라운드 녹음 FIX).
     // 마이크 권한 프롬프트는 기존대로 getUserMedia 시점에 뜬다. 실패해도 앱 시작을 막지 않는다.
     private func configureAudioSession() {
