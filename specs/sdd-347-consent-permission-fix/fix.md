@@ -42,3 +42,25 @@
 - 렌더 비교(전/후, Playwright 헤드리스 크롬, 빌드 산출 CSS 사용): `specs/sdd-347-consent-permission-fix/evidence/{before,after}-{modal,guide,banner}.png` (배경·링·패널은 클래스 화면을 흉내 낸 하네스, 아이콘은 `~` 대체).
 - 빌드 산출물 CSS 에 `.mb-dialog*`·`.mb-retry-banner` 규칙 생성 확인.
 - 네이티브 코드 변경 없음 → **앱 재빌드 불필요**(웹 배포만으로 반영. 단 앱이 번들 웹을 쓰는 구성이면 웹 번들 갱신 필요 — 현재 앱은 원격 로드/번들 여부를 이 FIX 에서 확인하지 않음).
+
+## 5. 요청 4 추가 증거 — 코치 화면 판정 입력 (대표님 dev DB 조회 반영)
+
+### 확정(코드 근거)
+- dev·운영 빌드 모두 `VITE_LIVE_PROTOCOL_V2=true`(deploy-dev.yml:45, vite.config.ts:34) → 코치 웹은 v2.
+- v2 코치 행 = `toSessionLiveMetrics(LiveState)` (`ClassPlayerPage.tsx:1229`). `band_connected = freshness !== 'none'`, `last_eeg_at = metrics.observedAt`, 이완도 = `metrics.relaxation_display`. 코치가 `off`("밴드 없이 참여")로 그리는 조건은 **그 참가자의 `metrics.updated` 이벤트가 LiveState 에 없음** 하나다(`hostBandOf`: last_eeg_at null ∧ !band_connected).
+- **참가자 DB 의 `band_connected`·`eeg_feature_windows` 는 v2 코치 판정의 입력이 아니다.** 관측된 `band_connected=False`·windows 0건은 (1) `band_connected` 는 `live:device`(connected 보고) 수락 시에만 True 가 되고 종료 때 disconnected 보고로 False 가 되므로 사후 조회 값이 False 인 것이 자연스러움, (2) feature windows 는 REST `/features/batch`(네이티브 FeatureUploader)로만 저장 — 코치 표시와 무관(코치는 소켓 projection).
+- 서버 투영은 동의와 무관: `session_live_state` 에 동의 필터 없음. `_screen_windows`→`_project_latest` 는 stream active ∧ cutoff 없음 ∧ lease 유효 ∧ 현재 generation 일 때만 `metrics.updated` outbox 를 만든다.
+- 비교 증거(vitest `sdd347-coach-input`): 정상 = `metrics.updated` 있으면 DB band_connected 와 무관하게 `on`+이완도 55 / 비정상 = 이벤트 없으면 시간이 지나도(0·1분·1시간 뒤) `off` 유지. 즉 **"시간이 지나면 바뀌나" → 이벤트가 오지 않는 한 계속 유지**(코치 쪽 타이머로 바뀌지 않음).
+
+### 미확정 — 이벤트가 안 온 원인(서버 데이터 필요)
+동의 55초 뒤 raw chunk 201개(archive 경로)는 들어왔지만 라이브 투영 경로(`live:metric` 소켓 → `metrics.updated`)와 feature REST 가 들어왔다는 증거는 없다. 가능한 분기:
+ (가) 네이티브 live 소켓 미연결/미인증 → live:metric·live:device 가 서버에 안 닿음
+ (나) stream lease 만료(`capture.renew` 실패) → `not_live` 로 ignored
+ (다) 투영은 됐으나 코치 소켓이 못 받음(코치 측)
+읽기 전용 구분 쿼리(건수·시각만, 대상 세션 6b11941e·참가자 b6c92178 및 비교용 '동의한 채 입장' 세션):
+ 1. `live_outbox` WHERE session_id=… AND entity_id=참가자: domain·event_type 별 count, min/max created_at — `metrics.updated` 0건이면 (가)/(나), 있으면 (다)
+ 2. `capture_streams` WHERE participant_id=…: generation·status·opened_at·closed_at·close_reason·lease_expires_at·cutoff_code
+ 3. 서버 로그 grep: `[ingest-batch] session=6b11941e` (accepted/rejected/codes), `[live-ingest]`, `ingest_signal_log` 의 "stream 없는 참가자" 경고
+ 4. 앱이 보낸 native-stage 단계(SDD-347 N4: `start_attempt`→`stream_confirmed`→`first_packet`) 도달 여부
+ 5. 같은 쿼리를 '동의한 채 입장'한 정상 세션에도 실행해 비교
+이 데이터 전에는 코드를 추측으로 고치지 않는다.
