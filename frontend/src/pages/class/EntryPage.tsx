@@ -17,6 +17,7 @@ import type { EntryConsentValues } from '../../lib/class/flow/integrated-entry-c
 import { StartedSheet } from '../../components/class/flow/member/StartedSheet';
 import { SurveyStepView } from '../../components/class/flow/member/SurveyStepView';
 import { EndContainer } from '../../components/class/flow/member/EndContainer';
+import { LiveBandGate } from '../../components/class/flow/member/LiveBandGate';
 import { MemberClassContainer } from '../../components/class/player/member/MemberClassContainer';
 import { WaitlistView } from '../../components/class/flow/member/WaitlistView';
 import { WaitStartContainer } from '../../components/class/flow/member/WaitStartContainer';
@@ -494,6 +495,11 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
         {batteryGuide}
         {reconfirmModal}
         <MeasuringLeaveGuard shouldGuard={shouldGuardLeave} />
+        {/* SDD-347: 밴드 연결이 확인되기 전에는 수업 화면(측정 시작)으로 넘기지 않고 연결 화면을 먼저 보인다 */}
+        <LiveBandGate
+          sessionId={sessionId} participantId={entry.participantId} accountId={user?.id ?? null} linkbandMode={info.linkbandMode}
+          eegConsent={eegChoice === true} place={place} onOutcome={(outcome) => patchPrep({ bandOutcome: outcome })} onExit={exit}
+        >
         <MemberClassContainer
           title={info.title}
           startedAt={serverState?.started_at ?? info.startedAt}
@@ -511,6 +517,7 @@ function SessionEntryPage({ sessionId }: { sessionId: string }) {
           eegConsent={eegChoice === true}
           onBandConnectedChange={setLiveBandConnected}
         />
+        </LiveBandGate>
       </div>
     );
   }
