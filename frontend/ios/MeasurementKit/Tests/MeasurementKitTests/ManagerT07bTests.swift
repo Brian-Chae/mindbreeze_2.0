@@ -28,7 +28,7 @@ final class ManagerT07bTests: XCTestCase {
         return mm
     }
     func startAndAdopt(ready: Bool = true) throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
         if ready { live.state = .ready; m.liveStateChanged(.ready) }
         live.ackCaptureStart(participant: ackPid)
     }
@@ -43,7 +43,7 @@ final class ManagerT07bTests: XCTestCase {
     // MARK: 1. capture.start ACK result
 
     func testCaptureStartOmitsExpectedEpochSoLiveSessionFillsServerEpoch() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
         XCTAssertNil(live.command("capture.start")?["expected_epoch"], "\"0\" 고정이면 서버(epoch≥1)가 매번 epoch_mismatch")
     }
     func testAckResultAdoptsStreamGenerationAndParticipantImmediately() throws {
@@ -57,20 +57,20 @@ final class ManagerT07bTests: XCTestCase {
         XCTAssertTrue(w.allSatisfy { ($0["stream_generation"] as? String) == "3" })
     }
     func testAckWithoutResultOrIntegerGenerationIsNotAdopted() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
         let id = live.command("capture.start")!["command_id"] as! String
         live.onCommandAck?(["command_id": id, "status": "applied", "epoch": "1", "cursors": [], "committed": true,
                             "result": ["stream_id": stream, "participant_id": ackPid, "generation": 3, "owner_generation": 3]])
         XCTAssertEqual(m.state, .arming, "u64 는 십진 문자열만 — 정수 generation 은 계약 위반이라 채택하지 않는다")
     }
     func testCaptureStartRejectedBlocksWithContractReason() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
         live.ack("capture.start", status: "rejected", code: "eeg_consent_required")
         XCTAssertEqual(m.state, .blocked); XCTAssertEqual(m.blockedReason, "consent_missing")
         XCTAssertEqual(band.disconnects, 1)
     }
     func testCaptureStartResultUnknownRedispatchesSameCommandId() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
         let id = live.command("capture.start")!["command_id"] as? String
         live.ack("capture.start", status: "retryable", code: "result_unknown")
         let starts = live.dispatched.filter { ($0["kind"] as? String) == "capture.start" }
@@ -133,7 +133,7 @@ final class ManagerT07bTests: XCTestCase {
         XCTAssertEqual(sealed.count, 1, "멱등")
     }
     func testTerminalBeforeStreamClosesCleanly() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
         m.liveStateChanged(.terminal)
         XCTAssertEqual(m.state, .closed); XCTAssertFalse(own.isNativeOwning)
     }
@@ -267,7 +267,7 @@ final class ManagerT07bTests: XCTestCase {
         m.bandLink(didChange: .subscribed, reason: nil)
         m.bandLink(didReadBattery: 77); m.bandLink(didReadBattery: 77)
         let seqs = live.devices.compactMap { ($0["device_seq"] as? String).flatMap { UInt64($0) } }
-        XCTAssertEqual(seqs, [1, 2, 3], "변화만 보고, device_seq 단조")
+        XCTAssertEqual(seqs, [1, 2], "변화만 보고, device_seq 단조(SDD-347: 시작 도우미가 구독 성공을 먼저 알려 connected 는 첫 보고에 포함)")
         XCTAssertEqual(live.devices.last?["battery_pct"] as? Int, 77); XCTAssertEqual(live.devices.last?["band_state"] as? String, "connected")
     }
     func testStreamNotActiveStopsDeviceReporting() throws {
@@ -301,7 +301,7 @@ final class ManagerT07bTests: XCTestCase {
         XCTAssertNil(NativeBridgeAPI.parseRegisterCredential(["accountId": "a", "accessToken": "", "refreshToken": "r", "apiBase": "x"]))
         // 이후 manager 의 snapshot·이벤트에도 토큰이 없다
         var evs: [[String: Any]] = []; m.onBridgeEvent = { evs.append($0) }
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: h, configHash: String(repeating: "a", count: 64), requestId: req_())
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: h, configHash: String(repeating: "a", count: 64), requestId: req_())
         let all = String(data: try JSONSerialization.data(withJSONObject: ["s": m.snapshot(), "e": evs]), encoding: .utf8)!
         XCTAssertFalse(all.contains("SECRET"))
     }
@@ -311,24 +311,57 @@ final class ManagerT07bTests: XCTestCase {
 
     func testStartWithPeripheralIdPassesItToBand() throws {
         let pid = UUID()
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: pid.uuidString)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: pid.uuidString)
         XCTAssertEqual(band.lastExpected, pid)
     }
-    func testStartWithoutPeripheralIdKeepsScan() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req)
-        XCTAssertEqual(band.connects, 1)
-        XCTAssertNil(band.lastExpected)
+    // SDD-347 N1: ID 없는 시작은 거절한다(이전: ID 없는 스캔으로 시작 → EEG 0 고착)
+    func testStartWithoutPeripheralIdIsRejected() throws {
+        XCTAssertThrowsError(try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, useDefaultId: false)) {
+            XCTAssertEqual($0 as? ManagerError, .deviceIdRequired)
+        }
+        XCTAssertEqual(band.connects, 0, "밴드 연결도 시도하지 않는다")
+        XCTAssertNil(live.command("capture.start"), "capture.start 도 보내지 않는다")
+        XCTAssertEqual(m.state, .idle, "상태는 idle 유지")
     }
-    func testStartWithInvalidPeripheralIdFallsBackToScan() throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: "not-a-uuid")
-        XCTAssertNil(band.lastExpected)
+    func testStartWithInvalidPeripheralIdAndNoRetainedIsRejected() throws {
+        XCTAssertThrowsError(try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: "not-a-uuid", useDefaultId: false)) {
+            XCTAssertEqual($0 as? ManagerError, .deviceIdRequired)
+        }
     }
-    func testPeripheralIdDoesNotLeakFromPreviousStart() throws {
+    func testRejectedStartReleasesNativeOwnershipSoNextStartWorks() throws {
+        _ = try? m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, useDefaultId: false)
+        XCTAssertNoThrow(try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: UUID().uuidString))
+    }
+    func testRetainedPeripheralIdIsUsedWhenArgumentMissing() throws {
+        let id = UUID().uuidString
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: id)
+        _ = try m.stopMeasurement(reason: "user_left", requestId: "0000002e-0000-4000-8000-00000000002e")
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000003e-0000-4000-8000-00000000003e", useDefaultId: false)
+        XCTAssertEqual(band.lastExpected?.uuidString, id)
+    }
+    // SDD-347 N1: capture.start 는 구독 성공 뒤 1회
+    func testCaptureStartWaitsForSubscribedAndIsSentOnce() throws {
         _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: UUID().uuidString)
-        _ = try m.stopMeasurement(reason: "user_stop", requestId: "0000002e-0000-4000-8000-00000000002e")
-        band.lastExpected = nil
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000003e-0000-4000-8000-00000000003e")
-        XCTAssertNil(band.lastExpected, "peripheralId 를 안 주면 이전 값이 아니라 스캔")
+        XCTAssertNil(live.command("capture.start"), "구독 전에는 보내지 않는다")
+        XCTAssertEqual(m.state, .arming)
+        m.bandLink(didChange: .connecting, reason: nil); m.bandLink(didChange: .discovering, reason: nil)
+        XCTAssertNil(live.command("capture.start"), "연결·발견만으로는 보내지 않는다")
+        m.bandLink(didChange: .subscribed, reason: nil)
+        m.bandLink(didChange: .subscribed, reason: nil)
+        XCTAssertEqual(live.dispatched.filter { ($0["kind"] as? String) == "capture.start" }.count, 1)
+    }
+    func testStopBeforeSubscribedNeverSendsCaptureStart() throws {
+        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: UUID().uuidString)
+        _ = try m.stopMeasurement(reason: "user_left", requestId: "0000004e-0000-4000-8000-00000000004e")
+        m.bandLink(didChange: .subscribed, reason: nil)
+        XCTAssertNil(live.command("capture.start"))
+    }
+    // SDD-347 N4: BLE 단계가 스냅샷으로 노출되고 시작 때 초기화된다
+    func testBleStagesAppearInSnapshotAndFirstEegPacketIsRecorded() throws {
+        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: req, peripheralId: UUID().uuidString)
+        m.bandLink(didReach: BleStage.connected); m.bandLink(didReach: BleStage.connected); m.bandLink(didReach: BleStage.notifyOK)
+        func stages() -> [String] { ((m.snapshot()["collection"] as? [String: Any])?["ble_stages"] as? [String]) ?? [] }
+        XCTAssertEqual(stages(), [BleStage.connected, BleStage.notifyOK])
     }
 
     // MARK: T12 시간축 — window_*_us 와 reanchor monotonic_us 가 같은 축(wall_ms·1000 + 단조 경과)

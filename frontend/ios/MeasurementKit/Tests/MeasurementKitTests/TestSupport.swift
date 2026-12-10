@@ -42,3 +42,16 @@ func projectRoot(file: String = #filePath) -> URL {
     while u.path != "/" { u.deleteLastPathComponent(); if FileManager.default.fileExists(atPath: u.appendingPathComponent("contracts/biosignal-golden").path) { return u } }
     fatalError("repo root not found")
 }
+
+extension MeasurementManager {
+    /// SDD-347 N1: 시작은 기기 ID 가 있어야 하고 capture.start 는 구독 성공 뒤에 나간다. 기존 시나리오 테스트용 헬퍼 —
+    /// ID 가 없으면 고정 ID 를 쓰고, 시작 직후 밴드 구독 성공을 알려 capture.start 가 나가게 한다.
+    @discardableResult
+    func startSubscribed(sessionId: String, credentialHandle: String, configHash: String, requestId: String, peripheralId: String? = nil,
+                         modelParams: String? = nil, modelVersion: String? = nil, useDefaultId: Bool = true) throws -> [String: Any] {
+        let r = try startMeasurement(sessionId: sessionId, credentialHandle: credentialHandle, configHash: configHash, requestId: requestId,
+                                     peripheralId: peripheralId ?? (useDefaultId ? "11111111-1111-4111-8111-111111111111" : nil), modelParams: modelParams, modelVersion: modelVersion)
+        bandLink(didChange: .subscribed, reason: nil)
+        return r
+    }
+}

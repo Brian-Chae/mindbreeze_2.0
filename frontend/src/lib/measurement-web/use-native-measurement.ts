@@ -9,7 +9,7 @@ import { SOCKET_URL } from '../socket';
 import { buildNativeModelPayload, getNativeMeasurement } from '../native-measurement';
 import { getActiveModelCache, refreshActiveModel } from '../eeg/eegPersonalScore';
 import { clearBandHold, getBandHold } from '../native-measurement/band-hold';
-import { reportNativeStage } from '../native-measurement/stage-report';
+import { pickBleStages, reportNativeStage } from '../native-measurement/stage-report';
 import { uploadProgressStore, type UploadProgress } from './upload-progress';
 import { decideMeasurementPath, type MeasurementPath } from './measurement-path';
 import { subscribeAppResume, RESUME_ORDER } from '../native/app-lifecycle';
@@ -274,6 +274,8 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
     const wait = (ms: number) => new Promise<void>((res) => { const t = setTimeout(() => { timers.delete(t); res(); }, ms); timers.add(t); });
     const noteSnap = (snap: MeasurementSnapshot | null, elapsed?: number) => {
       if (cancelled || !snap) return;
+      // SDD-347 N4: 네이티브 BLE 단계를 서버 native-stage 로 합류 보고(reportNativeStage 가 같은 회차·단계는 한 번만 보낸다)
+      for (const st of pickBleStages(snap.collection?.ble_stages)) reportNativeStage(o.sessionId, o.participantId, o.accountId, st, platform);
       setDiag((d) => ({ ...d, nativeState: snap.state, streamIdHead: snap.streamId ? snap.streamId.slice(0, 8) : null, ...(elapsed !== undefined ? { lastConfirmElapsedMs: elapsed } : {}) }));
     };
     /** native stop 을 완료까지 기다린다. 이미 수집 중이 아니면(not_active) 정지된 것으로 본다. 그 밖의 실패는 false. */

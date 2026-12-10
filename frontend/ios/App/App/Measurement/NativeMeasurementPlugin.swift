@@ -60,6 +60,7 @@ public class NativeMeasurementPlugin: CAPPlugin, CAPBridgedPlugin {
             case .nativeDisabled: call.reject("native_ownership_disabled", "native_ownership_disabled")
             case .jsOwnsBand: call.reject("js_owns_band", "js_owns_band")
             case .alreadyActive: call.reject("already_active", "already_active")
+            case .deviceIdRequired: call.reject("device_id_required", "device_id_required")   // SDD-347 N1
             case .notActive: call.reject("not_active", "not_active")
             case .invalidArgument(let a): call.reject("invalid_argument", a)
             }

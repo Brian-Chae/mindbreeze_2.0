@@ -67,6 +67,8 @@ export interface MeasurementSnapshot {
   metrics: MetricsSnapshot | null;
   collection: {
     band_state: 'not_worn' | 'connecting' | 'connected' | 'reconnecting' | 'lost' | 'unknown';
+    /** SDD-347 N4: 네이티브 BLE 단계 도달 기록(scan/connected/discovered/notify_ok/first_packet/실패 사유). 구버전 앱엔 없다. */
+    ble_stages?: string[];
     last_committed_sample_sequence: string | null;
     counters: {
       packets: { eeg: string; ppg: string; acc: string };

@@ -80,4 +80,18 @@ class BridgeModelTest {
         assertEquals(out, 0, code)
         assertTrue(out, out.contains("bad=0"))
     }
+
+    // SDD-347 N4: BLE 단계 유도(웹 native-stage 보고와 같은 이름)
+    @Test fun bleStagesDerivedFromBandStateAndPackets() {
+        assertEquals(emptyList<String>(), deriveBleStages("not_worn", 0))
+        assertEquals(listOf("native_scan"), deriveBleStages("connecting", 0))
+        assertEquals(listOf("native_connected", "native_discovered", "native_notify_ok"), deriveBleStages("connected", 0))
+        assertEquals(listOf("native_connected", "native_discovered", "native_notify_ok", "native_first_packet"), deriveBleStages("connected", 5))
+        assertEquals(listOf("native_scan", "native_connected", "native_discovered", "native_notify_ok", "native_first_packet"), deriveBleStages("reconnecting", 5))
+    }
+
+    @Test fun snapshotCarriesBleStages() {
+        val stages = BridgeModel.snapshot(inputs()).getJSONObject("collection").getJSONArray("ble_stages")
+        assertEquals("native_first_packet", stages.getString(stages.length() - 1))
+    }
 }

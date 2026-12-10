@@ -57,3 +57,15 @@ describe('A11 실패 안내 문구', () => {
     expect(t).toMatch(/밴드/);
   });
 });
+
+describe('SDD-347 N4 네이티브 BLE 단계 합류', () => {
+  it('알려진 단계만 고르고 모르는 값·비배열은 버린다', async () => {
+    const { pickBleStages } = await import('../src/lib/native-measurement/stage-report');
+    expect(pickBleStages(['native_scan', 'native_notify_ok', 'x', 3, 'native_first_packet'])).toEqual(['native_scan', 'native_notify_ok', 'native_first_packet']);
+    expect(pickBleStages(undefined)).toEqual([]);
+    expect(pickBleStages('native_scan')).toEqual([]);
+  });
+  it('device_id_required 는 안내 문구', () => {
+    expect(describeNativeStartFailure('native', 'failed', 'device_id_required')).toMatch(/밴드/);
+  });
+});

@@ -23,7 +23,7 @@ final class ManagerSyncHeartbeatTests: XCTestCase {
 
     func syncEvents() -> [[String: Any]] { events.filter { Self.names.contains($0["event"] as? String ?? "") } }
     func names() -> [String] { syncEvents().compactMap { $0["event"] as? String } }
-    func start(_ s: String? = nil, _ r: String? = nil) throws { _ = try m.startMeasurement(sessionId: s ?? sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: r ?? req) }
+    func start(_ s: String? = nil, _ r: String? = nil) throws { _ = try m.startSubscribed(sessionId: s ?? sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: r ?? req) }
     func payload(_ name: String) -> [String: Any]? { (syncEvents().last { ($0["event"] as? String) == name })?["payload"] as? [String: Any] }
 
     func testImmediateSetOnStartInOrder() throws {                                    // V1

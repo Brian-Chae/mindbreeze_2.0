@@ -20,7 +20,7 @@ final class ManagerArchiveDuringClassTests: XCTestCase {
                            scheduler: sch, nowMs: { 1_760_000_000_000 })
     }
     func startCapturing(_ m: MeasurementManager, _ l: FakeLive) throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001e-0000-4000-8000-00000000001e")
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001e-0000-4000-8000-00000000001e")
         l.ackCaptureStart()
         l.onEvent?(["protocol_version": 2, "schema_version": 1, "event_id": UUID().uuidString.lowercased(), "session_id": sid, "epoch": "1",
                     "audience": "member:00000004-0000-4000-8000-000000000004", "domain": "device", "seq": "1", "entity_id": "00000004-0000-4000-8000-000000000004",

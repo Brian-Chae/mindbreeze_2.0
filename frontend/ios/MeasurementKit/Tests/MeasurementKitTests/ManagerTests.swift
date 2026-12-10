@@ -67,7 +67,7 @@ final class ManagerTests: XCTestCase {
         m.onBridgeEvent = { [unowned self] in events.append($0) }
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: dir) }
-    func start(_ r: String? = nil) throws -> [String: Any] { try m.startMeasurement(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: r ?? req) }
+    func start(_ r: String? = nil) throws -> [String: Any] { try m.startSubscribed(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: r ?? req) }
 
     func testFeatureFlagOffRejectsStartAndTouchesNoBle() {
         XCTAssertThrowsError(try start()) { XCTAssertEqual($0 as? ManagerError, .nativeDisabled) }
@@ -97,20 +97,20 @@ final class ManagerTests: XCTestCase {
     func testRestartWithoutPeripheralIdKeepsPreviousId() throws {
         own.nativeEnabled = true
         let id1 = "AAAAAAAA-0000-4000-8000-000000000001", id2 = "BBBBBBBB-0000-4000-8000-000000000002"
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: req, peripheralId: id1)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: req, peripheralId: id1)
         XCTAssertEqual(band.lastExpected?.uuidString, id1)
         _ = try m.stopMeasurement(reason: "user_left", requestId: "00000020-0000-4000-8000-000000000020")
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: "00000021-0000-4000-8000-000000000021")
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: "00000021-0000-4000-8000-000000000021", useDefaultId: false)
         XCTAssertEqual(band.lastExpected?.uuidString, id1, "ID 없이 재시작해도 직전 밴드 ID 유지")
         _ = try m.stopMeasurement(reason: "user_left", requestId: "00000022-0000-4000-8000-000000000022")
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: "00000023-0000-4000-8000-000000000023", peripheralId: id2)
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: "00000023-0000-4000-8000-000000000023", peripheralId: id2)
         XCTAssertEqual(band.lastExpected?.uuidString, id2, "새 ID 가 오면 교체")
     }
     /// A7: 활성 모델 pin — capture.start·snapshot 의 model 이 pin 버전, 모델 없으면 코호트.
     func testModelPinFlowsToCaptureStartAndSnapshot() throws {
         own.nativeEnabled = true
         let model = #"{"focusIndex":{"m":-1.2,"s":0.5,"direction":1}}"#
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: req, modelParams: model, modelVersion: "v7")
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: req, modelParams: model, modelVersion: "v7")
         let payload = live.dispatched.first?["payload"] as? [String: Any]
         XCTAssertEqual(payload?["model_version"] as? String, "sigmoid-v7")
         XCTAssertEqual((m.snapshot()["versions"] as? [String: Any])?["model"] as? String, "sigmoid-v7")
@@ -230,7 +230,7 @@ final class ManagerRecoveryAndContractTests: XCTestCase {
                      "clock_uncertain": true, "cutoff_code": cutoff.map { $0 as Any } ?? NSNull()]]
     }
     func startCapturing(_ m: MeasurementManager, _ live: FakeLive) throws {
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001e-0000-4000-8000-00000000001e")
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001e-0000-4000-8000-00000000001e")
         live.ackCaptureStart()
         live.onEvent?(deviceEvent(stream: "00000014-0000-4000-8000-000000000014", generation: "3"))
     }
@@ -246,7 +246,10 @@ final class ManagerRecoveryAndContractTests: XCTestCase {
         let suite = "r-\(UUID().uuidString)"
         let own2 = BandOwnership(defaults: UserDefaults(suiteName: suite)!); own2.nativeEnabled = true
         let b2 = FakeBand(), l2 = FakeLive(); let m2 = make(b2, l2, own2)
+        var recoveredHandle: String?
+        m2.onRecoveredHandle = { recoveredHandle = $0 }   // SDD-347 N5: makeLive 전에 저장된 handle 을 호스트에 알린다
         XCTAssertTrue(m2.recoverOnLaunch())
+        XCTAssertEqual(recoveredHandle, "cred_handle_AbCdEfGh0123", "복구 때 저장된 credentialHandle 로 소켓 주소를 정한다")
         XCTAssertEqual(m2.state, .reconnecting)
         XCTAssertEqual(b2.connects, 1); XCTAssertEqual(l2.started, 1)
         XCTAssertEqual(l2.owner?.0, "00000014-0000-4000-8000-000000000014"); XCTAssertEqual(l2.owner?.1, 3)
@@ -360,7 +363,7 @@ final class RecoveryVetoTests: XCTestCase {
     }
 
     func startCapturing(_ m: MeasurementManager, _ l: FakeLive, session: String) throws {
-        _ = try m.startMeasurement(sessionId: session, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001e-0000-4000-8000-00000000001e")
+        _ = try m.startSubscribed(sessionId: session, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001e-0000-4000-8000-00000000001e")
         l.ackCaptureStart()
     }
 
@@ -378,17 +381,17 @@ final class RecoveryVetoTests: XCTestCase {
         XCTAssertTrue(names.contains { $0.hasPrefix("active.abandoned-") && $0.hasSuffix("stale_session.json") }, "삭제하지 않고 보존")
         XCTAssertTrue(FileManager.default.fileExists(atPath: sessionDir(sid).appendingPathComponent("raw.journal").path), "세션 디렉터리는 그대로")
         // 이어서 새 회차 시작이 막히지 않는다
-        _ = try m2.startMeasurement(sessionId: sid2, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001f-0000-4000-8000-00000000001f")
+        _ = try m2.startSubscribed(sessionId: sid2, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000001f-0000-4000-8000-00000000001f")
         XCTAssertEqual(m2.state, .arming)
     }
 
     func testStartingNewSessionSupersedesStaleActiveOne() throws {
         let o = owner(); let b = FakeBand(), l = FakeLive(); let m = make(b, l, o)
         try startCapturing(m, l, session: sid)
-        XCTAssertThrowsError(try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000002a-0000-4000-8000-00000000002a")) {
+        XCTAssertThrowsError(try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000002a-0000-4000-8000-00000000002a")) {
             XCTAssertEqual($0 as? ManagerError, .alreadyActive)        // 같은 회차 다른 requestId 는 기존대로 거절
         }
-        let r = try m.startMeasurement(sessionId: sid2, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000002b-0000-4000-8000-00000000002b")
+        let r = try m.startSubscribed(sessionId: sid2, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64), requestId: "0000002b-0000-4000-8000-00000000002b")
         XCTAssertEqual(r["state"] as? String, "ARMING")
         XCTAssertTrue(l.dispatched.contains { ($0["kind"] as? String) == "capture.close" }, "이전 회차는 봉인(capture.close)")
         XCTAssertEqual(l.dispatched.filter { ($0["kind"] as? String) == "capture.start" }.count, 2)

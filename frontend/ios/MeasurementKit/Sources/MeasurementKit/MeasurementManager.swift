@@ -2,7 +2,9 @@ import Foundation
 import os
 
 public enum ManagerState: String { case idle = "IDLE", arming = "ARMING", capturing = "CAPTURING", reconnecting = "RECONNECTING", sealing = "SEALING", draining = "DRAINING", closed = "CLOSED", blocked = "BLOCKED" }
-public enum ManagerError: Error, Equatable { case nativeDisabled, jsOwnsBand, alreadyActive, notActive, invalidArgument(String) }
+public enum ManagerError: Error, Equatable { case nativeDisabled, jsOwnsBand, alreadyActive, notActive, invalidArgument(String)
+    /// SDD-347 N1: 기기 ID(밴드 UUID)가 확정되지 않았다 — 측정을 시작하지 않는다(ID 없는 스캔 고착 방지)
+    case deviceIdRequired }
 
 public protocol BandControlling: AnyObject {
     var delegate: BandLinkDelegate? { get set }
@@ -105,6 +107,11 @@ public final class MeasurementManager: BandLinkDelegate {
     private var openBleGapStart: UInt64?
     private var anchor: (wallMs: UInt64, monoUs: UInt64)?
     private var captureStartCommand: [String: Any]?
+    /// SDD-347 N1: capture.start 를 이미 보냈는가(구독 성공 때 1회). N4: 도달한 BLE 단계 기록.
+    private var captureStartSent = false
+    /// SDD-347 N5: 앱 재시작 복구 때 저장돼 있던 credentialHandle 를 호스트에 알린다(makeLive 가 올바른 apiBase 를 쓰도록).
+    public var onRecoveredHandle: ((String) -> Void)?
+    private var bleStages = BleStageLog()
     private var streamWaiters: [(Result<(String, UInt64), ManagerError>) -> Void] = []
     private var batteryPct: Int?
     // T07b: capture lease 갱신·서버 시계 anchor·live:device
@@ -217,6 +224,9 @@ public final class MeasurementManager: BandLinkDelegate {
         case .rejected(.jsOwnsBand): throw ManagerError.jsOwnsBand
         case .acquired: break
         }
+        // SDD-347 N1: 기기 ID 가 확정되지 않았으면 시작을 거절한다(capture.start·소켓·네이티브 상태 모두 만들지 않는다).
+        // 인자 ID → 직전/보류로 쥔 ID 순. 둘 다 없으면 ID 없는 스캔으로 고착되던 12/9 증상이 된다.
+        guard Self.hasDeviceId(argument: peripheralId, retained: self.peripheralId) else { ownership.releaseNative(); throw ManagerError.deviceIdRequired }
         generation += 1; managerId = UUID().uuidString.lowercased()
         self.requestId = requestId; self.sessionId = sessionId; self.credentialHandle = credentialHandle; self.configHash = configHash
         // 웹뷰 BLE 로 선택된 밴드(UUID 문자열)를 이어받는다. 없거나 UUID 가 아니면 현행 스캔.
@@ -237,12 +247,18 @@ public final class MeasurementManager: BandLinkDelegate {
         let cmd: [String: Any] = ["command_id": UUID().uuidString.lowercased(), "kind": "capture.start", "client_generation": String(generation),
                                   "payload": ["device_profile": profile.device, "algorithm_version": profile.algorithm, "model_version": self.modelVersion]]
         captureStartCommand = cmd
-        Self.log.info("capture.start 송신 session=\(sessionId, privacy: .public) gen=\(self.generation) cmd=\((cmd["command_id"] as? String) ?? "", privacy: .public)")
-        l.dispatch(command: cmd)
+        // SDD-347 N1: capture.start 는 밴드 구독 성공 뒤에 보낸다(이전: 밴드 연결보다 먼저 송신 → 서버만 '측정 중', EEG 0).
+        captureStartSent = false; bleStages.reset()
         band.connect(expectedPeripheral: self.peripheralId)
         emitMeasurementUpdated()
         startSyncHeartbeat()
         return startResult(replay: false)
+    }
+
+    /// SDD-347 N1(순수): 시작 요청에 쓸 수 있는 기기 ID 가 있는가. 인자는 UUID 문자열이어야 하고, 없으면 직전·보류 ID 를 쓴다.
+    static func hasDeviceId(argument: String?, retained: UUID?) -> Bool {
+        if let a = argument, UUID(uuidString: a) != nil { return true }
+        return retained != nil
     }
 
     private func startResult(replay: Bool) -> [String: Any] {
@@ -425,7 +441,8 @@ public final class MeasurementManager: BandLinkDelegate {
         pin = ModelPin.loadOrCreate(file: sessionDir(sid).appendingPathComponent("model-pin.json"), rawParams: nil, version: nil)
         deviceSeq = U64.parse(a["deviceSeq"]) ?? 0
         guard let cred = credentialHandle else { ownership.releaseNative(); return false }
-        _ = cred
+        // SDD-347 N5: 복구 시점엔 웹이 handle 을 아직 넘기기 전이라 소켓 base URL 이 invalid.local 이 됐다 — 저장된 handle 을 먼저 알린다.
+        onRecoveredHandle?(cred)
         participantId = pid; streamId = stream; ownerGeneration = gen
         archive = openArchive(sid)
         guard adoptEngine(sessionId: sid, participant: pid, stream: stream, generation: gen) else { ownership.releaseNative(); state = .blocked; blockedReason = "storage_full"; return false }
@@ -742,6 +759,7 @@ public final class MeasurementManager: BandLinkDelegate {
     public func bandLink(didReceive sensor: BandSensor, data: Data, monotonicUs: UInt64) {
         lock.lock(); defer { lock.unlock() }
         guard state == .capturing || state == .reconnecting, let e = engine, let a = anchor else { return }
+        if sensor == .eeg, bleStages.note(BleStage.firstPacket) { emitMeasurementUpdated() }   // SDD-347 N4
         if needsRecoveryMark { noteLinkDrop("process_terminated", monoUs: monotonicUs); e.markResumeAfterRecovery(firstMonotonicUs: monotonicUs); needsRecoveryMark = false }
         if let start = openBleGapStart { bleGaps.append((UUID().uuidString.lowercased(), start, e.lastCommittedRawSequence)); openBleGapStart = nil }
         do { try e.ingest(sensor: sensor, bytes: data, arrivalMonotonicUs: monotonicUs, wallMs: a.wallMs, anchorMonotonicUs: a.monoUs) }
@@ -757,6 +775,7 @@ public final class MeasurementManager: BandLinkDelegate {
         case .subscribed:
             bandState = "connected"
             if state == .reconnecting, streamId != nil { state = .capturing }
+            sendCaptureStartIfNeeded()
         case .reconnecting, .connecting, .discovering, .scanning:
             bandState = s == .reconnecting ? "reconnecting" : "connecting"
             if state == .capturing { state = .reconnecting; openBleGapStart = engine?.lastCommittedRawSequence; noteLinkDrop("ble_disconnect", monoUs: monoUs()) }
@@ -773,6 +792,18 @@ public final class MeasurementManager: BandLinkDelegate {
             reportDevice()
         }
         persistActive(); emitMeasurementUpdated()
+    }
+    /// SDD-347 N1: 구독 성공 뒤 1회만 capture.start 를 서버에 보낸다. 락 보유 상태에서 호출한다.
+    private func sendCaptureStartIfNeeded() {
+        guard state == .arming, !captureStartSent, let cmd = captureStartCommand, let l = live, let sid = sessionId else { return }
+        captureStartSent = true
+        Self.log.info("capture.start 송신(구독 성공 뒤) session=\(sid, privacy: .public) gen=\(self.generation) cmd=\((cmd["command_id"] as? String) ?? "", privacy: .public)")
+        l.dispatch(command: cmd)
+    }
+    /// SDD-347 N4: BLE 단계 도달 기록 → 스냅샷 collection.ble_stages 로 노출(웹이 native-stage 보고에 합류).
+    public func bandLink(didReach stage: String) {
+        lock.lock(); defer { lock.unlock() }
+        if bleStages.note(stage) { emitMeasurementUpdated() }
     }
     public func bandLink(didReadBattery pct: Int) {
         lock.lock(); defer { lock.unlock() }
@@ -816,7 +847,7 @@ public final class MeasurementManager: BandLinkDelegate {
             "state": state.rawValue, "blocked_reason": blockedReason ?? NSNull(), "streamId": streamId ?? NSNull(), "ownerGeneration": ownerGeneration.map(String.init) ?? NSNull(),
             "versions": ["native_runtime": Self.nativeRuntimeVersion, "core": Self.coreVersion, "algorithm": profile.algorithm, "model": modelVersion, "device_profile": profile.device],
             "metrics": metrics,
-            "collection": ["band_state": bandState, "last_committed_sample_sequence": String(engine?.lastCommittedRawSequence ?? 0),
+            "collection": ["band_state": bandState, "ble_stages": bleStages.stages, "last_committed_sample_sequence": String(engine?.lastCommittedRawSequence ?? 0),
                            "counters": ["packets": ["eeg": String(c?.packets["eeg"] ?? 0), "ppg": String(c?.packets["ppg"] ?? 0), "acc": String(c?.packets["acc"] ?? 0)],
                                         "samples": ["eeg": String(c?.samples["eeg"] ?? 0), "ppg": String(c?.samples["ppg"] ?? 0), "acc": String(c?.samples["acc"] ?? 0)],
                                         "native_metric_windows": String(c?.metricWindows ?? 0), "native_heartbeat": String(live?.nativeHeartbeatCount ?? 0),

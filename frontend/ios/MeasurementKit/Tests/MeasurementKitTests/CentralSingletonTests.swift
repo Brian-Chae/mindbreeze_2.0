@@ -34,7 +34,7 @@ final class ManagerUnsupportedTests: XCTestCase {
 
     func testStartAfterUnsupportedStillConnectsBand() throws {
         m.bandLink(didChange: .blocked, reason: "bluetooth_unsupported")
-        _ = try m.startMeasurement(sessionId: UUID().uuidString.lowercased(), credentialHandle: "h", configHash: "c", requestId: UUID().uuidString.lowercased())
+        _ = try m.startSubscribed(sessionId: UUID().uuidString.lowercased(), credentialHandle: "h", configHash: "c", requestId: UUID().uuidString.lowercased())
         XCTAssertEqual(band.connects, 1, "unsupported 가 있었어도 시작 때 band.connect 를 시도한다")
         XCTAssertEqual(m.state, .arming)
     }
