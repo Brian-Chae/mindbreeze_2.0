@@ -45,7 +45,7 @@
 ## 4. 결정 (확정)
 - **수동 재시도로 확정**(대표님 2026-12-09): 3회 실패 후 웹 경로(JS BLE)로 내려가지 않는다. 측정을 멈추고 안내 + [다시 시도] 버튼. 웹 하강 코드(`descendToWeb`·`nativeFailed`·`reclaimJsBand`·`web_fallback`)는 제거했다.
 
-## 5. 네이티브 후속(이번 PR 미포함, **앱 재빌드·심사 필요**)
+## 5. 네이티브 후속 — 2026-12-10 `sdd/347-native` 브랜치에서 구현(**앱 재빌드·심사 필요**, 시나리오는 verify-native.md, 결과는 summary-native.md)
 | # | 항목 | 파일 |
 |---|---|---|
 | N1 | ID 없는 시작 요청 거절(`device_id_required`) + capture.start 를 구독 성공 이후로 이동 | `MeasurementManager.swift` |

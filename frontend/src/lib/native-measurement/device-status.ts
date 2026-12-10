@@ -52,6 +52,7 @@ export function describeNativeStartFailure(path: string, status: string, code: s
     credentials_unavailable: '로그인 정보를 읽지 못했어요. 다시 로그인해 주세요.',
     native_no_first_packet: NATIVE_MANUAL_RETRY_GUIDE,
     native_stream_unconfirmed: NATIVE_MANUAL_RETRY_GUIDE,
+    device_id_required: '밴드가 아직 확정되지 않았어요. 밴드를 먼저 연결해 주세요.',
     native_ownership_disabled: '이 기기에서는 앱 측정이 꺼져 있어요.',
   };
   return `측정을 시작하지 못했어요 (${known[code] ?? code})`;

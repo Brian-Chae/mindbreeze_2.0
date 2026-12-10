@@ -574,6 +574,12 @@
             },
             "counters": {
               "$ref": "#/definitions/Counters"
+            },
+            "ble_stages": {
+              "description": "SDD-347 N4: 네이티브 BLE 단계 도달 기록(선택). 웹 native-stage 보고와 같은 이름.",
+              "type": "array",
+              "maxItems": 16,
+              "items": { "type": "string", "pattern": "^native_[a-z_]+$" }
             }
           }
         },

@@ -33,7 +33,7 @@ final class NativeWireContractTests: XCTestCase {
             let d = try! JSONSerialization.data(withJSONObject: [body]); t.serverSend("43/session-live,\(e!.id!)\(String(data: d, encoding: .utf8)!)")
         }
 
-        _ = try m.startMeasurement(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64),
+        _ = try m.startSubscribed(sessionId: sid, credentialHandle: "cred_handle_AbCdEfGh0123", configHash: String(repeating: "a", count: 64),
                                    requestId: "0000001e-0000-4000-8000-00000000001e")
         t.serverOpen(); t.serverSend("40/session-live,{}")
         reply(last("live:hello"), ["ok": true])

@@ -48,6 +48,7 @@ public final class MeasurementHost {
                 makeEngine: { dir, ctx, pin in try MeasurementEngine(dir: dir, configJSON: ModelPin.configJSON(pin), context: ctx, modelParamsJSON: pin?.paramsJSON) },
                 scheduler: DispatchScheduler(queue: queue))
             m.onBridgeEvent = { [weak self] e in self?.onBridgeEvent?(e) }
+            m.onRecoveredHandle = { [weak self] h in if self?.currentHandle == nil { self?.currentHandle = h } }   // SDD-347 N5
             // 사용자 정지·회차 종료(live:terminal)·stream ended 모두 봉인 직후 저장 완결(마지막 배치·원시·대조)을 시작한다.
             m.onSealed = { [weak self] sid, handle in self?.sessionSealed(sessionId: sid, handle: handle) }
             m.onSessionReady = { [weak self] sid, handle, pid in self?.sessionReady(sessionId: sid, handle: handle, participantId: pid) }
