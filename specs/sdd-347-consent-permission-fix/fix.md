@@ -1,0 +1,39 @@
+# [FIX] SDD-346/347 후속 — 동의·권한 팝업 디자인, 수동 재시도 배너, 코치 지표 (TestFlight 1.0.3(28) 실기기 피드백)
+
+브랜치 `fix/consent-permission-ui` (origin/develop 7caf3cf2 기준). 원인 분석 → verify(구현 전) → 수정 → 테스트.
+
+## 1. 원인 분석 (코드 근거)
+
+### 요청 1·2 — 팝업 디자인
+- `EegReconfirmModal`: `#fff` 인라인 스타일 박스. 이 모달은 `EntryPage` 에서 그려져 `.pz-root`(클래스 화면 토큰 스코프) **밖**이므로 클래스 화면 토큰(`--sheet-bg-strong`, `--tx-hi`, `--mb-purple` …)을 쓸 수 없었다. → 토큰이 필요 없는 독립 클래스(`mb-dialog`)에 같은 값(폴백 포함)을 쓴다.
+- `PermissionGuide`: Tailwind `bg-white` + 기본 버튼. 같은 이유로 `mb-dialog` 로 통일.
+- 설정 이동: `AppSettings` 플러그인(`openAppSettings`: iOS `UIApplication.openSettingsURLString`, Android 앱 상세 Intent)·`lib/native/app-settings.ts`·`PermissionShortcuts` 가 **이미 있고 앱에 포함돼 있다**(SDD-330). → **웹 변경만으로 가능, 앱 재빌드 불필요**. 플러그인이 없는 구버전 앱은 `openAppSettings()` 가 false → 버튼을 숨긴다(기존 안내 문구 유지).
+- '마지막 거부일 때만' 판단: 이 안내는 권한 **요청 전** 사전 안내라 거부 상태를 아직 알 수 없다. iOS 는 한 번 거부하면 OS 창이 다시 뜨지 않고, 사전 안내에서 설정 이동을 함께 보여 주는 게 막힘이 없다. → 네이티브 앱에서만(웹·구버전 앱 제외) 보조 버튼 `설정 열기` 를 항상 노출. 주 버튼(확인하고 계속)·'나중에' 우선순위는 유지.
+
+### 요청 3 — 상단 '다시 시도' 배너
+- 후보 `AppUpdateBanner`: '다시 시도'는 업데이트 다운로드 `phase==='error'` 일 때만 → 실기기 스크린샷(둘 다 배너 없음)·동의 흐름과 무관 → **배제**.
+- `NativeManualRetryBanner`(SDD-347)가 유일한 클래스 화면 상단 '다시 시도'. `manualRetryNeeded` 는 `haltForManualRetry` 에서만 true 가 되며 호출 경로는 ① 스트림 미확정 20초 ×3, ② 첫 패킷 15초 ×3, ③ 시작 예외 5회, ④ 건강 이상.
+- **확정된 결함(재현 테스트 B·C)**:
+  - (B) `manualRetryNeeded` 는 `path==='native'` 와 무관하게 그대로 반환되고, 동의 철회·경로 이탈 시 **초기화되지 않는다** → 한 번 뜨면 동의를 꺼도 배너가 남는다.
+  - (C) 서버가 `capture.start` 를 `eeg_consent_required` 로 거절하면 네이티브는 `BLOCKED(consent_missing)`+밴드 해제(`MeasurementManager.captureDenied`). 웹 훅은 이 사유를 보지 않고 스트림 미확정으로만 판단 → 20초×3 재시작 후 수동 재시도 배너(동의가 없는 것이 원인인데 "밴드를 다시 켜세요"). 클라이언트 동의 상태(true)와 서버 참가자 동의(false)가 어긋나면 발생.
+- 훅은 `eegConsent=false` 면 path='off' 라 시작을 시도하지 않는다(테스트 A 통과). 따라서 "동의 꺼진 채 시작"은 훅 자체에서는 일어나지 않으며, 어긋남(클라 true/서버 false)이 실제 경로다. **실기기에서 실제로 어느 경로였는지는 서버 로그(`native-stage` 보고) 없이는 미확인.**
+
+### 요청 4 — 코치 화면 지표 없음
+- (a) 동의 저장 후 측정 시작: 훅은 `ready`(=path native)가 false→true 로 바뀌면 effect 가 다시 돌아 시작한다. 재현 테스트 A(동의 false+밴드 연결 → 동의 true → start 1회·running) **통과 → 코드상 즉시 시작됨**(SDD-346 의 '추정'을 테스트로 확인).
+- (b) 서버 게이트(`session_live_commands.py:381`)는 start 시점에 `participant.eeg_collection_consented` 를 DB 에서 읽는다. 동의 API(`set_eeg_collection_consent`)가 같은 행을 commit → **변경 즉시 반영**(캐시 없음).
+- (c) 코치 화면은 소켓/폴링으로 행을 매번 다시 계산하고, 지표는 데이터(feature/v2 metric)가 도착해야 채워진다. 별도 캐시·고정 상태가 없어 **시간이 지나도 데이터가 안 오면 계속 유지**, 오면 갱신된다.
+- 결론: 코치 쪽 갱신 결함은 없고 원인은 **회원 쪽에서 동의 직후 데이터가 안 올라온 것**. 가능한 경로는 위 (C)(서버 동의 불일치→네이티브 BLOCKED)·밴드 JS→네이티브 인계 실패(첫 패킷 없음)이며, 둘 다 이 FIX 에서 사용자에게 올바른 안내로 바뀐다. 어느 쪽이었는지는 dev `native-stage`·서버 로그 조회 없이는 **미확인**(OPS 창구 확인 필요).
+- 부수 발견: `measure_cause_service.load_cause_context` 의 `declined` 는 `ResearchConsentEvent`(연구 동의) 최신 값이 False 이면 EEG 수집 동의와 무관하게 '거절'로 분류한다. 지표가 없을 때 라벨에만 영향(데이터가 오면 `with_data` 로 제외). 범위 밖이라 **수정하지 않고 보고만 한다**.
+
+## 2. 수정 범위
+| 파일 | 변경 |
+|---|---|
+| `components/native/mb-dialog.css`(신규) | 클래스 화면 톤(다크 보라 글래스, 토큰 폴백)의 공용 다이얼로그 스타일 |
+| `EegReconfirmModal.tsx`, `permission-guide.tsx` | `mb-dialog` 적용, 흰 박스 제거. permission-guide 에 `설정 열기` 보조 버튼(네이티브 앱 한정, `openAppSettings` 재사용) |
+| `native-manual-retry-banner.tsx` | 클래스 화면 톤 |
+| `use-native-measurement.ts` | `manualRetryNeeded` 는 path native·동의일 때만 노출 + 경로 이탈·동의 철회 시 초기화, `consent_missing` 차단 감지 시 재시작·배너 없이 `consentBlocked` 로 멈춤 |
+| `device-status.ts` | `isConsentBlocked`(순수), 안내 문구 |
+| `MemberClassContainer.tsx` | `consentBlocked` 안내 문구 연결(배너 대신 기기 시트 오류줄) |
+
+## 3. 한계
+- 실기기 미검증. 서버 로그·DB 조회 미수행(접근 경로 없음).
