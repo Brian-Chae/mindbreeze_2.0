@@ -33,7 +33,12 @@
 | `native-manual-retry-banner.tsx` | 클래스 화면 톤 |
 | `use-native-measurement.ts` | `manualRetryNeeded` 는 path native·동의일 때만 노출 + 경로 이탈·동의 철회 시 초기화, `consent_missing` 차단 감지 시 재시작·배너 없이 `consentBlocked` 로 멈춤 |
 | `device-status.ts` | `isConsentBlocked`(순수), 안내 문구 |
-| `MemberClassContainer.tsx` | `consentBlocked` 안내 문구 연결(배너 대신 기기 시트 오류줄) |
+| `MemberClassContainer.tsx` | 변경 없음 — `consent_missing` 은 기존 `describeNativeStartFailure` 오류줄로 안내 |
 
 ## 3. 한계
 - 실기기 미검증. 서버 로그·DB 조회 미수행(접근 경로 없음).
+
+## 4. 결과·증거
+- 렌더 비교(전/후, Playwright 헤드리스 크롬, 빌드 산출 CSS 사용): `specs/sdd-347-consent-permission-fix/evidence/{before,after}-{modal,guide,banner}.png` (배경·링·패널은 클래스 화면을 흉내 낸 하네스, 아이콘은 `~` 대체).
+- 빌드 산출물 CSS 에 `.mb-dialog*`·`.mb-retry-banner` 규칙 생성 확인.
+- 네이티브 코드 변경 없음 → **앱 재빌드 불필요**(웹 배포만으로 반영. 단 앱이 번들 웹을 쓰는 구성이면 웹 번들 갱신 필요 — 현재 앱은 원격 로드/번들 여부를 이 FIX 에서 확인하지 않음).

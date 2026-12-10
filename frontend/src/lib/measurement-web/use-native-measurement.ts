@@ -16,7 +16,7 @@ import { subscribeAppResume, RESUME_ORDER } from '../native/app-lifecycle';
 import { isLiveProtocolV2Enabled } from '../session-live/live-flag';
 import { isNativeMeasurementAvailable } from '../native-measurement';
 import type { MeasurementSnapshot } from '../native-measurement/types';
-import { toNativeDevice, type NativeDeviceState } from '../native-measurement/device-status';
+import { isConsentBlocked, toNativeDevice, type NativeDeviceState } from '../native-measurement/device-status';
 import type { MetricSnapshot } from '../../components/class/player/member/member-metrics';
 
 /**
@@ -117,6 +117,8 @@ export interface UseNativeMeasurementResult {
   device: NativeDeviceState | null;
   /** SDD-347: 자동 재시작 한도에 도달해 측정을 멈추고 사용자의 수동 재시도를 기다리는가(웹 경로로 내려가지 않는다) */
   manualRetryNeeded: boolean;
+  /** FIX: 서버가 뇌파 동의 없음으로 측정을 거절해 멈춤(수동 재시도로 풀리지 않는다) */
+  consentBlocked: boolean;
   /** SDD-347: [다시 시도] — 재시도 카운터를 초기화하고 네이티브 시작을 다시 한다 */
   manualRetry: () => void;
   /** SDD-284: 연결 진단 패널(T4)용 데이터 */
@@ -185,6 +187,10 @@ const RETRY_BASE_MS = 3000;
 
 export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativeMeasurementResult {
   const [manualRetryNeeded, setManualRetryNeeded] = useState(false);
+  // FIX: 서버가 동의 없음으로 capture.start 를 거절 — 재시작·수동 재시도로 풀리지 않으므로 멈추고 동의 안내만 한다
+  const [consentBlocked, setConsentBlocked] = useState(false);
+  const consentBlockedRef = useRef(false);
+  consentBlockedRef.current = consentBlocked;
   const path = decideMeasurementPath({
     v2: o.v2 && o.enabled && isLiveProtocolV2Enabled(), native: isNativeMeasurementAvailable(),
     webBluetooth: false, bandConnected: o.bandConnected, eegConsent: o.eegConsent, bandOptIn: o.bandOptIn,
@@ -230,10 +236,12 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
   useEffect(() => () => stopOwned('user_left'), [o.sessionId, o.participantId, o.accountId]); // eslint-disable-line react-hooks/exhaustive-deps -- stopOwned 는 ref 만 쓴다
   // 동의 철회·수업 비활성(회차 종료/대기열)은 명시적으로 수집을 끝낸다. bandOptIn(밴드 건너뛰기) 토글은 세션을 끊지 않는다.
   useEffect(() => {
-    if (!o.eegConsent) stopOwned('consent_withdrawn');
+    if (!o.eegConsent) { stopOwned('consent_withdrawn'); setManualRetryNeeded(false); setConsentBlocked(false); }
     else if (!o.enabled || !o.v2) stopOwned('user_left');
   }, [o.eegConsent, o.enabled, o.v2]); // eslint-disable-line react-hooks/exhaustive-deps
   const [retryTick, setRetryTick] = useState(0);
+  // FIX: 네이티브 경로를 벗어나면(동의 꺼짐·밴드 선택 해제·수업 비활성) 수동 재시도 대기 상태를 남기지 않는다
+  useEffect(() => { if (path !== 'native') { setManualRetryNeeded(false); setConsentBlocked(false); } }, [path]);
   const ready = shouldStartNative({
     path, hasIds: Boolean(o.participantId && o.accountId), platform: Capacitor.getPlatform(), bandConnected: o.bandConnected,
     latched: latchedRef.current, knownDeviceId: bluetoothService.getDeviceId() || bluetoothService.getCachedDeviceId() || getBandHold().deviceId || null,
@@ -297,6 +305,18 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
      * SDD-347: 재시도 소진·확정/첫 패킷 실패 반복 → 네이티브를 완전히 멈추고 수동 재시도를 기다린다.
      * 웹 경로(JS BLE)로 내려가지 않는다(경로 일관성). 멈춤이 확인되지 않아도 안내와 [다시 시도]는 보인다.
      */
+    let consentHalted = false;
+    /** 서버 동의 없음(consent_missing)으로 막힘 — 정리 후 멈춘다. 재시작·수동 재시도 배너 없음. */
+    const haltForConsent = async () => {
+      if (consentHalted) return;
+      consentHalted = true;
+      await stopNativeAndWait('consent_withdrawn');
+      if (cancelled) return;
+      releaseOwnership();
+      latchedRef.current = false;
+      console.warn('[native-measurement] 서버가 뇌파 동의 없음으로 거절 — 재시작하지 않음');
+      setStatus('failed'); setCode('consent_missing'); setConsentBlocked(true);
+    };
     const haltForManualRetry = async (why: string) => {
       const stopped = await stopNativeAndWait('user_left');
       if (cancelled) return;
@@ -330,6 +350,7 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         const snap = await facade.getSnapshot(o.sessionId);
         if (cancelled || !stillOwned()) return;
         noteSnap(snap);
+        if (isConsentBlocked(snap)) { await haltForConsent(); return; }
         if (isStreamUnhealthy(snap)) { await restartOrHalt('native_stream_lost'); return; }
       }
     };
@@ -342,6 +363,7 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         if (cancelled || !stillOwned()) return true; // 취소는 실패가 아니다(호출자가 cancelled 로 빠진다)
         const elapsed = Date.now() - t0;
         noteSnap(snap, elapsed);
+        if (isConsentBlocked(snap)) { void haltForConsent(); return true; }
         if (isStreamConfirmed(snap)) return true;
         if (elapsed >= NATIVE_CONFIRM_MS) return false;
         await wait(NATIVE_POLL_MS);
@@ -354,6 +376,7 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
       for (;;) {
         const snap = await facade.getSnapshot(o.sessionId);
         if (cancelled || !stillOwned()) return true;
+        if (isConsentBlocked(snap)) { void haltForConsent(); return true; }
         const verdict = evaluateFirstPacket(snap, Date.now() - t0);
         if (verdict === 'ok' || verdict === 'unknown') return true;
         if (verdict === 'missing') return false;
@@ -411,12 +434,12 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
         console.info('[native-measurement] startForSession 반환 — 스트림 확정 대기', platform);
         // SDD-284: 반환만으로 running 이 아니다. streamId 확정(CAPTURING/RECONNECTING)을 확인한 뒤에만 running.
         const confirmed = await awaitConfirm();
-        if (cancelled || !stillOwned()) return;
+        if (cancelled || !stillOwned() || consentHalted) return;
         if (!confirmed) { await restartOrHalt('native_stream_unconfirmed'); return; }
         reportNativeStage(o.sessionId, o.participantId, o.accountId, 'stream_confirmed', platform);
         // SDD-347: 확정(streamId)만으로 정상이 아니다 — 첫 EEG 패킷이 15초 안에 와야 한다. 없으면 완전 정리 후 재시작(최대 3회 → 수동 재시도 대기).
         const packetOk = await awaitFirstPacket();
-        if (cancelled || !stillOwned()) return;
+        if (cancelled || !stillOwned() || consentHalted) return;
         if (!packetOk) { reportNativeStage(o.sessionId, o.participantId, o.accountId, 'no_first_packet', platform); await restartOrHalt('native_no_first_packet'); return; }
         reportNativeStage(o.sessionId, o.participantId, o.accountId, 'first_packet', platform);
         retryRef.current = 0; streamFailRef.current = 0;
@@ -470,6 +493,7 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
     if (path !== 'native' || !o.participantId || !o.accountId) return undefined;
     return subscribeAppResume(async () => {
       if (!optionsRef.current.eegConsent || !optionsRef.current.enabled) return;
+      if (consentBlockedRef.current) return; // FIX: 동의 없음으로 막힌 상태는 재개해도 같은 거절이 반복된다
       if (manualRetryNeededRef.current) return; // SDD-347: 수동 재시도 대기 중에는 자동 재시작하지 않는다
       const st = statusRef.current;
       if (st === 'starting') return;
@@ -495,5 +519,5 @@ export function useNativeMeasurementV2(o: UseNativeMeasurementOptions): UseNativ
     upload: up ? { featurePending: up.featurePending, featureAcked: up.featureAcked, rawPending: up.rawPending + up.rawUploading, rawVerified: up.rawVerified } : null,
   };
   return { path, status: path === 'native' ? status : 'idle', code: path === 'native' ? code : null, metrics: path === 'native' && status === 'running' ? metrics : null,
-    device: path === 'native' && status === 'running' ? device : null, manualRetryNeeded, manualRetry, diagnostics };
+    device: path === 'native' && status === 'running' ? device : null, manualRetryNeeded: path === 'native' && o.eegConsent && manualRetryNeeded, consentBlocked: path === 'native' && consentBlocked, manualRetry, diagnostics };
 }
