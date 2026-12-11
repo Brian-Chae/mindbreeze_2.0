@@ -1,0 +1,402 @@
+{
+  "results": [
+    {
+      "case": "coach-approved-v2",
+      "width": 1440,
+      "overflowX": 0,
+      "mainWidth": 974,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 1194,
+      "overflowX": 0,
+      "mainWidth": 896.4,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 768,
+      "overflowX": 0,
+      "mainWidth": 670,
+      "tocWidth": 670,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 390,
+      "overflowX": 0,
+      "mainWidth": 324,
+      "tocWidth": 324,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 1194,
+      "overflowX": 0,
+      "mainWidth": 896.4,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 390,
+      "overflowX": 0,
+      "mainWidth": 324,
+      "tocWidth": 324,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 1440,
+      "overflowX": 0,
+      "mainWidth": 810,
+      "tocWidth": 810,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 1194,
+      "overflowX": 0,
+      "mainWidth": 732.4,
+      "tocWidth": 732.4,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 768,
+      "overflowX": 0,
+      "mainWidth": 670,
+      "tocWidth": 670,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 390,
+      "overflowX": 0,
+      "mainWidth": 324,
+      "tocWidth": 324,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "member-v2",
+      "width": 1440,
+      "overflowX": 0,
+      "mainWidth": 896,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": true,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "member-v2",
+      "width": 1194,
+      "overflowX": 0,
+      "mainWidth": 898.4,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": true,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "member-v2",
+      "width": 768,
+      "overflowX": 0,
+      "mainWidth": 721.9,
+      "tocWidth": 721.9,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "member-v2",
+      "width": 390,
+      "overflowX": 0,
+      "mainWidth": 358,
+      "tocWidth": 334,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "token-v2",
+      "width": 1194,
+      "overflowX": 0,
+      "mainWidth": 882,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "token-v2",
+      "width": 390,
+      "overflowX": 0,
+      "mainWidth": 350,
+      "tocWidth": 326,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "member-v11",
+      "width": 1194,
+      "overflowX": 0,
+      "mainWidth": 898.4,
+      "tocWidth": 200,
+      "tocBesideMain": true,
+      "sidebarVisible": true,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    },
+    {
+      "case": "member-v11",
+      "width": 390,
+      "overflowX": 0,
+      "mainWidth": 358,
+      "tocWidth": 334,
+      "tocBesideMain": false,
+      "sidebarVisible": false,
+      "clippedSections": 0,
+      "overlapTocMain": false,
+      "sections": 6,
+      "forbidden": 0
+    }
+  ],
+  "interactions": [
+    {
+      "case": "coach-approved-v2",
+      "width": 1194,
+      "name": "C1 승인 완료 첫 화면: 작업 영역 숨김",
+      "ok": true,
+      "extra": "코치의 기록"
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 1194,
+      "name": "C2 서랍 열림(role=dialog, 포커스 안)",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 1194,
+      "name": "C2 Esc 닫힘 + 포커스 버튼 복귀",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 1194,
+      "name": "C2 바깥 클릭 닫힘",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 1194,
+      "name": "C7 ≥1024 햄버거로 메뉴 서랍",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 390,
+      "name": "C1 승인 완료 첫 화면: 작업 영역 숨김",
+      "ok": true,
+      "extra": "코치의 기록"
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 390,
+      "name": "C2 서랍 열림(role=dialog, 포커스 안)",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 390,
+      "name": "C2 Esc 닫힘 + 포커스 버튼 복귀",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v2",
+      "width": 390,
+      "name": "C2 바깥 클릭 닫힘",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 1194,
+      "name": "C1 승인 완료 첫 화면: 작업 영역 숨김",
+      "ok": true,
+      "extra": "코치의 기록"
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 1194,
+      "name": "C2 서랍 열림(role=dialog, 포커스 안)",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 1194,
+      "name": "C2 Esc 닫힘 + 포커스 버튼 복귀",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 1194,
+      "name": "C2 바깥 클릭 닫힘",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 1194,
+      "name": "C7 ≥1024 햄버거로 메뉴 서랍",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 390,
+      "name": "C1 승인 완료 첫 화면: 작업 영역 숨김",
+      "ok": true,
+      "extra": "코치의 기록"
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 390,
+      "name": "C2 서랍 열림(role=dialog, 포커스 안)",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 390,
+      "name": "C2 Esc 닫힘 + 포커스 버튼 복귀",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-approved-v11",
+      "width": 390,
+      "name": "C2 바깥 클릭 닫힘",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 1194,
+      "name": "C3 승인 대기 첫 화면: 작업 영역 열림",
+      "ok": true,
+      "extra": "기록 창 접기"
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 1194,
+      "name": "C4 접기→열기 후 코멘트 입력 유지",
+      "ok": true,
+      "extra": "입력 유지 확인용 초안"
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 1194,
+      "name": "C7 ≥1024 햄버거로 메뉴 서랍",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 390,
+      "name": "C3 승인 대기 첫 화면: 작업 영역 열림",
+      "ok": true,
+      "extra": "기록 창 접기"
+    },
+    {
+      "case": "coach-pending-v2",
+      "width": 390,
+      "name": "C4 접기→열기 후 코멘트 입력 유지",
+      "ok": true,
+      "extra": "입력 유지 확인용 초안"
+    }
+  ],
+  "errors": []
+}
