@@ -223,8 +223,8 @@ def test_v1_모듈은_수정되지_않았다():
         "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
         "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
         "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
-        # 그래프 스무딩 PR #380 승인분
-        "backend/app/services/member_report_svg.py": "eb4b0d6847474471090087e07fd1ff1e6a8bff07",
+        # 그래프 스무딩 PR #380 승인분 + 측정 길이별 강도(fix-report-smooth-by-duration: relax_peaks_for_minutes 호출만 교체)
+        "backend/app/services/member_report_svg.py": "4c5f264cdee81db83bcfda45b00f826eca9b7cc4",
         # 나머지는 SDD-329(b1415cf6)의 blob 해시. 얕은 체크아웃에서도 검사한다.
         "backend/app/services/member_report_metrics.py": "93ea0b67734c77fd0cc7eaf27a8117588cd2098c",
         "backend/app/services/member_report_narrative.py": "897bf69d9cc636f8dd22471a9eb7b31b3548dc37",

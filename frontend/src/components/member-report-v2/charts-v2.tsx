@@ -22,6 +22,7 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
   const x1 = mins[mins.length - 1] ?? x0 + 1;
   const xAt = (m: number): number => scaleLinear(m, x0 - 0.5, x1 + 0.5, box.l, box.w - box.r);
   const xs = mins.map(xAt);
+  const spanMinutes = x1 - x0 + 1; // 측정 분 범위 — 개인선 완화 강도 기준(PDF 와 동일)
   const d0 = useNorm ? 0 : (series.axis_min ?? 0);
   const d1 = useNorm ? 1 : (series.axis_max ?? 1);
   const baseY = box.h - box.b;
@@ -46,7 +47,7 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
       {useNorm && <path className="mr2-grid" d={`M${box.l},${baseY}H${box.w - box.r}`} />}
       {band && <path className="mr2-band" d={smoothBandPath(xs, lo, hi, clampY)} />}
       {band && <path className="mr2-gmean" d={smoothRunsPath(xs, band.mean, clampY)} />}
-      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, true)} />
+      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, spanMinutes)} />
       {xTicks.map((m) => (
         <text key={m} className="mr2-axis" x={xAt(m)} y={box.h - 8} textAnchor="middle">{m}분</text>
       ))}

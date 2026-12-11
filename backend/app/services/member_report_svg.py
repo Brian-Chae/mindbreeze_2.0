@@ -13,7 +13,7 @@ from html import escape
 from typing import Optional, Sequence
 
 from app.schemas.member_report import Distribution, MetricSeries, ReferenceScale, Segment
-from app.services.report_chart_curve import monotone_path, relax_peaks
+from app.services.report_chart_curve import monotone_path, relax_peaks_for_minutes
 
 COLOR_ME = "#24564F"
 COLOR_GROUP = "#765B7A"
@@ -109,6 +109,7 @@ def time_series_svg(
         parts.append(_txt(x((seg.start_min + seg.end_min) / 2), 24, seg.label))
 
     minutes = series.minutes
+    span_min = (minutes[-1] - minutes[0] + 1) if minutes else 0  # 측정 분 범위 — 개인선 완화 강도 기준
     gb = series.group_band
     # 그룹 분포 띠(옅은 80%, 진한 50%)
     if gb is not None:
@@ -155,7 +156,7 @@ def time_series_svg(
     if mine is not None:
         for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(minutes, mine)]):
             if len(run) >= 2:
-                parts.append(f'<path d="{_path(relax_peaks(run))}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" '
+                parts.append(f'<path d="{_path(relax_peaks_for_minutes(run, span_min))}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" '
                              f'stroke-width="2.3"/>')
             else:
                 parts.append(f'<circle cx="{_n(run[0][0])}" cy="{_n(run[0][1])}" r="1.8" fill="{COLOR_ME}"/>')
