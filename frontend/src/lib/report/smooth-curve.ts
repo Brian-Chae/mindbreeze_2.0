@@ -6,8 +6,24 @@ import settings from '../../../../backend/app/services/report-curve-settings.jso
 
 export const REPORT_CURVE_STRENGTH: number = Math.min(1, Math.max(0, Number(settings.curveStrength)));
 
-/** 표시 전용 국소 극점 완화 가중치(회원 개인 분 단위 실선만). 0.25 초과는 증감 부호 보존이 깨져 상한 */
-export const DISPLAY_PEAK_WEIGHT: number = Math.min(0.25, Math.max(0, Number(settings.displayPeakWeight ?? 0)));
+/** 극점 완화 가중치 상한 — 한 구간 양 끝이 각각 최대 w×구간차 이동 → 2w<1(w<0.5) 이면 증감 부호 보존 */
+export const MAX_PEAK_WEIGHT = 0.45;
+
+/** 표시 전용 국소 극점 완화 가중치(회원 개인 분 단위 실선만, 10분 기준 1회) */
+export const DISPLAY_PEAK_WEIGHT: number = Math.min(MAX_PEAK_WEIGHT, Math.max(0, Number(settings.displayPeakWeight ?? 0)));
+
+interface DurationStep { minutes: number; peakWeight: number; passes: number }
+const durationCfg = (settings as { durationSmoothing?: { baseMinutes?: number; steps?: DurationStep[] } }).durationSmoothing ?? {};
+export const DURATION_BASE_MINUTES: number = Number(durationCfg.baseMinutes ?? 10);
+/** 측정 길이별 단계(길이순). 값은 report-curve-settings.json 한 곳 — Python 과 같은 파일 */
+export const DURATION_STEPS: DurationStep[] = (durationCfg.steps ?? [])
+  .map((s) => ({
+    minutes: Number(s.minutes),
+    peakWeight: Math.min(MAX_PEAK_WEIGHT, Math.max(0, Number(s.peakWeight))),
+    passes: Math.max(1, Number(s.passes)),
+  }))
+  .filter((s) => s.minutes > DURATION_BASE_MINUTES)
+  .sort((a, b) => a.minutes - b.minutes);
 
 export interface CurvePoint { x: number; y: number }
 
@@ -57,7 +73,7 @@ export function curveSegments(
 
 /** 엄격한 내부 고점/저점을 양쪽 이웃 차이 중 작은 쪽×weight 만큼 이웃 방향으로 이동(새 배열). 첫·끝·평탄·단조 불변 */
 export function relaxPeaks(pts: CurvePoint[], weight: number = DISPLAY_PEAK_WEIGHT): CurvePoint[] {
-  const w = Math.min(0.25, Math.max(0, weight));
+  const w = Math.min(MAX_PEAK_WEIGHT, Math.max(0, weight));
   return pts.map((p, i) => {
     if (w === 0 || i === 0 || i === pts.length - 1) return { ...p };
     const a = pts[i - 1].y;
@@ -66,6 +82,35 @@ export function relaxPeaks(pts: CurvePoint[], weight: number = DISPLAY_PEAK_WEIG
     const m = Math.min(Math.abs(p.y - a), Math.abs(p.y - c));
     return { x: p.x, y: p.y > a ? p.y - w * m : p.y + w * m };
   });
+}
+
+/** 측정 분 범위 → 완화 강도(peakWeight, passes). base 이하는 기준(1회), 마지막 단계 이상은 그 값(클램프), 사이는 선형 보간 */
+export function smoothingForMinutes(minutes: number): { peakWeight: number; passes: number } {
+  const knots = [{ minutes: DURATION_BASE_MINUTES, peakWeight: DISPLAY_PEAK_WEIGHT, passes: 1 }, ...DURATION_STEPS];
+  if (minutes <= knots[0].minutes) return { peakWeight: knots[0].peakWeight, passes: knots[0].passes };
+  for (let i = 0; i < knots.length - 1; i += 1) {
+    const a = knots[i];
+    const b = knots[i + 1];
+    if (minutes <= b.minutes) {
+      const t = (minutes - a.minutes) / (b.minutes - a.minutes);
+      return { peakWeight: a.peakWeight + (b.peakWeight - a.peakWeight) * t, passes: a.passes + (b.passes - a.passes) * t };
+    }
+  }
+  const last = knots[knots.length - 1];
+  return { peakWeight: last.peakWeight, passes: last.passes };
+}
+
+/** 측정 길이별 극점 완화. 10분 이하는 기존 relaxPeaks 와 동일(출력 동일), 그 이상은 완화를 passes 번 반복
+ *  (마지막 소수 패스는 가중치를 소수부만큼 줄여 연속화). 패스마다 첫·끝·평탄·단조·범위·증감 부호가 보존된다 */
+export function relaxPeaksForMinutes(pts: CurvePoint[], minutes: number): CurvePoint[] {
+  const { peakWeight, passes } = smoothingForMinutes(minutes);
+  if (passes <= 1 && peakWeight === DISPLAY_PEAK_WEIGHT) return relaxPeaks(pts);
+  let out = pts;
+  const full = Math.floor(passes + 1e-9);
+  for (let i = 0; i < full; i += 1) out = relaxPeaks(out, peakWeight);
+  const frac = passes - full;
+  if (frac > 1e-9) out = relaxPeaks(out, peakWeight * frac);
+  return out === pts ? pts.map((p) => ({ ...p })) : out;
 }
 
 const f = (v: number): string => v.toFixed(1);
@@ -78,13 +123,15 @@ export function smoothPath(pts: CurvePoint[], strength: number = REPORT_CURVE_ST
   return head + curveSegments(pts, strength).map(({ c1, c2, to }) => `C${f(c1.x)},${f(c1.y)} ${f(c2.x)},${f(c2.y)} ${f(to.x)},${f(to.y)}`).join('');
 }
 
-/** 결측(null)에서 끊어 구간별 곡선으로 잇는다 — 결측은 연결하지 않는다 */
+/** 결측(null)에서 끊어 구간별 곡선으로 잇는다 — 결측은 연결하지 않는다.
+ *  relax: true=기준(10분) 완화, 숫자=측정 분 범위(길이별 강도), false=완화 없음 */
 export function smoothRunsPath(
-  xs: number[], vals: Num[], y: (v: number) => number, strength: number = REPORT_CURVE_STRENGTH, relax = false,
+  xs: number[], vals: Num[], y: (v: number) => number, strength: number = REPORT_CURVE_STRENGTH,
+  relax: boolean | number = false,
 ): string {
   const parts: string[] = [];
   let run: CurvePoint[] = [];
-  const flush = (): void => { if (run.length) parts.push(smoothPath(relax ? relaxPeaks(run) : run, strength)); run = []; };
+  const flush = (): void => { if (run.length) parts.push(smoothPath(relax === false ? run : typeof relax === 'number' ? relaxPeaksForMinutes(run, relax) : relaxPeaks(run), strength)); run = []; };
   vals.forEach((v, i) => {
     if (v === null || v === undefined || !Number.isFinite(v)) flush();
     else run.push({ x: xs[i], y: y(v) });

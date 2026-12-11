@@ -146,3 +146,117 @@ describe('표시 전용 극점 완화', () => {
     expect(smoothRunsPath(xs, v, (y) => y)).toBe(smoothRunsPath(xs, v, (y) => y, 1, false));
   });
 });
+
+describe('측정 길이별 스무딩 차등', () => {
+  const cfg = (settings as { durationSmoothing: { baseMinutes: number; steps: Array<{ minutes: number; peakWeight: number; passes: number }> } }).durationSmoothing;
+  const zig = (n: number, seed = 11): CurvePoint[] => {
+    let s = seed;
+    const rnd = (): number => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+    return Array.from({ length: n }, (_, i) => ({ x: i, y: 50 + 20 * (rnd() * 2 - 1) + i * 0.1 }));
+  };
+  const rough = (pts: CurvePoint[]): number => {
+    const ys = pts.map((p) => p.y);
+    return ys.slice(1).reduce((a, y, i) => a + Math.abs(y - ys[i]), 0) / ((Math.max(...ys) - Math.min(...ys)) || 1);
+  };
+
+  it('강도표: 10분 이하=기준, 30·60=설정값(JSON 한 곳), 사이 보간, 상한 클램프', async () => {
+    const { smoothingForMinutes, DISPLAY_PEAK_WEIGHT } = await import('../src/lib/report/smooth-curve');
+    const s30 = cfg.steps.find((s) => s.minutes === 30)!;
+    const s60 = cfg.steps.find((s) => s.minutes === 60)!;
+    expect(cfg.baseMinutes).toBe(10);
+    expect(smoothingForMinutes(10)).toEqual({ peakWeight: DISPLAY_PEAK_WEIGHT, passes: 1 });
+    expect(smoothingForMinutes(0)).toEqual(smoothingForMinutes(10));
+    expect(smoothingForMinutes(30)).toEqual({ peakWeight: s30.peakWeight, passes: s30.passes });
+    expect(smoothingForMinutes(60)).toEqual({ peakWeight: s60.peakWeight, passes: s60.passes });
+    expect(smoothingForMinutes(180)).toEqual(smoothingForMinutes(60));
+    expect(smoothingForMinutes(20).passes).toBeCloseTo((1 + s30.passes) / 2, 9);
+    let prev = smoothingForMinutes(0);
+    for (let m = 1; m <= 120; m += 1) {
+      const cur = smoothingForMinutes(m);
+      expect(cur.peakWeight).toBeGreaterThanOrEqual(prev.peakWeight - 1e-12);
+      expect(cur.passes).toBeGreaterThanOrEqual(prev.passes - 1e-12);
+      expect(cur.peakWeight - prev.peakWeight).toBeLessThan(0.05);
+      expect(cur.passes - prev.passes).toBeLessThan(0.5);
+      prev = cur;
+    }
+  });
+
+  it('길수록 더 부드럽다(60 < 30 < 10 거칠기)', async () => {
+    const { relaxPeaksForMinutes } = await import('../src/lib/report/smooth-curve');
+    const pts = zig(60);
+    const [r10, r30, r60] = [10, 30, 60].map((m) => rough(relaxPeaksForMinutes(pts, m)));
+    expect(r60).toBeLessThan(r30);
+    expect(r30).toBeLessThan(r10);
+  });
+
+  it('10분 이하는 기존 출력과 동일(path 문자열 동일)', async () => {
+    const { relaxPeaks, relaxPeaksForMinutes } = await import('../src/lib/report/smooth-curve');
+    for (const n of [1, 2, 3, 5, 10]) {
+      const pts = zig(n, n);
+      expect(relaxPeaksForMinutes(pts, n)).toEqual(relaxPeaks(pts));
+      const v = pts.map((p) => p.y);
+      const xs = pts.map((p) => p.x);
+      expect(smoothRunsPath(xs, v, (y) => y, 1, n)).toBe(smoothRunsPath(xs, v, (y) => y, 1, true));
+    }
+  });
+
+  it('30·60분: 첫끝·범위·단조·평탄·증감 부호 보존, 입력 불변, 결측 run 분리', async () => {
+    const { relaxPeaksForMinutes } = await import('../src/lib/report/smooth-curve');
+    for (const minutes of [10, 20, 30, 45, 60, 90, 200]) {
+      for (let seed = 1; seed <= 60; seed += 1) {
+        const pts = zig(1 + (seed * 7) % 70, seed);
+        const snap = JSON.stringify(pts);
+        const out = relaxPeaksForMinutes(pts, minutes);
+        expect(JSON.stringify(pts)).toBe(snap);
+        expect(out).toHaveLength(pts.length);
+        expect(out.map((p) => p.x)).toEqual(pts.map((p) => p.x));
+        expect(out[0]).toEqual(pts[0]);
+        expect(out[out.length - 1]).toEqual(pts[pts.length - 1]);
+        const lo = Math.min(...pts.map((p) => p.y)); const hi = Math.max(...pts.map((p) => p.y));
+        out.forEach((p) => { expect(p.y).toBeGreaterThanOrEqual(lo); expect(p.y).toBeLessThanOrEqual(hi); });
+        for (let i = 0; i < out.length - 1; i += 1) expect((out[i + 1].y - out[i].y) * (pts[i + 1].y - pts[i].y)).toBeGreaterThan(0);
+      }
+    }
+    const mono = Array.from({ length: 40 }, (_, i) => ({ x: i, y: i * i }));
+    expect(relaxPeaksForMinutes(mono, 60)).toEqual(mono);
+    const flat = Array.from({ length: 40 }, (_, i) => ({ x: i, y: 5 }));
+    expect(relaxPeaksForMinutes(flat, 60)).toEqual(flat);
+    // 결측(null)은 run 을 끊는다 — 길이 숫자 relax 도 동일
+    const d = smoothRunsPath([0, 1, 2, 3, 4, 5], [0, 9, 1, null, 2, 7], (y) => y, 1, 30);
+    expect(d.match(/M/g)).toHaveLength(2);
+  });
+
+  it('가중치 상한 0.45·하한 0', async () => {
+    const { relaxPeaks } = await import('../src/lib/report/smooth-curve');
+    const pts = [{ x: 0, y: 0 }, { x: 1, y: 10 }, { x: 2, y: 0 }];
+    expect(relaxPeaks(pts, 0.9)[1].y).toBeCloseTo(10 - 4.5, 9);
+    expect(relaxPeaks(pts, -1)).toEqual(pts);
+  });
+
+  it('연속 보간: 인접 길이 출력 점프 없음', async () => {
+    const { relaxPeaksForMinutes } = await import('../src/lib/report/smooth-curve');
+    const pts = zig(60, 4);
+    let prev = relaxPeaksForMinutes(pts, 10);
+    for (let m = 11; m <= 70; m += 1) {
+      const cur = relaxPeaksForMinutes(pts, m);
+      expect(Math.max(...cur.map((p, i) => Math.abs(p.y - prev[i].y)))).toBeLessThan(8);
+      prev = cur;
+    }
+  });
+
+  it('Python(report_chart_curve.relax_peaks_for_minutes)와 같은 값 — 웹·PDF 동일 적용', async () => {
+    const { relaxPeaksForMinutes } = await import('../src/lib/report/smooth-curve');
+    const ys = [3, 9, 2, 8, 1, 7, 4, 10, 0, 6, 5, 12, 2, 9, 3];
+    const pts = ys.map((y, i) => ({ x: i, y }));
+    // 값은 backend 에서 같은 입력·같은 report-curve-settings.json 으로 계산한 것(소수 6자리)
+    const expected: Record<number, number[]> = {
+      10: [3.0, 7.5, 3.5, 6.5, 2.5, 6.25, 4.75, 8.5, 1.5, 5.75, 5.25, 10.25, 3.75, 7.5, 3.0],
+      30: [3.0, 5.3055, 4.997, 5.003, 4.6945, 5.5015, 5.4985, 6.000625, 4.667625, 5.5005, 5.4995, 6.576375, 5.71925, 5.73075, 3.0],
+      45: [3.0, 5.070934, 4.999983, 5.000017, 4.929066, 5.500008, 5.499992, 5.617022, 5.304975, 5.500003, 5.499997, 5.923278, 5.724968, 5.725032, 3.0],
+      60: [3.0, 5.015224, 5.0, 5.0, 4.984776, 5.5, 5.5, 5.52512, 5.458133, 5.5, 5.5, 5.767559, 5.725, 5.725, 3.0],
+    };
+    Object.entries(expected).forEach(([m, want]) => {
+      relaxPeaksForMinutes(pts, Number(m)).forEach((p, i) => expect(p.y).toBeCloseTo(want[i], 5));
+    });
+  });
+});

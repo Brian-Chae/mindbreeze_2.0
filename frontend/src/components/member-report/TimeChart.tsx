@@ -81,7 +81,7 @@ export default function TimeChart({ series, segments: segmentsIn, mySegments, ti
           />
         );
       })}
-      <path d={smoothRunsPath(xs, mine, y, undefined, true)} className="mr-line" />
+      <path d={smoothRunsPath(xs, mine, y, undefined, x1 - x0 + 1)} className="mr-line" />
     </svg>
   );
 }

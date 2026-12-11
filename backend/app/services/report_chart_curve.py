@@ -25,9 +25,13 @@ def load_curve_strength() -> float:
 REPORT_CURVE_STRENGTH = load_curve_strength()
 
 
+# 가중치 상한: 한 구간의 양 끝이 각각 최대 w×구간차 이동 → 합 2w×차 < 차 ⇔ w < 0.5 면 증감 부호 보존.
+MAX_PEAK_WEIGHT = 0.45
+
+
 def load_display_peak_weight() -> float:
     raw = json.loads(_SETTINGS.read_text(encoding="utf-8")).get("displayPeakWeight", 0)
-    return min(0.25, max(0.0, float(raw)))  # 0.25 초과는 증감 부호 보존이 깨지므로 상한
+    return min(MAX_PEAK_WEIGHT, max(0.0, float(raw)))
 
 
 DISPLAY_PEAK_WEIGHT = load_display_peak_weight()
@@ -37,10 +41,10 @@ def relax_peaks(pts: Sequence[tuple[float, float]], weight: float | None = None)
     """표시 전용 국소 극점 완화(회원 개인 분 단위 실선만). 원본 값·입력은 바꾸지 않고 새 리스트를 돌려준다.
 
     내부 점이 엄격한 고점/저점이면 양쪽 이웃과의 차이 중 작은 쪽 × weight 만큼 이웃 방향으로 이동한다.
-    한 구간의 양 끝이 각각 최대 weight(≤0.25)×구간차 이동 → 합 ≤ 0.5 라 증감 부호 보존.
+    한 구간의 양 끝이 각각 최대 weight(≤0.45)×구간차 이동 → 합 <구간차 라 증감 부호 보존.
     첫·끝점, 평탄, 단조 구간은 그대로. 이동량은 항상 원본 기준(순차 누적 없음).
     """
-    w = DISPLAY_PEAK_WEIGHT if weight is None else min(0.25, max(0.0, weight))
+    w = DISPLAY_PEAK_WEIGHT if weight is None else min(MAX_PEAK_WEIGHT, max(0.0, weight))
     out = [(x, y) for x, y in pts]
     if w == 0:
         return out
@@ -49,6 +53,51 @@ def relax_peaks(pts: Sequence[tuple[float, float]], weight: float | None = None)
         if (b - a) * (b - c) > 0:  # 두 이웃보다 모두 높거나 모두 낮은 엄격 극점
             m = min(abs(b - a), abs(b - c))
             out[i] = (pts[i][0], b - w * m if b > a else b + w * m)
+    return out
+
+
+def load_duration_steps() -> tuple[int, list[tuple[float, float, float]]]:
+    """(baseMinutes, [(minutes, peakWeight, passes)…]) — 길이순. base 는 (baseMinutes, displayPeakWeight, 1)."""
+    cfg = json.loads(_SETTINGS.read_text(encoding="utf-8")).get("durationSmoothing") or {}
+    base = int(cfg.get("baseMinutes", 10))
+    steps = sorted(
+        (float(s["minutes"]), min(MAX_PEAK_WEIGHT, max(0.0, float(s["peakWeight"]))), max(1.0, float(s["passes"])))
+        for s in cfg.get("steps", [])
+        if float(s["minutes"]) > base
+    )
+    return base, steps
+
+
+DURATION_BASE_MINUTES, DURATION_STEPS = load_duration_steps()
+
+
+def smoothing_for_minutes(minutes: float) -> tuple[float, float]:
+    """측정 분 범위 → (peakWeight, passes). base 이하는 기준(displayPeakWeight, 1회), 마지막 단계 이상은 그 값(클램프),
+    사이는 선형 보간. 설정은 `report-curve-settings.json` 의 durationSmoothing 한 곳."""
+    knots = [(float(DURATION_BASE_MINUTES), DISPLAY_PEAK_WEIGHT, 1.0), *DURATION_STEPS]
+    if minutes <= knots[0][0]:
+        return knots[0][1], knots[0][2]
+    for (m0, w0, p0), (m1, w1, p1) in zip(knots, knots[1:]):
+        if minutes <= m1:
+            t = (minutes - m0) / (m1 - m0)
+            return w0 + (w1 - w0) * t, p0 + (p1 - p0) * t
+    return knots[-1][1], knots[-1][2]
+
+
+def relax_peaks_for_minutes(pts: Sequence[tuple[float, float]], minutes: float) -> list[tuple[float, float]]:
+    """측정 길이별 극점 완화. base(10분) 이하는 기존 `relax_peaks` 와 동일(바이트 동일).
+    그 이상은 완화를 passes 번 반복(각 패스는 직전 결과 기준, 마지막 소수 패스는 가중치를 소수부만큼 줄임).
+    패스마다 첫·끝·평탄·단조·범위·증감 부호가 보존되므로 반복해도 유지된다."""
+    w, passes = smoothing_for_minutes(minutes)
+    if passes <= 1.0 and w == DISPLAY_PEAK_WEIGHT:
+        return relax_peaks(pts)
+    out = [(x, y) for x, y in pts]
+    full = int(passes + 1e-9)
+    for _ in range(full):
+        out = relax_peaks(out, w)
+    frac = passes - full
+    if frac > 1e-9:
+        out = relax_peaks(out, w * frac)
     return out
 
 
