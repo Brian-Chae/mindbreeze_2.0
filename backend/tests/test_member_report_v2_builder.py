@@ -223,10 +223,11 @@ def test_v1_모듈은_수정되지_않았다():
         "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
         "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
         "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
+        # 그래프 스무딩 PR #380 승인분
+        "backend/app/services/member_report_svg.py": "eb4b0d6847474471090087e07fd1ff1e6a8bff07",
         # 나머지는 SDD-329(b1415cf6)의 blob 해시. 얕은 체크아웃에서도 검사한다.
         "backend/app/services/member_report_metrics.py": "93ea0b67734c77fd0cc7eaf27a8117588cd2098c",
         "backend/app/services/member_report_narrative.py": "897bf69d9cc636f8dd22471a9eb7b31b3548dc37",
-        "backend/app/services/member_report_svg.py": "bc2ba1777a655ae92c2b12c5dfcccbeaf9798c5c",
         "backend/app/services/member_report_group.py": "592937dfe8afc66d765f04e8d9ffabbed24c2ee9",
         "backend/app/services/member_report_aperiodic.py": "5d15d41f9579f30c97ed93dce9b8269ff9599f8d",
     }
