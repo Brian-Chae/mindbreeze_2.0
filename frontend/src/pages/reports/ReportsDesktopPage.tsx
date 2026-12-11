@@ -5,6 +5,7 @@ import AppShell from '../../components/layout/AppShell';
 import ReportHierarchyList from '../../components/reports/ReportHierarchyList';
 import ReportReviewPane from '../../components/reports/ReportReviewPane';
 import { SettingsSwitch } from '../../components/settings/settings-switch';
+import { ReportGuide } from '../../components/reports/report-guide';
 import { ReportSampleModal } from './ReportSamplePage';
 import { getAutoApprove, setAutoApprove } from '../../lib/api/reports';
 import ReportSummaryStrip from '../../components/reports/report-summary-strip';
@@ -87,6 +88,7 @@ export default function ReportsDesktopPage() {
 
   return (
     <AppShell title="리포트" wide>
+      <ReportGuide audience="coach" onSample={() => setSampleOpen(true)} />
       {notice && <div role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{notice}</div>}
       <div className={selectedId ? 'grid grid-cols-[320px_minmax(0,1fr)] items-start gap-6' : ''}>
         <ReportHierarchyList
