@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReportGuide } from '../reports/report-guide';
+import { usePullToDismiss } from '../../hooks/use-pull-to-dismiss';
 import { UiV2ReportBody } from './ui-v2-report-body';
 import { buildReportCover } from './ui-v2-report-copy';
 import PastReportsCompare from '../reports/PastReportsCompare';
@@ -14,6 +15,8 @@ import '../../styles/ui-v2-report-v3.css';
 
 export function UiV2ReportSheet({ reportId, onClose, onReportChange }: { reportId: string; onClose: () => void; onReportChange?: (report: ReportDto) => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  usePullToDismiss({ sheetRef: dialogRef, scrollRef, onDismiss: onClose });
   const titleId = useId();
   const changeRef = useRef(onReportChange);
   useEffect(() => { changeRef.current = onReportChange; }, [onReportChange]);
@@ -62,7 +65,7 @@ export function UiV2ReportSheet({ reportId, onClose, onReportChange }: { reportI
         <span className="u2-muted">리포트</span>
         <span style={{ width: 44 }} />
       </div>
-      <div className="u2-sheet-scroll">
+      <div className="u2-sheet-scroll" ref={scrollRef}>
         <section className="u2-cover">
           <UiV2ArcRing variant="cover" />
           <span className="u2-eyebrow">{cover?.eyebrow ?? '리포트'}</span>

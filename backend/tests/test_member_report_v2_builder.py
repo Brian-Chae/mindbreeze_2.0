@@ -218,18 +218,20 @@ def test_v2_모듈은_AI를_부르지_않는다():
 
 
 def test_v1_모듈은_수정되지_않았다():
-    v1 = ["member_report_builder", "member_report_metrics", "member_report_wording", "member_report_narrative",
-          "member_report_svg", "member_report_group", "member_report_aperiodic"]
-    # 기준: SDD-329(b1415cf6)에서 미측정 회원 그룹 리포트를 위해 v1을 의도적으로 고친 시점.
-    # alembic 은 다른 SDD가 마이그레이션을 계속 추가하므로 검사 대상에서 뺀다(v2 자체는 마이그레이션 없음).
-    # 이번 용어 변경을 승인한 파일만 새 기준으로 고정하고, 나머지는 기존 기준을 유지한다.
     approved = {
+        # 리포트 용어 변경에서 승인한 세 파일.
         "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
         "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
         "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
+        # 그래프 스무딩 PR #380 승인분 + 측정 길이별 강도(fix-report-smooth-by-duration: relax_peaks_for_minutes 호출만 교체)
+        "backend/app/services/member_report_svg.py": "4c5f264cdee81db83bcfda45b00f826eca9b7cc4",
+        # 나머지는 SDD-329(b1415cf6)의 blob 해시. 얕은 체크아웃에서도 검사한다.
+        "backend/app/services/member_report_metrics.py": "93ea0b67734c77fd0cc7eaf27a8117588cd2098c",
+        "backend/app/services/member_report_narrative.py": "897bf69d9cc636f8dd22471a9eb7b31b3548dc37",
+        "backend/app/services/member_report_group.py": "592937dfe8afc66d765f04e8d9ffabbed24c2ee9",
+        "backend/app/services/member_report_aperiodic.py": "5d15d41f9579f30c97ed93dce9b8269ff9599f8d",
     }
-    for path in [f"backend/app/services/{m}.py" for m in v1] + ["backend/app/schemas/member_report.py"]:
-        expected = approved.get(path) or subprocess.check_output(["git", "rev-parse", f"b1415cf6:{path}"], cwd=ROOT, text=True).strip()
+    for path, expected in approved.items():
         assert subprocess.check_output(["git", "hash-object", path], cwd=ROOT, text=True).strip() == expected, path
 
 

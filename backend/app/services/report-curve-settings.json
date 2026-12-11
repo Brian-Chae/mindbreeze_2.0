@@ -1,0 +1,11 @@
+{
+  "curveStrength": 1,
+  "displayPeakWeight": 0.25,
+  "durationSmoothing": {
+    "baseMinutes": 10,
+    "steps": [
+      { "minutes": 30, "peakWeight": 0.45, "passes": 3 },
+      { "minutes": 60, "peakWeight": 0.45, "passes": 8 }
+    ]
+  }
+}
