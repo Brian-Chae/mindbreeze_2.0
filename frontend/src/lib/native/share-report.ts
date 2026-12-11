@@ -3,6 +3,7 @@
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { getMyBookPdf, BOOK_PDF_FILENAME, saveBlobAsFile } from '../api/member-report';
+import { isIosWeb, openIosPdf } from '../report/ios-pdf';
 import { isNativeApp } from './platform';
 import { blobToBase64, isShareCancelled } from './save-pdf';
 
@@ -38,7 +39,11 @@ async function shareViaWebApi(blob: Blob): Promise<NativeShareResult> {
   return 'downloaded';
 }
 
-export async function shareBookPdf(reportId: string): Promise<NativeShareResult> {
+export async function shareBookPdf(reportId: string): Promise<NativeShareResult | 'presented'> {
+  if (isIosWeb()) {
+    await openIosPdf(() => getMyBookPdf(reportId), BOOK_PDF_FILENAME);
+    return 'presented';
+  }
   const blob = await getMyBookPdf(reportId);
   if (isNativeApp()) return shareViaNativePlugin(blob);
   return shareViaWebApi(blob);

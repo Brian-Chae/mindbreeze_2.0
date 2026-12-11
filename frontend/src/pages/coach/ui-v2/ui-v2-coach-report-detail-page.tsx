@@ -116,10 +116,10 @@ function ClientReportReview({ report, onReportChange, onBack }: { report: Report
   const handlePdf = useCallback(async () => {
     if (printing) return;
     setPrinting(true); setError(null);
-    try { await downloadReportPdf({ reportId: current.id! }); }
+    try { await downloadReportPdf({ reportId: current.id!, pdfUrl: current.pdf_url }); }
     catch (e) { setError(e instanceof Error ? e.message : 'PDF 다운로드에 실패했습니다.'); }
     finally { setPrinting(false); }
-  }, [printing, current.id]);
+  }, [printing, current.id, current.pdf_url]);
 
   const handleResend = useCallback(async () => {
     const email = resendEmail.trim();

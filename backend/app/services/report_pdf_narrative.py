@@ -2,6 +2,8 @@
 import math
 import re
 
+from app.services.report_chart_curve import monotone_path
+
 METRIC_LABELS = {
   "respiratory_rate": '호흡수',
   "heart_rate": '심박수',
@@ -330,8 +332,8 @@ def trend_svg(metric, timeline):
         x = left + point['min'] / duration * (right - left)
         y = (top + bottom) / 2 if high == low else bottom - (value - low) / (high - low) * (bottom - top)
         last = (x, y)
-        segments[-1].append(f'{x:.1f},{y:.1f}')
-    lines = ''.join(f'<polyline points="{" ".join(segment)}" fill="none" stroke="#5F0080" stroke-width="2.8"/>' for segment in segments if len(segment) > 1)
+        segments[-1].append((x, y))
+    lines = ''.join(f'<path d="{monotone_path(segment)}" fill="none" stroke="#5F0080" stroke-width="2.8" stroke-linejoin="round"/>' for segment in segments if len(segment) > 1)
     endpoint = f'<circle cx="{last[0]:.1f}" cy="{last[1]:.1f}" r="4" fill="#5F0080"/>' if last else ''
     return f'<figure><svg viewBox="0 0 350 195"><title>{escape(METRIC_LABELS[metric])}의 명상 시간 중 변화</title><rect x="{left}" y="{top}" width="{half_width}" height="{bottom - top}" fill="#f3eff7"/><rect x="{mid}" y="{top}" width="{half_width}" height="{bottom - top}" fill="#efe6f6"/><path d="M{mid} {top}V{bottom}" stroke="#c9bcd8" stroke-dasharray="3 5"/>{lines}{endpoint}<g fill="#63566B" font-size="10"><text x="{left - 6}" y="{top + 9}" text-anchor="end">{_axis_label(high)}{unit}</text><text x="{left - 6}" y="{bottom - 3}" text-anchor="end">{_axis_label(low)}{unit}</text></g><g fill="#63566B" font-size="11"><text x="{left}" y="181">시작</text><text x="{mid}" y="181" text-anchor="middle">{duration / 2:g}분</text><text x="{right}" y="181" text-anchor="end">{duration:g}분</text></g></svg><figcaption>명상 시간 중 {METRIC_LABELS[metric]} 흐름</figcaption></figure>'
 
