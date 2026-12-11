@@ -224,9 +224,9 @@ def test_v1_모듈은_수정되지_않았다():
     # alembic 은 다른 SDD가 마이그레이션을 계속 추가하므로 검사 대상에서 뺀다(v2 자체는 마이그레이션 없음).
     # 이번 용어 변경을 승인한 파일만 새 기준으로 고정하고, 나머지는 기존 기준을 유지한다.
     approved = {
-        "backend/app/services/member_report_builder.py": "e0218ed77f5c6ae2e69f54cf48b6ab4ebdededf1",
-        "backend/app/services/member_report_wording.py": "d7b3fdfbe85bcecf2bc9255a4eda4f34f2654217",
-        "backend/app/schemas/member_report.py": "08121526cc9d31ca266832c9c64a3e7d76ed7a40",
+        "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
+        "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
+        "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
     }
     for path in [f"backend/app/services/{m}.py" for m in v1] + ["backend/app/schemas/member_report.py"]:
         expected = approved.get(path) or subprocess.check_output(["git", "rev-parse", f"b1415cf6:{path}"], cwd=ROOT, text=True).strip()

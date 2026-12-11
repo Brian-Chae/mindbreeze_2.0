@@ -18,7 +18,7 @@ import re
 from typing import Any, Mapping, Optional
 
 from app.services import member_report_narrative as narr
-from app.core.report_terms import RMSSD_NAME
+from app.core.report_terms import HRV_NAME
 from app.services.member_report_metrics import _DIRECTION_THRESHOLD
 from app.services.report_narrative import direction_for_change as _base_direction
 
@@ -240,7 +240,7 @@ def _interpretation(key: str, body: Mapping[str, Any], rel: Optional[Mapping[str
     raise KeyError(key)
 
 
-_SHORT_LABEL = {"motion": "움직임", "heart_rate": "심박", "rmssd": RMSSD_NAME, "lf_hf": "LF/HF", "focus": "집중도",
+_SHORT_LABEL = {"motion": "움직임", "heart_rate": "심박", "rmssd": HRV_NAME['rmssd'], "lf_hf": "LF/HF", "focus": "집중도",
                 "relaxation": "이완도", "emotional_balance": "감정 균형도"}
 _SHORT_UNIT = {"motion": "(가속도 크기)", "heart_rate": "회/분", "rmssd": "ms"}
 
@@ -287,7 +287,7 @@ def _apply_metric(key: str, body: dict[str, Any], rel: Optional[Mapping[str, Any
 
 # ── 히어로 ───────────────────────────────────────────────────────
 _ORDER = ("motion", "heart_rate", "rmssd", "lf_hf", "focus", "relaxation", "emotional_balance", "aperiodic")
-_OTHER_LABEL = {"motion": "움직임", "heart_rate": "심박", "rmssd": RMSSD_NAME, "relaxation": "이완도",
+_OTHER_LABEL = {"motion": "움직임", "heart_rate": "심박", "rmssd": HRV_NAME['rmssd'], "relaxation": "이완도",
                 "emotional_balance": "감정 균형도", "focus": "집중도", "aperiodic": "뇌파 1/f 기울기"}
 _OTHER_UNIT = {"rmssd": "ms", "heart_rate": "회/분"}
 _CAUTION = ("별도 사전 측정이 아닌 수업 안의 구간 중앙값 비교예요.\n"

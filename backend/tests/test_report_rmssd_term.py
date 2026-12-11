@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.core.report_terms import RMSSD_NAME, RMSSD_TOPIC, strip_official_terms
+from app.core.report_terms import HRV_NAME, strip_official_terms
 from app.schemas import member_report as s1
 from app.schemas import member_report_v2 as s2
 from app.services import member_report_book as book
@@ -14,46 +14,55 @@ OLD = "심장 리듬의 여유"
 
 
 def test_공식_표시명과_조사():
-    assert RMSSD_NAME == "심장의 불규칙성(RMSSD)"
-    assert RMSSD_TOPIC == RMSSD_NAME + " 지표는"
+    assert HRV_NAME['rmssd'] == "심박 변이도(RMSSD)"
+    assert HRV_NAME['sdnn'] == "심박 변이도(SDNN)"
 
 
 def test_v1_표시명이_상수를_쓴다():
-    assert b1._TITLES["rmssd"][0] == RMSSD_NAME
-    assert RMSSD_NAME in b1._EYEBROW["rmssd"]
-    assert b1._SHORT_UNIT_LABEL["rmssd"] == RMSSD_NAME
-    assert w1._SHORT_LABEL["rmssd"] == RMSSD_NAME
-    assert w1._OTHER_LABEL["rmssd"] == RMSSD_NAME
-    assert book._SERIES_NAME["rmssd"] == RMSSD_NAME
-    assert dict(s1._BODY_ORDER)["rmssd"] == RMSSD_NAME
+    assert b1._TITLES["rmssd"][0] == HRV_NAME['rmssd']
+    assert HRV_NAME['rmssd'] in b1._EYEBROW["rmssd"]
+    assert b1._SHORT_UNIT_LABEL["rmssd"] == HRV_NAME['rmssd']
+    assert w1._SHORT_LABEL["rmssd"] == HRV_NAME['rmssd']
+    assert w1._OTHER_LABEL["rmssd"] == HRV_NAME['rmssd']
+    assert book._SERIES_NAME["rmssd"] == HRV_NAME['rmssd']
+    assert dict(s1._BODY_ORDER)["rmssd"] == HRV_NAME['rmssd']
 
 
 def test_v2_표시명이_상수를_쓴다():
-    assert w2.TITLE["rmssd"] == RMSSD_NAME
-    assert w2.quiet_item_pct("rmssd", 10.0)["title"] == RMSSD_NAME
-    assert dict(s2._BODY_ORDER)["rmssd"] == RMSSD_NAME
-    assert RMSSD_NAME in w2.METHOD_FOOTNOTE
+    assert w2.TITLE["rmssd"] == HRV_NAME['rmssd']
+    assert w2.quiet_item_pct("rmssd", 10.0)["title"] == HRV_NAME['rmssd']
+    assert dict(s2._BODY_ORDER)["rmssd"] == HRV_NAME['rmssd']
+    assert HRV_NAME['rmssd'] in w2.METHOD_FOOTNOTE
     assert OLD not in w2.METHOD_FOOTNOTE
 
 
 def test_v2_문장_조사():
-    assert w2.change_sentence("rmssd", "pct", "down", pct=-22.3) == f"{RMSSD_NAME} 지표가 22.3% 줄었어요."
-    assert w2.change_sentence("rmssd", "pct", "stable") == f"{RMSSD_TOPIC} 처음과 마지막이 비슷했어요."
+    assert w2.change_sentence("rmssd", "pct", "down", pct=-22.3) == f"{HRV_NAME['rmssd']} 지표가 22.3% 줄었어요."
+    assert w2.change_sentence("rmssd", "pct", "stable") == f"{HRV_NAME['rmssd']} 지표는 처음과 마지막이 비슷했어요."
 
 
 def test_SDNN_표시명과_섞이지_않는다():
     item = w2.quiet_item_pct("sdnn", 5.0)
+    assert item["title"] == HRV_NAME['sdnn']
     assert "RMSSD" not in item["title"] + item["body"]
-    assert item["title"].startswith(OLD)  # SDNN 쪽 이름은 이번 변경 대상 아님
-    assert "SDNN" in w2.METHOD_FOOTNOTE
+    assert HRV_NAME['rmssd'] != HRV_NAME['sdnn']
+    assert HRV_NAME['sdnn'] in w2.METHOD_FOOTNOTE and OLD not in item["title"]
+
+
+def test_v1_SDNN_scale_표_요약이_상수를_쓴다():
+    assert b1._REF_SCALES["sdnn"]["title"] == f"{HRV_NAME['sdnn']} ms"
+    assert b1._REF_SCALES["rmssd"]["title"] == f"{HRV_NAME['rmssd']} ms"
 
 
 def test_약어_금지_예외는_공식_표시명에_한정():
-    assert "RMSSD" not in strip_official_terms(f"{RMSSD_NAME}가 10% 줄었어요.")
+    assert "RMSSD" not in strip_official_terms(f"{HRV_NAME['rmssd']}가 10% 줄었어요.")
     assert "RMSSD" in strip_official_terms("RMSSD가 줄었어요.")
-    assert "SDNN" in strip_official_terms(f"{RMSSD_NAME} SDNN")
+    assert "SDNN" in strip_official_terms(f"{HRV_NAME['rmssd']} SDNN")
+    assert "SDNN" not in strip_official_terms(f"{HRV_NAME['sdnn']}가 10% 줄었어요.")
+    assert "SDNN" in strip_official_terms("SDNN이 줄었어요.")
 
-def test_공식_명칭_밖의_불규칙은_여전히_차단한다():
-    w2.clean_check({"title": RMSSD_NAME})
+
+def test_불규칙은_여전히_차단한다():
+    w2.clean_check({"title": HRV_NAME['rmssd']})
     with pytest.raises(ValueError, match="불규칙"):
-        w2.clean_check({"title": RMSSD_NAME, "body": "불규칙 박동"})
+        w2.clean_check({"title": HRV_NAME['rmssd'], "body": "불규칙 박동"})

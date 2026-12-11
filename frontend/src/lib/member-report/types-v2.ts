@@ -1,3 +1,5 @@
+import { hrvLabel } from './hrv-label';
+
 /**
  * SDD-328 T0 — 회원 개인 명상 리포트 v2(범용·실측 기반·쉬운 말) 데이터 계약 (FE 사본).
  * BE 정본: backend/app/schemas/member_report_v2.py. 골든 픽스처: ./__fixtures__/v2/*.json (BE tests/fixtures/member_report_v2 와 동일 바이트).
@@ -10,7 +12,7 @@
  * - 그룹 유효 인원 < MIN_GROUP_N → 그 분의 mean·sd = null (선·띠 끊김). 전체가 숨김이면 group=null + group_hidden_reason='min_n'
  * - 시계열 결측 분 → 배열 원소 null
  * - 10분 미만 측정(short_measure) → first_window·last_window·change 없음
- * 공식 RMSSD 표시명을 제외하고 큰 글씨에는 전문 용어(SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않는다. 원어는 footnote 필드에만 허용.
+ * 공식 심박 변이도 표시명을 제외하고 큰 글씨에는 전문 용어(SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않는다. 원어는 footnote 필드에만 허용.
  * 키 이름은 서버 JSON 그대로(snake_case).
  */
 
@@ -194,7 +196,7 @@ export function expectedBookPagesV2(report: MemberReportV2): BookPageMapV2 {
   ];
   const bodyOrder: [PageKeyV2, string][] = [
     ['journey', '몸의 변화 · 수업 여정'], ['motion', '몸이 움직인 정도'], ['quiet5', '가장 편안했던 5분'],
-    ['heart_rate', '1분 동안 뛴 횟수'], ['rmssd', report.metrics.rmssd?.title.trim() || 'RMSSD'], ['lf_hf', '긴장과 휴식의 균형'],
+    ['heart_rate', '1분 동안 뛴 횟수'], ['rmssd', report.metrics.rmssd?.title.trim() || hrvLabel('rmssd')], ['lf_hf', '긴장과 휴식의 균형'],
   ];
   const body = bodyOrder.filter(([k]) => pagePresent(report, k));
   const mind = MIND_ORDER.filter(([k]) => pagePresent(report, k));

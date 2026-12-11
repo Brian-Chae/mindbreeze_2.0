@@ -1,23 +1,28 @@
-# 회원 리포트 RMSSD 표시명
+# 회원 리포트 심박 변이도 표시명 — 확정
 
-## 변경과 적용 범위
-- 원인: 지표명과 목차 이름을 서버 v1·v2 생성기/스키마 및 웹 목차에서 각각 정의했다. 변경 전 위치·분류는 `verify.md`, 파일별 검색 줄은 `inventory.md` 참조.
-- 신규 생성물의 기본 이름은 `backend/app/core/report_terms.py:9`의 `RMSSD_NAME` 한 줄이다. 웹 목차와 PDF는 저장된 지표 제목을 우선한다. v2 금칙어 검사에서는 완전한 공식 이름만 제외하고, 별도의 ‘불규칙’이나 점수·위험 표현은 계속 검사한다. 수치·방향 판정·해석 문장은 변경하지 않았다.
-- 심박수·LF/HF도 속한 ‘심장 리듬·자율신경’ 장 분류, SDNN의 ‘전체 흐름’, 설명 안의 원어와 구형 요약의 약어 순화 규칙은 유지했다. 이 위치를 일괄 치환하면 다른 지표까지 RMSSD로 잘못 표시된다.
-- **기존 리포트는 치환하지 않는다.** `backend/app/tasks/report_task.py:800–815`는 생성 시 `content['member_report']`를 저장하고 재생성 실패 시 이전 내용을 이월한다. `backend/app/api/v1/me_reports.py:107–137`은 저장 JSON을 반환하거나 같은 JSON으로 책자를 만든다. 기존 PDF 파일과 저장 문구는 변경하지 않는다. 서버 DB 조회·백필 없음.
+신규 리포트는 실제 산출 키를 이용해 `심박 변이도(RMSSD)` 또는 `심박 변이도(SDNN)`를 표시한다. 백엔드 단일 매핑은 `backend/app/core/report_terms.py:3`. 웹·PDF는 서버 저장 제목을 우선하며, 웹 목차에서 제목이 비어 있을 때만 `frontend/src/lib/member-report/hrv-label.ts`를 사용한다. 공식 표시명 전체만 전문용어 검사에서 제외하며 약어 단독 예외는 없다. 계산, 수치, 방향·해석 의미, 결측 처리에는 변경이 없고 점수도 추가하지 않았다.
 
-## 검증
-- 메인 체크아웃 `backend/venv/bin/python -m pytest -q -rs tests/test_report_rmssd_term.py tests/test_member_report_{builder,contract,wording,book,v2_builder,v2_contract,v2_core}.py`: **171 통과**, PyMuPDF 미설치로 v1 PDF 테스트 모듈 하나 수집 생략. macOS에서 `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` 사용.
-- 별도 WeasyPrint 생성 → pypdf 본문 추출: v1·v2 각각 변경 전/후 **4개 PDF 모두 18쪽**. 기존 fixture에서 새 이름 0회, 신규에서 각각 5회·6회.
-- `npx --no-install vitest run tests/member-report`: **7파일 88개 통과**. `npx --no-install tsc -b --noEmit` 성공. 기존 `frontend/node_modules`가 실제 디렉터리라 링크 생성·삭제하지 않음.
-- 로컬 Chrome + v2 bodycare 예시: 가로 390/768/1194/1440px 모두 새 이름 6회, 가로 넘침 0px. dev 로그인·실데이터·다운로드 전송은 검증 대상 아님.
-- 병렬 카드와 겹칠 수 있는 파일: 회원 리포트 책자 렌더러, v1/v2 생성기·문구, 프런트 `lib/member-report/types*.ts` 및 샘플 JSON. 다운로드·그래프 컴포넌트는 미수정.
+## 어느 값이 실제로 쓰이나
 
-## 결정 필요
-- ‘불규칙성’을 위험·부정맥의 징후로 읽을 수 있다. 설명하려는 것은 인접한 박동 간격의 변화 크기다. 대표님 제안을 기본값으로 유지하되 대안은 **‘심장 박동의 변화 폭(RMSSD)’**, **‘심장 리듬의 여유(RMSSD)’**. 운영 표시명은 공통 상수 한 줄로 변경 가능하며 예시 JSON과 기대값은 그때 동기화한다.
-- v2 설명의 ‘몸이 쉬는 흐름과 함께 나타날 수 있어요’, 감소를 요약의 주의 문장에 묶는 구성, v1의 상승 방향 분류는 좋다/나쁘다로 오독할 여지가 있다. 이번 변경은 명칭만 다루며, 해석 수정은 별도 결정이다. 새 점수·종합점수는 추가하지 않았다.
+|회원 리포트 위치|표시하는 값|코드 근거|
+|---|---|---|
+|v1 개별 지표 쪽·그래프|RMSSD. SDNN으로 대체하지 않는다.|`member_report_builder.py:91,99`, `member_report_metrics.py:54–67`에서 윈도우 값을 독립 키로 매핑|
+|v1 안정된 5분 척도·요약|선택한 창에 유효한 RMSSD·SDNN 값을 각각 ms로 표시한다.|`member_report_builder.py:141–151,559–573,659–662`|
+|v2 개별 쪽·비교 그래프|RMSSD의 첫 5분 기준 상대 변화. SDNN은 별도 본문 지표 쪽이 아니다.|`member_report_v2_builder.py:199–235,338`|
+|v2 가장 편안했던 5분|같은 구간에서 RMSSD와 SDNN의 상대 변화를 **각자 자기 기준값**으로 계산해 따로 표시한다. 산출 불가 항목은 수치를 만들어 넣지 않는다.|`member_report_v2_builder.py:362–373`, `member_report_v2_wording.py:225–230`|
 
-## dev 재확인 시나리오
-1. 신규 측정 리포트 웹·태블릿에서 목차·요약·RMSSD 카드·방법 각주를 확인하고 SDNN 카드와 구분한다.
-2. 같은 리포트 PDF를 열어 화면과 표시명이 일치하고 잘리거나 겹치지 않는지 확인한다.
-3. 변경 전 리포트를 재생성하지 않고 다시 열어 웹·PDF 모두 이전 문구가 유지되는지 확인한다.
+**기존 리포트는 저장 당시 문구를 유지한다.** `backend/app/tasks/report_task.py:800–815`는 생성 성공 시 JSON을 저장하고 실패하면 이전 기록을 이월한다. `backend/app/api/v1/me_reports.py:107–137`은 이 JSON을 반환하거나 그대로 책자를 렌더한다. 과거 기록을 읽을 때의 문자열 치환, DB 조회·백필, 기존 PDF 재작성은 하지 않았다.
+
+## 검증 결과
+
+- 메인 체크아웃 backend/venv의 Python, `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`: 관련 pytest 207개 통과. 기본 환경에서 수집이 생략되었던 v1 PDF 모듈은 임시 위치에 PyMuPDF를 설치해 37개 추가 통과(총 244개).
+- 프런트 `npx --no-install vitest run tests/member-report` 7파일 91개 통과, `npx --no-install tsc -b` 성공. 백엔드·프런트 샘플 JSON 동일성 계약 및 저장 제목 우선·빈 제목 대체 경로 포함.
+- v1·v2 각 변경 전/후 JSON으로 PDF 4개를 실제 생성·텍스트 추출. 모두 18쪽. 새 표시명(RMSSD/SDNN 각각)은 과거본 0/0회, 신규 v1 5/3회, 신규 v2 6/2회.
+- 로컬 Chrome 실제 v2 화면: `captures/hrv-{390,768,1194,1440}.png`. 네 폭 모두 한 화면에 두 제목이 함께 보였고 가로 넘침 0px. 기존 측정값과 해석 본문은 유지했다.
+- 이전 공식 이름 및 단일 RMSSD 전용 심볼은 앱·테스트·fixture에서 grep 0건. 개발 서버·실기기·실계정은 미검증. PDF 전송/다운로드 기능은 별도 카드 범위다.
+
+## 남은 위험 / dev 재확인
+
+1. 저장 문구 보존으로 과거·신규 리포트를 나란히 열면 이름이 다르다. 재생성하지 않은 과거본의 웹·PDF로 재확인한다.
+2. 미착용·결측·짧은 측정에서는 두 수치를 항상 볼 수 있는 것이 아니다. 신규 실측 리포트에서 있는 지표만 자기 약어와 단위로 표시하는지 본다.
+3. 표시명만 바뀌었다. 증가·감소를 좋고 나쁨으로 해석하는 문제는 별도이며, 실제 태블릿·휴대폰의 PDF 뷰어에서 줄바꿈도 재확인한다.

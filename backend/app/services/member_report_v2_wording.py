@@ -1,19 +1,19 @@
 """SDD-328 B2 — 회원 리포트 v2 문장 틀(규칙 기반, AI 호출 없음, 결정적 출력).
 
-용어 대응(spec §3.2): 공식 RMSSD 표시명을 제외하고 큰 글씨에는 전문 용어(SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않고 원어는 각주(`footnote`)에만 둔다.
+용어 대응(spec §3.2): 공식 RMSSD·SDNN 표시명을 제외하고 큰 글씨에는 전문 용어(SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않고 원어는 각주(`footnote`)에만 둔다.
 시안 `build.py` 의 문장을 규칙으로 옮긴 것이며, 금지어 검사는 v1 `assert_report_clean` 을 재사용한다.
 """
 
 from __future__ import annotations
 
-from app.core.report_terms import RMSSD_NAME, RMSSD_TOPIC, strip_official_terms
+from app.core.report_terms import HRV_NAME, strip_official_terms
 
 from typing import Optional
 
 from app.services.member_report_wording import assert_report_clean, find_violations  # noqa: F401  (재사용)
 
 TITLE = {
-    "motion": "몸이 움직인 정도", "heart_rate": "1분 동안 뛴 횟수", "rmssd": RMSSD_NAME,
+    "motion": "몸이 움직인 정도", "heart_rate": "1분 동안 뛴 횟수", "rmssd": HRV_NAME['rmssd'],
     "lf_hf": "긴장과 휴식의 균형", "focus": "집중도", "relaxation": "이완도", "emotional_balance": "감정 균형도",
     "aperiodic": "뇌파 1/f 기울기",
 }
@@ -97,7 +97,7 @@ def change_sentence(key: str, kind: str, direction: str, delta: Optional[float] 
         verb = {"down": "낮아졌어요.", "up": "높아졌어요.", "stable": "비슷했어요."}[direction]
         return "수업 뒤로 갈수록 리듬의 흐름이 " + verb
     if direction == "stable":
-        topic = RMSSD_TOPIC if key == "rmssd" else f"{name}는"
+        topic = f"{name} 지표는" if key == "rmssd" else f"{name}는"
         return f"{topic} 처음과 마지막이 비슷했어요."
     if kind == "pct":
         return f"{name}{josa} {abs(pct or 0):.1f}% {'늘었어요' if direction == 'up' else '줄었어요'}."
@@ -222,7 +222,7 @@ def quiet_item_hr(hr_median: float, delta: Optional[float]) -> dict:
 
 
 def quiet_item_pct(key: str, pct: float) -> dict:
-    title = RMSSD_NAME if key == "rmssd" else "심장 리듬의 여유 · 전체 흐름"
+    title = HRV_NAME[key]
     body = ("처음 5분과 비교한 변화예요. 박동 사이 간격이 자연스럽게 달라지는 흐름을 살펴봐요." if key == "rmssd"
             else "처음 5분과 비교한 변화예요. 수업 중 박동 간격이 전체적으로 얼마나 다양했는지 살펴봐요.")
     word = "증가" if pct > 0 else "감소"
@@ -255,7 +255,7 @@ def method_body(first_label: Optional[str], last_label: Optional[str]) -> str:
             "제공된 유효 기록만 사용하며 빈 분은 보간하지 않아요.")
 
 
-METHOD_FOOTNOTE = (RMSSD_NAME + " 및 SDNN은 상대 변화만 표시했어요. LF/HF는 절대값·참고 범위·그룹 비교를 생략했어요. "
+METHOD_FOOTNOTE = (HRV_NAME['rmssd'] + "와 " + HRV_NAME['sdnn'] + "은 상대 변화만 표시했어요. LF/HF는 절대값·참고 범위·그룹 비교를 생략했어요. "
                    "계산 근거는 각주에 남겼어요.")
 
 

@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from app.core.report_terms import RMSSD_NAME
+from app.core.report_terms import HRV_NAME
 
 from typing import Literal, Optional
 
@@ -450,7 +450,7 @@ class BookPageMap(_Strict):
 
 _BODY_ORDER: list[tuple[PageKey, str]] = [
     ("journey", "몸의 변화 · 수업 여정"), ("motion", "몸의 움직임"), ("stable5", "안정된 5분"),
-    ("heart_rate", "심박수"), ("rmssd", RMSSD_NAME), ("lf_hf", "LF/HF 흐름"),
+    ("heart_rate", "심박수"), ("rmssd", HRV_NAME['rmssd']), ("lf_hf", "LF/HF 흐름"),
 ]
 _MIND_ORDER: list[tuple[PageKey, str]] = [
     ("focus", "마음의 변화 · 집중도"), ("relaxation", "이완도"),

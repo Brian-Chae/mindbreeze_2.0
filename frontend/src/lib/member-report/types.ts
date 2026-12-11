@@ -1,3 +1,5 @@
+import { hrvLabel } from './hrv-label';
+
 /**
  * SDD-327 T0 — 회원 개인 명상 리포트(v11) 데이터 계약 (FE 사본).
  * BE 정본: backend/app/schemas/member_report.py. 골든 픽스처: ./__fixtures__/*.json (BE tests/fixtures 와 동일 바이트).
@@ -170,7 +172,7 @@ export function expectedBookPages(report: MemberReport): BookPageMap {
   ];
   const bodyOrder: [PageKey, string][] = [
     ['journey', '몸의 변화 · 수업 여정'], ['motion', '몸의 움직임'], ['stable5', '안정된 5분'],
-    ['heart_rate', '심박수'], ['rmssd', report.metrics.rmssd?.title.trim() || 'RMSSD'], ['lf_hf', 'LF/HF 흐름'],
+    ['heart_rate', '심박수'], ['rmssd', report.metrics.rmssd?.title.trim() || hrvLabel('rmssd')], ['lf_hf', 'LF/HF 흐름'],
   ];
   const body = bodyOrder.filter(([k]) => pagePresent(report, k));
   const mind = MIND_ORDER.filter(([k]) => pagePresent(report, k));
