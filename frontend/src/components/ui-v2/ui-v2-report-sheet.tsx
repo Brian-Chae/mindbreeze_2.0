@@ -1,6 +1,7 @@
 // SDD-318 — 리포트 상세 시트(D안). 기존 dialog 동작(포커스 제한·ESC·뒤로 포커스 복원·배경 스크롤 차단)을 유지한다.
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ReportGuide } from '../reports/report-guide';
 import { usePullToDismiss } from '../../hooks/use-pull-to-dismiss';
 import { UiV2ReportBody } from './ui-v2-report-body';
 import { buildReportCover } from './ui-v2-report-copy';
@@ -80,7 +81,7 @@ export function UiV2ReportSheet({ reportId, onClose, onReportChange }: { reportI
             {isReportDelayed(report) && <p className="u2-muted" style={{ fontSize: 13 }}>{REPORT_IN_REVIEW_DELAYED_NOTICE}</p>}
           </div>
         )}
-        {!loading && report && !inReview && <div className="u2-sheet"><UiV2ReportBody report={report} onClose={onClose} showRail ownerActions /></div>}
+        {!loading && report && !inReview && <div className="u2-sheet"><ReportGuide audience="member" /><UiV2ReportBody report={report} onClose={onClose} showRail ownerActions /></div>}
         {!loading && report && !inReview && <div className="u2-gap"><PastReportsCompare current={report} /></div>}
       </div>
     </dialog>,

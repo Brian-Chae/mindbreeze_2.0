@@ -1,7 +1,7 @@
 // 몸·마음 서사형 리포트 샘플 — codex 디자인 정본(NarrativeSections) 재사용
 // 샘플 timeline → 규칙 기반 서사 → index.html 디자인으로 렌더링
 
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import AppShell from '../../components/layout/AppShell';
@@ -10,6 +10,8 @@ import {
   resolveDisplayNarrative,
   type TimelineLikePoint,
 } from '../../lib/report/resolve-narrative';
+
+const GuideSample = lazy(() => import('../../components/reports/report-guide-sample'));
 
 /** 샘플 mock timeline — 6지표 · 5시점 (0~20분) */
 const SAMPLE_TIMELINE: TimelineLikePoint[] = [
@@ -56,10 +58,10 @@ export function ReportSampleModal({ onClose }: { onClose: () => void }) {
   return createPortal(
     <dialog ref={dialogRef} className="report-sample-modal" aria-labelledby="sample-report-title" onCancel={onClose}>
       <div className="report-sample-toolbar">
-        <h2 id="sample-report-title">샘플 리포트 · 예시 데이터</h2>
+        <h2 id="sample-report-title"><span className="rounded-full bg-purple-100 px-2 py-1 text-sm text-purple-800">샘플</span> 회원 리포트 · 가상 기록</h2>
         <button type="button" onClick={onClose} autoFocus aria-label="샘플 리포트 닫기">닫기 <span aria-hidden="true">×</span></button>
       </div>
-      <div className="report-sample-scroll"><SampleReportContent /></div>
+      <div className="report-sample-scroll"><Suspense fallback={<p role="status">샘플을 여는 중…</p>}><GuideSample /></Suspense></div>
     </dialog>, document.body,
   );
 }

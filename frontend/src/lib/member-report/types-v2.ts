@@ -176,6 +176,7 @@ export interface BookPageV2 { page: number; key: PageKeyV2; title: string }
 export interface TocEntryV2 { label: string; start: number; end: number }
 export interface BookPageMapV2 { total: number; pages: BookPageV2[]; toc: TocEntryV2[] }
 
+
 const MIND_ORDER: [PageKeyV2, string][] = [
   ['focus', '마음의 변화 · 집중도'], ['relaxation', '이완도'], ['emotional_balance', '감정 균형도'],
   ['aperiodic', '뇌파 1/f 기울기'],
