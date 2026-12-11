@@ -4,6 +4,7 @@ import { WELLNESS_DISCLAIMER } from '../../lib/legal-copy';
 import { useId, type MouseEvent } from 'react';
 import { METRIC_DEFINITIONS, metricChangeInterpretation, metricDirectionGuide, type MetricId, type MetricNarrative } from '../../lib/report/narrative';
 import { chipLabel, type DisplayNarrative, type TimelineLikePoint } from '../../lib/report/resolve-narrative';
+import { smoothRunsPath } from '../../lib/report/smooth-curve';
 import './narrative-sections.css';
 import { resolveBodyScale } from './body-scale';
 
@@ -145,15 +146,13 @@ function TrendLineChart({ metric, timeline, duration }: {
     const bandBottom = BOTTOM - ((range[0] - low) / span) * (BOTTOM - TOP);
     band = { y: bandTop, height: Math.max(0, bandBottom - bandTop) };
   }
-  const segments: string[][] = [[]];
+  // 평활 값은 그대로 두고 점 사이만 오버슈트 없는 곡선으로 잇는다(결측 구간은 끊음).
+  const linePoints = timeline.map((point) => toX(point.min!));
+  const linePath = smoothRunsPath(linePoints, smoothed, toY);
   let endpoint: { x: number; y: number } | null = null;
   timeline.forEach((point, index) => {
     const value = smoothed[index];
-    if (value === null) { segments.push([]); return; }
-    const x = toX(point.min!);
-    const y = toY(value);
-    segments[segments.length - 1].push(`${x.toFixed(1)},${y.toFixed(1)}`);
-    endpoint = { x, y };
+    if (value !== null) endpoint = { x: toX(point.min!), y: toY(value) };
   });
   // 결측 구간은 연결하지 않으며 마지막 유효 측정값에만 끝점을 표시한다.
   const lastPoint = endpoint as { x: number; y: number } | null;
@@ -166,7 +165,7 @@ function TrendLineChart({ metric, timeline, duration }: {
       <rect x={MID} y={TOP} width={(RIGHT - LEFT) / 2} height={BOTTOM - TOP} fill="#efe6f6" />
       <path d={`M${MID} ${TOP}V${BOTTOM}`} stroke="#c9bcd8" strokeDasharray="3 5" />
       {band && <rect x={LEFT} y={band.y} width={RIGHT - LEFT} height={band.height} fill="#e0f5ee" opacity="0.55" />}
-      {segments.filter((segment) => segment.length > 1).map((segment, i) => <polyline key={i} points={segment.join(' ')} fill="none" stroke="#5F0080" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />)}
+      {linePath.includes('C') && <path className="trend-line" d={linePath} fill="none" stroke="#5F0080" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />}
       {lastPoint && <circle cx={lastPoint.x} cy={lastPoint.y} r="4" fill="#5F0080" stroke="white" strokeWidth="2" />}
       <g fill="#6b6570" fontSize="10">
         <text x={LEFT - 6} y={TOP + 9} textAnchor="end">{axisLabel(high)}{unit}</text>

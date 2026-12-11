@@ -11,6 +11,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
+import { reportCurve } from '../../lib/report/smooth-curve';
 import type { EegTimelinePoint } from '../../lib/api/report';
 
 interface EegTimelineProps {
@@ -77,7 +78,7 @@ export default function EegTimeline({ data, dense = false }: EegTimelineProps) {
           {CHANNELS.map((ch) => (
             <Line
               key={ch.key}
-              type="monotone"
+              type={reportCurve}
               dataKey={ch.key}
               stroke={ch.stroke}
               strokeWidth={2}
