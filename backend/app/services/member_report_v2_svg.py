@@ -9,6 +9,7 @@ from html import escape
 from typing import Optional, Sequence
 
 from app.schemas.member_report_v2 import SETTLE_MINUTES, DistributionV2, SeriesV2
+from app.services.report_chart_curve import monotone_path, relax_peaks
 
 COLOR_ME = "#24564F"
 COLOR_GROUP = "#817286"
@@ -47,7 +48,8 @@ def _runs(points: Sequence[Optional[tuple[float, float]]]) -> list[list[tuple[fl
 
 
 def _path(pts: Sequence[tuple[float, float]]) -> str:
-    return " ".join(("M" if i == 0 else "L") + f"{_n(x)},{_n(y)}" for i, (x, y) in enumerate(pts))
+    """시계열 연속 구간을 좌표 그대로 지나는 단조 곡선 path 로 만든다."""
+    return monotone_path(pts)
 
 
 def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
@@ -108,7 +110,7 @@ def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
     if mine is not None:
         for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(minutes, mine)]):
             if len(run) >= 2:
-                parts.append(f'<path d="{_path(run)}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" stroke-width="2.3"/>')
+                parts.append(f'<path d="{_path(relax_peaks(run))}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" stroke-width="2.3"/>')
             else:
                 parts.append(f'<circle cx="{_n(run[0][0])}" cy="{_n(run[0][1])}" r="1.8" fill="{COLOR_ME}"/>')
     ticks = sorted({first_m, minutes[n // 4] if n else first_m, minutes[n // 2] if n else first_m,

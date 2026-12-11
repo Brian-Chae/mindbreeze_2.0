@@ -25,6 +25,7 @@ from app.schemas.member_report import (
     MetricSection,
     expected_book_pages,
 )
+from app.services.report_chart_curve import monotone_path
 from app.services.member_report_svg import (
     BAND_COLORS_JOURNEY,
     distribution_svg,
@@ -367,14 +368,14 @@ def _group_chart_svg(c) -> str:
     def py(v: float) -> float:
         return y1 - (v - c.axis_min) / rng * (y1 - y0)
 
-    runs: list[list[str]] = [[]]
+    runs: list[list[tuple[float, float]]] = [[]]
     for i, v in enumerate(vals):
         if v is None:
             if runs[-1]:
                 runs.append([])
         else:
-            runs[-1].append(f"{px(i):.1f},{py(v):.1f}")
-    lines = "".join(f'<polyline fill="none" stroke="#5B8C7A" stroke-width="2" points="{" ".join(r)}"/>'
+            runs[-1].append((px(i), py(v)))
+    lines = "".join(f'<path fill="none" stroke="#5B8C7A" stroke-width="2" stroke-linejoin="round" d="{monotone_path(r)}"/>'
                     for r in runs if len(r) > 1)
     ticks = "".join(
         f'<text x="{px(i):.1f}" y="182" font-size="10" text-anchor="middle" fill="#4D5F57">{c.minutes[i]}분</text>'

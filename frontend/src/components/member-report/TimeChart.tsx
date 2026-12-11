@@ -1,6 +1,7 @@
 // 지표 시간 그래프 (SVG) — 전/후 구간 강조, 그룹 띠, 나의 매분 값(결측 분은 선을 끊음)
 import type { GroupBand, MetricSeries, Segment, SegmentValue } from '../../lib/member-report/types';
-import { scaleLinear, splitRuns, splitRunsPair, type ChartBox } from './format';
+import { scaleLinear, type ChartBox } from './format';
+import { smoothBandPath, smoothRunsPath } from '../../lib/report/smooth-curve';
 
 const BOX: ChartBox = { w: 640, h: 220, l: 44, r: 14, t: 14, b: 28 };
 
@@ -9,28 +10,6 @@ interface Props {
   segments: Segment[];
   mySegments: SegmentValue[];
   title: string;
-}
-
-function areaPath(
-  xs: number[], lo: (number | null)[], hi: (number | null)[], y: (v: number) => number,
-): string {
-  return splitRunsPair(lo, hi).map(({ start, end }) => {
-    const top: string[] = [];
-    const bottom: string[] = [];
-    for (let i = start; i <= end; i += 1) {
-      top.push(`${xs[i].toFixed(1)},${y(hi[i] as number).toFixed(1)}`);
-      bottom.unshift(`${xs[i].toFixed(1)},${y(lo[i] as number).toFixed(1)}`);
-    }
-    return `M${top.join('L')}L${bottom.join('L')}Z`;
-  }).join('');
-}
-
-function linePath(xs: number[], vals: (number | null)[], y: (v: number) => number): string {
-  return splitRuns(vals).map(({ start, end }) => {
-    const pts: string[] = [];
-    for (let i = start; i <= end; i += 1) pts.push(`${xs[i].toFixed(1)},${y(vals[i] as number).toFixed(1)}`);
-    return `M${pts.join('L')}`;
-  }).join('');
 }
 
 export default function TimeChart({ series, segments: segmentsIn, mySegments, title }: Props) {
@@ -87,9 +66,9 @@ export default function TimeChart({ series, segments: segmentsIn, mySegments, ti
       ))}
       {band && (
         <g>
-          <path d={areaPath(xs, band.p10, band.p90, y)} className="mr-band-outer" />
-          <path d={areaPath(xs, band.p25, band.p75, y)} className="mr-band-inner" />
-          <path d={linePath(xs, band.p50, y)} className="mr-band-mid" />
+          <path d={smoothBandPath(xs, band.p10, band.p90, y)} className="mr-band-outer" />
+          <path d={smoothBandPath(xs, band.p25, band.p75, y)} className="mr-band-inner" />
+          <path d={smoothRunsPath(xs, band.p50, y)} className="mr-band-mid" />
         </g>
       )}
       {!useNorm && mySegments.map((s) => {
@@ -102,7 +81,7 @@ export default function TimeChart({ series, segments: segmentsIn, mySegments, ti
           />
         );
       })}
-      <path d={linePath(xs, mine, y)} className="mr-line" />
+      <path d={smoothRunsPath(xs, mine, y, undefined, true)} className="mr-line" />
     </svg>
   );
 }

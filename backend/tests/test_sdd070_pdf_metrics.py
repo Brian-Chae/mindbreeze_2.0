@@ -17,7 +17,7 @@ def test_pdf_contains_web_cards_and_chips():
     html = render_report_html({"content": measured_content()})
     for text in ("회/분", "밀리초", "명상 전체 평균", "전반", "후반", "15", "20",
                  "명상 시작(전반) 평균 대비 마무리(후반) 평균", "1분 동안 숨을 쉬는 횟수예요.",
-                 "journey-summary", "metric-card", "polyline", "1.5분", "3분"):
+                 "journey-summary", "metric-card", 'stroke="#5F0080"', "1.5분", "3분"):
         assert text in html
 
 
@@ -65,9 +65,9 @@ def test_timeline_gaps_hrv_alias_and_no_score_fabrication():
     assert body[2]['deltaLabel'] == '8밀리초'
     timeline[1]['hrv'] = None
     svg = trend_svg('hrv', timeline)
-    assert svg.count('<polyline') == 1
-    # 결측(min=1) 앞의 min=0 지점은 연결하지 않는다 — 플롯 왼쪽 시작 x(48)가 polyline에 없어야 한다.
-    assert '48.0,' not in svg.split('<polyline')[1].split('/>')[0]
+    assert svg.count('stroke="#5F0080" stroke-width="2.8"') == 1
+    # 결측(min=1) 앞의 min=0 지점은 연결하지 않는다 — 플롯 왼쪽 시작 x(48)가 곡선 path에 없어야 한다.
+    assert '48.0,' not in svg.split('<path d="M')[2].split('/>')[0]
     content['eeg']['timeline'] = []
     content['eeg']['metrics'] = {'focus': 99, 'relaxation': 99, 'stress': 0}
     _, body, mind, _ = resolve_pdf_narrative(content)
