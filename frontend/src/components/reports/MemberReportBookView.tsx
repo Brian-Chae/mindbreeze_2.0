@@ -5,6 +5,7 @@ import { ReportShareEntry } from '../report-share';
 import { buttonClass } from '../ui';
 import { MemberReportViewV2 } from '../member-report-v2';
 import { getMyBookPdf, BOOK_PDF_FILENAME, isMemberReportV2, type AnyMemberReport } from '../../lib/api/member-report';
+import { isIosWeb, openIosPdf } from '../../lib/report/ios-pdf';
 import { savePdfBlob } from '../../lib/native/save-pdf';
 import { buildNativeShareHandler } from '../../lib/native/share-report';
 
@@ -23,9 +24,12 @@ export default function MemberReportBookView({ report, reportId }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await savePdfBlob(await getMyBookPdf(reportId), BOOK_PDF_FILENAME, '명상 기록 책 저장');
+      const load = () => getMyBookPdf(reportId);
+      if (isIosWeb()) await openIosPdf(load, BOOK_PDF_FILENAME);
+      else await savePdfBlob(await load(), BOOK_PDF_FILENAME, '명상 기록 책 저장');
     } catch {
-      setError('책 PDF를 받지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      setError(isIosWeb() ? '책 PDF를 받지 못했습니다. Safari에서 팝업을 허용한 뒤 다시 시도해 주세요.'
+        : '책 PDF를 받지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }
