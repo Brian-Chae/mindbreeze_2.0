@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from app.core.report_terms import strip_official_terms
 from app.schemas.member_report_v2 import (
     MIN_GROUP_N,
     MemberReportV2,
@@ -66,7 +67,7 @@ def test_FE_JSON_Schema_사본이_pydantic과_일치한다():
 def test_금지어가_없다(name):
     text = json.dumps(load(name), ensure_ascii=False)
     for w in FORBIDDEN:
-        assert w not in text, w
+        assert w not in strip_official_terms(text), w
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -76,7 +77,7 @@ def test_큰_글씨에_전문용어가_없다(name):
         if path[-1] in FOOTNOTE_FIELDS:
             continue
         for w in JARGON:
-            assert w not in s, (path, w)
+            assert w not in strip_official_terms(s), (path, w)  # 약어 예외는 공식 표시명에 한정
 
 
 @pytest.mark.parametrize("name", NAMES)

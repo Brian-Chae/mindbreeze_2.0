@@ -1,29 +1,10 @@
 // SDD-328 F1 — v2 차트: 시간 그래프(안착 회색·평균±SD 띠·평균 점선) / 분포(막대+KDE+평균선)
 import type { DistributionV2, SeriesV2 } from '../../lib/member-report/types-v2';
-import { scaleLinear, splitRuns, splitRunsPair, type ChartBox } from '../member-report/format';
+import { scaleLinear, type ChartBox } from '../member-report/format';
+import { smoothBandPath, smoothRunsPath } from '../../lib/report/smooth-curve';
 
 const WIDE: ChartBox = { w: 640, h: 220, l: 43, r: 10, t: 14, b: 28 };
 const NARROW: ChartBox = { w: 330, h: 220, l: 43, r: 10, t: 14, b: 28 };
-
-function linePath(xs: number[], vals: (number | null)[], y: (v: number) => number): string {
-  return splitRuns(vals).map(({ start, end }) => {
-    const pts: string[] = [];
-    for (let i = start; i <= end; i += 1) pts.push(`${xs[i].toFixed(1)},${y(vals[i] as number).toFixed(1)}`);
-    return `M${pts.join('L')}`;
-  }).join('');
-}
-
-function bandPath(xs: number[], lo: (number | null)[], hi: (number | null)[], y: (v: number) => number): string {
-  return splitRunsPair(lo, hi).map(({ start, end }) => {
-    const top: string[] = [];
-    const bottom: string[] = [];
-    for (let i = start; i <= end; i += 1) {
-      top.push(`${xs[i].toFixed(1)},${y(hi[i] as number).toFixed(1)}`);
-      bottom.unshift(`${xs[i].toFixed(1)},${y(lo[i] as number).toFixed(1)}`);
-    }
-    return `M${top.join('L')}L${bottom.join('L')}Z`;
-  }).join('');
-}
 
 function tickText(v: number, span: number): string {
   const d = span < 1 ? 3 : span < 10 ? 1 : span < 100 ? 1 : 0;
@@ -41,6 +22,7 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
   const x1 = mins[mins.length - 1] ?? x0 + 1;
   const xAt = (m: number): number => scaleLinear(m, x0 - 0.5, x1 + 0.5, box.l, box.w - box.r);
   const xs = mins.map(xAt);
+  const spanMinutes = x1 - x0 + 1; // 측정 분 범위 — 개인선 완화 강도 기준(PDF 와 동일)
   const d0 = useNorm ? 0 : (series.axis_min ?? 0);
   const d1 = useNorm ? 1 : (series.axis_max ?? 1);
   const baseY = box.h - box.b;
@@ -63,9 +45,9 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
         </g>
       ))}
       {useNorm && <path className="mr2-grid" d={`M${box.l},${baseY}H${box.w - box.r}`} />}
-      {band && <path className="mr2-band" d={bandPath(xs, lo, hi, clampY)} />}
-      {band && <path className="mr2-gmean" d={linePath(xs, band.mean, clampY)} />}
-      <path className="mr2-line" d={linePath(xs, mine, clampY)} />
+      {band && <path className="mr2-band" d={smoothBandPath(xs, lo, hi, clampY)} />}
+      {band && <path className="mr2-gmean" d={smoothRunsPath(xs, band.mean, clampY)} />}
+      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, spanMinutes)} />
       {xTicks.map((m) => (
         <text key={m} className="mr2-axis" x={xAt(m)} y={box.h - 8} textAnchor="middle">{m}분</text>
       ))}

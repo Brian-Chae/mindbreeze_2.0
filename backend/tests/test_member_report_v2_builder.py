@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.report_terms import strip_official_terms
 from app.schemas.member_report_v2 import MemberReportV2, expected_book_pages_v2
 from app.services import member_report_v2_book as book
 from app.services import member_report_v2_core as core
@@ -181,12 +182,12 @@ def test_늦게_입장해도_본인_시작_기준으로_재정렬():
 def test_금지어_불규칙_큰글씨_전문용어_0(full):
     s = json.dumps(full, ensure_ascii=False)
     for w in ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙", "덕분에", "때문에"]:
-        assert w not in s, w
+        assert w not in strip_official_terms(s), w
     for path, text in walk(full):
         if path[-1] in FOOTNOTE_FIELDS:
             continue
         for w in JARGON:
-            assert w not in text, (path, w)
+            assert w not in strip_official_terms(text), (path, w)  # 약어 예외는 공식 표시명에 한정
     # 절대값(ms)·참고 범위 표시 없음(각주 제외)
     for path, text in walk(full):
         if path[-1] in FOOTNOTE_FIELDS:
@@ -217,14 +218,21 @@ def test_v2_모듈은_AI를_부르지_않는다():
 
 
 def test_v1_모듈은_수정되지_않았다():
-    v1 = ["member_report_builder", "member_report_metrics", "member_report_wording", "member_report_narrative",
-          "member_report_svg", "member_report_group", "member_report_aperiodic"]
-    # 기준: SDD-329(b1415cf6)에서 미측정 회원 그룹 리포트를 위해 v1을 의도적으로 고친 시점.
-    # alembic 은 다른 SDD가 마이그레이션을 계속 추가하므로 검사 대상에서 뺀다(v2 자체는 마이그레이션 없음).
-    out = subprocess.run(["git", "diff", "--stat", "b1415cf6", "--"] + [f"backend/app/services/{m}.py" for m in v1]
-                         + ["backend/app/schemas/member_report.py"],
-                         cwd=ROOT, capture_output=True, text=True).stdout
-    assert out.strip() == "", out
+    approved = {
+        # 리포트 용어 변경에서 승인한 세 파일.
+        "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
+        "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
+        "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
+        # 그래프 스무딩 PR #380 승인분 + 측정 길이별 강도(fix-report-smooth-by-duration: relax_peaks_for_minutes 호출만 교체)
+        "backend/app/services/member_report_svg.py": "4c5f264cdee81db83bcfda45b00f826eca9b7cc4",
+        # 나머지는 SDD-329(b1415cf6)의 blob 해시. 얕은 체크아웃에서도 검사한다.
+        "backend/app/services/member_report_metrics.py": "93ea0b67734c77fd0cc7eaf27a8117588cd2098c",
+        "backend/app/services/member_report_narrative.py": "897bf69d9cc636f8dd22471a9eb7b31b3548dc37",
+        "backend/app/services/member_report_group.py": "592937dfe8afc66d765f04e8d9ffabbed24c2ee9",
+        "backend/app/services/member_report_aperiodic.py": "5d15d41f9579f30c97ed93dce9b8269ff9599f8d",
+    }
+    for path, expected in approved.items():
+        assert subprocess.check_output(["git", "hash-object", path], cwd=ROOT, text=True).strip() == expected, path
 
 
 # ── 책 PDF ───────────────────────────────────────────────────────
@@ -248,7 +256,7 @@ def test_책_PDF_쪽수와_목차가_계약과_일치하고_빈쪽_없음(full):
     assert all(len(t.strip()) > 20 for t in pages)
     text = "\n".join(pages)
     for w in ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙"]:
-        assert w not in text, w
+        assert w not in strip_official_terms(text), w
     assert "문의: 담당 클래스 코치" in text
 
 

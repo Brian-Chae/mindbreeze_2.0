@@ -1,6 +1,7 @@
 // SDD-320 F-2 — 코치 리포트 상세(시안 report-detail.html). PC 2열: 왼쪽 읽기(회원 리포트 서사 본문 재사용) / 오른쪽 코멘트·AI 초안·승인. 모바일은 위아래.
 // 승인·코멘트 저장·AI 초안·다시 발송은 기존 ReportDetailView 와 같은 API 함수를 호출한다(approveAndSendReport → getReport, CounselorCommentCard, ReportApprovalStatus).
 // 코치용 회차 공통 리포트(type=counselor)는 기존 ReportDetailView 를 그대로 감싸 기능을 보존한다.
+import { ReportGuide } from '../../../components/reports/report-guide';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import AppShell from '../../../components/layout/AppShell';
@@ -82,7 +83,7 @@ export function UiV2CoachReportDetailPage() {
   if (report.type !== 'client') {
     return (
       <AppShell title="한 사람의 변화를 읽어요">
-        <div className="ui-v2 u2f"><div className="u2f-legacy"><ReportDetailView report={report} onReportChange={setReport} error={loadError} showListAction listActionLabel="목록으로" onListAction={back} /></div></div>
+        <div className="ui-v2 u2f"><div className="u2f-legacy"><ReportGuide audience="coach" /><ReportDetailView report={report} onReportChange={setReport} error={loadError} showListAction listActionLabel="목록으로" onListAction={back} /></div></div>
       </AppShell>
     );
   }
@@ -159,10 +160,10 @@ function ClientReportReview({ report, onReportChange, onBack }: { report: Report
   const handlePdf = useCallback(async () => {
     if (printing) return;
     setPrinting(true); setError(null);
-    try { await downloadReportPdf({ reportId: current.id! }); }
+    try { await downloadReportPdf({ reportId: current.id!, pdfUrl: current.pdf_url }); }
     catch (e) { setError(e instanceof Error ? e.message : 'PDF 다운로드에 실패했습니다.'); }
     finally { setPrinting(false); }
-  }, [printing, current.id]);
+  }, [printing, current.id, current.pdf_url]);
 
   const handleResend = useCallback(async () => {
     const email = resendEmail.trim();
@@ -209,6 +210,7 @@ function ClientReportReview({ report, onReportChange, onBack }: { report: Report
           <article className={`u2-card u2f-sheet${hasBook ? ' u2f-sheet--book' : ''}`} aria-label="리포트 읽기">
             <span className="u2f-badge">{REPORT_STATUS_LABELS[pipeline]}</span>
             {isStaffUser && current.participant_id && <div className="u2-gap"><UploadParticipantNotice sessionId={current.session_id} participantId={current.participant_id} /></div>}
+            <ReportGuide audience="coach" />
             <UiV2ReportBody report={current} hideCounselorComment={showCommentEditor} />
           </article>
           {work === 'drawer' && <div className="u2f-scrim" aria-hidden="true" onClick={closeDrawer} />}

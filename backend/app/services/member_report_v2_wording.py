@@ -1,17 +1,19 @@
 """SDD-328 B2 — 회원 리포트 v2 문장 틀(규칙 기반, AI 호출 없음, 결정적 출력).
 
-용어 대응(spec §3.2): 큰 글씨에는 전문 용어(RMSSD·SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않고 원어는 각주(`footnote`)에만 둔다.
+용어 대응(spec §3.2): 공식 RMSSD·SDNN 표시명을 제외하고 큰 글씨에는 전문 용어(SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않고 원어는 각주(`footnote`)에만 둔다.
 시안 `build.py` 의 문장을 규칙으로 옮긴 것이며, 금지어 검사는 v1 `assert_report_clean` 을 재사용한다.
 """
 
 from __future__ import annotations
+
+from app.core.report_terms import HRV_NAME, strip_official_terms
 
 from typing import Optional
 
 from app.services.member_report_wording import assert_report_clean, find_violations  # noqa: F401  (재사용)
 
 TITLE = {
-    "motion": "몸이 움직인 정도", "heart_rate": "1분 동안 뛴 횟수", "rmssd": "심장 리듬의 여유",
+    "motion": "몸이 움직인 정도", "heart_rate": "1분 동안 뛴 횟수", "rmssd": HRV_NAME['rmssd'],
     "lf_hf": "긴장과 휴식의 균형", "focus": "집중도", "relaxation": "이완도", "emotional_balance": "감정 균형도",
     "aperiodic": "뇌파 1/f 기울기",
 }
@@ -21,7 +23,7 @@ UNIT = {"motion": "가속도 크기", "heart_rate": "회/분", "rmssd": "%", "lf
         "relaxation": "지표", "emotional_balance": "지표", "aperiodic": "지표"}
 DECIMALS = {"motion": 3, "heart_rate": 1, "rmssd": 1, "lf_hf": 2, "focus": 1, "relaxation": 1,
             "emotional_balance": 1, "aperiodic": 1}
-_JOSA = {"motion": "가", "heart_rate": "가", "rmssd": "가", "lf_hf": "가", "focus": "는", "relaxation": "는",
+_JOSA = {"motion": "가", "heart_rate": "가", "rmssd": " 지표가", "lf_hf": "가", "focus": "는", "relaxation": "는",
          "emotional_balance": "는", "aperiodic": "는"}
 _PAIR_NAME = {"heart_rate": "1분 동안 뛴 횟수", "relaxation": "이완도", "motion": "몸이 움직인 정도", "focus": "집중도"}
 _PAIR_UNIT = {"heart_rate": "회/분", "relaxation": "지표", "motion": "가속도 크기", "focus": "지표"}
@@ -95,7 +97,8 @@ def change_sentence(key: str, kind: str, direction: str, delta: Optional[float] 
         verb = {"down": "낮아졌어요.", "up": "높아졌어요.", "stable": "비슷했어요."}[direction]
         return "수업 뒤로 갈수록 리듬의 흐름이 " + verb
     if direction == "stable":
-        return f"{name}{'는' if josa == '는' else '는'} 처음과 마지막이 비슷했어요."
+        topic = f"{name} 지표는" if key == "rmssd" else f"{name}는"
+        return f"{topic} 처음과 마지막이 비슷했어요."
     if kind == "pct":
         return f"{name}{josa} {abs(pct or 0):.1f}% {'늘었어요' if direction == 'up' else '줄었어요'}."
     unit = UNIT[key]
@@ -219,7 +222,7 @@ def quiet_item_hr(hr_median: float, delta: Optional[float]) -> dict:
 
 
 def quiet_item_pct(key: str, pct: float) -> dict:
-    title = "심장 리듬의 여유" if key == "rmssd" else "심장 리듬의 여유 · 전체 흐름"
+    title = HRV_NAME[key]
     body = ("처음 5분과 비교한 변화예요. 박동 사이 간격이 자연스럽게 달라지는 흐름을 살펴봐요." if key == "rmssd"
             else "처음 5분과 비교한 변화예요. 수업 중 박동 간격이 전체적으로 얼마나 다양했는지 살펴봐요.")
     word = "증가" if pct > 0 else "감소"
@@ -252,13 +255,13 @@ def method_body(first_label: Optional[str], last_label: Optional[str]) -> str:
             "제공된 유효 기록만 사용하며 빈 분은 보간하지 않아요.")
 
 
-METHOD_FOOTNOTE = ("심장 리듬의 여유(RMSSD·SDNN)는 상대 변화만 표시했어요. LF/HF는 절대값·참고 범위·그룹 비교를 생략했어요. "
-                   "원어와 계산 근거는 각주에만 남겼어요.")
+METHOD_FOOTNOTE = (HRV_NAME['rmssd'] + "와 " + HRV_NAME['sdnn'] + "은 상대 변화만 표시했어요. LF/HF는 절대값·참고 범위·그룹 비교를 생략했어요. "
+                   "계산 근거는 각주에 남겼어요.")
 
 
 def clean_check(report_dict: dict) -> None:
     """금지어·인과 단정·'불규칙' 검사(v1 규칙 재사용 + v2 추가)."""
     assert_report_clean(report_dict)
     import json
-    if "불규칙" in json.dumps(report_dict, ensure_ascii=False):
+    if "불규칙" in strip_official_terms(json.dumps(report_dict, ensure_ascii=False)):
         raise ValueError("금지 표현 포함: 불규칙")

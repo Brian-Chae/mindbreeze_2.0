@@ -79,7 +79,7 @@ def test_회원_책_PDF_HTML에_그룹기록_쪽(db):
     world = _world(db, 10)
     out = builder.build_member_report(db, world["session"].id, world["participants"][0].id)
     html = book.build_book_html(out)
-    assert 'data-key="group_story"' in html and "<polyline" in html and "그룹 기록" in html
+    assert 'data-key="group_story"' in html and 'stroke="#5B8C7A"' in html and "그룹 기록" in html
     rep = MemberReport.model_validate(out)
     from app.schemas.member_report import expected_book_pages
 

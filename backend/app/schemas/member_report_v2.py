@@ -15,7 +15,7 @@ v1 대비 변경 요지
 표기 규칙
 - 모든 "분"은 수업 시작 기준 **1부터 시작하는 표기 분**(1분째). 배열 인덱스 i 는 표기 분 i+1.
 - 안착 제외: 표기 1·2분(`settle_minutes=2`). 처음 5분 = 표기 3~7분, 마지막 5분 = 표기 n-4~n분(n=`last_minute`).
-- 큰 글씨(제목·히어로·카드·쪽 제목·본문)에는 전문 용어(RMSSD·SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않는다.
+- 큰 글씨(제목·히어로·카드·쪽 제목·본문)에는 공식 RMSSD 표시명을 제외하고 전문 용어(SDNN·HRV·LF/HF·PRV·심박수)를 쓰지 않는다.
   원어는 `footnote` 필드에만 허용한다(계약 테스트가 필드 화이트리스트로 검사).
 
 결측 표현(0으로 채우지 않는다, 보간하지 않는다)
@@ -29,6 +29,8 @@ v1 대비 변경 요지
 """
 
 from __future__ import annotations
+
+from app.core.report_terms import HRV_NAME
 
 from typing import Literal, Optional
 
@@ -421,7 +423,7 @@ class BookPageMap(_Strict):
 
 _BODY_ORDER: list[tuple[PageKey, str]] = [
     ("journey", "몸의 변화 · 수업 여정"), ("motion", "몸이 움직인 정도"), ("quiet5", "가장 편안했던 5분"),
-    ("heart_rate", "1분 동안 뛴 횟수"), ("rmssd", "심장 리듬의 여유"), ("lf_hf", "긴장과 휴식의 균형"),
+    ("heart_rate", "1분 동안 뛴 횟수"), ("rmssd", HRV_NAME['rmssd']), ("lf_hf", "긴장과 휴식의 균형"),
 ]
 _MIND_ORDER: list[tuple[PageKey, str]] = [
     ("focus", "마음의 변화 · 집중도"), ("relaxation", "이완도"),
@@ -448,7 +450,8 @@ def expected_book_pages_v2(report: MemberReportV2) -> BookPageMap:
     pages: list[tuple[PageKey, str]] = [  # noqa: 아래 += 는 같은 타입
         ("cover", "표지"), ("toc", "목차"), ("summary", "요약 카드 · 지금 나의 변화"), ("opinion", "종합 의견"),
     ]
-    body = [p for p in _BODY_ORDER if _page_present(report, p[0])]
+    body: list[tuple[PageKey, str]] = [(key, (report.metrics[key].title.strip() or title) if key == "rmssd" else title)
+            for key, title in _BODY_ORDER if _page_present(report, key)]
     mind = [p for p in _MIND_ORDER if _page_present(report, p[0])]
     if report.group_story is not None:
         pages.append(("group_story", "그룹 기록으로 돌아보는 수업"))

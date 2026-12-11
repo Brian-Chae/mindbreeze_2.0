@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from app.core.report_terms import HRV_NAME
+
 import time
 from html import escape
 from pathlib import Path
@@ -25,6 +27,7 @@ from app.schemas.member_report import (
     MetricSection,
     expected_book_pages,
 )
+from app.services.report_chart_curve import monotone_path
 from app.services.member_report_svg import (
     BAND_COLORS_JOURNEY,
     distribution_svg,
@@ -46,7 +49,7 @@ ALLOWED_FONTS = {
 _CHAPTER_NAME = {"body": "몸의 변화", "mind": "마음의 변화"}
 _METRIC_CLASS = {"lf_hf": "lfhf"}
 _SERIES_NAME = {
-    "motion": "움직임", "heart_rate": "심박", "rmssd": "RMSSD", "lf_hf": "LF/HF",
+    "motion": "움직임", "heart_rate": "심박", "rmssd": HRV_NAME['rmssd'], "lf_hf": "LF/HF",
     "focus": "집중도", "relaxation": "이완도", "emotional_balance": "감정 균형도", "aperiodic": "1/f 기울기",
 }
 _ARROW = {"up": "↑", "down": "↓", "stable": "→"}
@@ -245,7 +248,7 @@ def _journey(ctx: _Ctx) -> str:
         sec = r.metrics.get(key)
         if sec is None or sec.state != "ok":
             continue
-        title = "몸의 움직임 · 구간을 읽는 기준" if key == "motion" else f"그룹 흐름 속 나의 {_SERIES_NAME[key]}"
+        title = "몸의 움직임 · 구간을 읽는 기준" if key == "motion" else f"그룹 흐름 속 나의 {sec.title if key == 'rmssd' else _SERIES_NAME[key]}"
         plots.append((key, f'<article class="plot"><h3>{_e(title)}</h3>'
                            f'{_series_svg(ctx, sec, BAND_COLORS_JOURNEY)}</article>'))
     main = "".join(p for k, p in plots if k == "motion")
@@ -367,14 +370,14 @@ def _group_chart_svg(c) -> str:
     def py(v: float) -> float:
         return y1 - (v - c.axis_min) / rng * (y1 - y0)
 
-    runs: list[list[str]] = [[]]
+    runs: list[list[tuple[float, float]]] = [[]]
     for i, v in enumerate(vals):
         if v is None:
             if runs[-1]:
                 runs.append([])
         else:
-            runs[-1].append(f"{px(i):.1f},{py(v):.1f}")
-    lines = "".join(f'<polyline fill="none" stroke="#5B8C7A" stroke-width="2" points="{" ".join(r)}"/>'
+            runs[-1].append((px(i), py(v)))
+    lines = "".join(f'<path fill="none" stroke="#5B8C7A" stroke-width="2" stroke-linejoin="round" d="{monotone_path(r)}"/>'
                     for r in runs if len(r) > 1)
     ticks = "".join(
         f'<text x="{px(i):.1f}" y="182" font-size="10" text-anchor="middle" fill="#4D5F57">{c.minutes[i]}분</text>'

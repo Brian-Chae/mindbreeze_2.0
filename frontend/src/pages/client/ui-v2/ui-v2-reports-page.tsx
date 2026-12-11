@@ -1,8 +1,10 @@
 // SDD-318 — 리포트 목록(D안). 검색·정렬·코치별 그룹·전체 읽음·페이지네이션·딥링크(?report=)·검토 중 비노출을 그대로 보존한다.
+import { ReportGuide } from '../../../components/reports/report-guide';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { UiV2ClientShell } from '../../../components/ui-v2/ui-v2-client-shell';
 import { UiV2ArcRing } from '../../../components/ui-v2/ui-v2-arc-ring';
+import { ReportSampleModal } from '../../reports/ReportSamplePage';
 import { UiV2ReportSheet } from '../../../components/ui-v2/ui-v2-report-sheet';
 import { useMobileSwipeProtection } from '../../../hooks/use-mobile-swipe-protection';
 import { listReports, markAllReportsRead, type ReportDto } from '../../../lib/api/reports';
@@ -40,6 +42,7 @@ function filterSort(reports: ReportDto[], search: string, sort: SortKey): Report
 }
 
 export function UiV2ReportsPage() {
+  const [sampleOpen, setSampleOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reports, setReports] = useState<ReportDto[]>([]);
   const [total, setTotal] = useState(0);
@@ -126,6 +129,8 @@ export function UiV2ReportsPage() {
 
   return (
     <UiV2ClientShell title="나의 리포트" subtitle="함께한 시간, 차곡차곡 남은 기록.">
+      <ReportGuide audience="member" onSample={() => setSampleOpen(true)} />
+      {sampleOpen && <ReportSampleModal onClose={() => setSampleOpen(false)} />}
       <label className="u2-search">
         <svg className="u2-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 16l5 5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0" /></svg>
         <input type="search" aria-label="제목·요약 검색" placeholder="제목이나 내용 검색" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />

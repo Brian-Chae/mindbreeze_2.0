@@ -19,7 +19,7 @@ test('초 단위 백엔드 시간을 분으로 변환하고 서사에 시계열�
 });
 test('실측 6지표 그래프와 서사 제목을 렌더한다', () => {
   const html = renderToStaticMarkup(React.createElement(NarrativeSections, { narrative: adaptReportContent(raw).displayNarrative }));
-  assert.equal((html.match(/<polyline/g) || []).length, 6);
+  assert.equal((html.match(/<path class="trend-line"/g) || []).length, 6);
   assert.match(html, /서서히 느려진 호흡/);
   assert.match(html, /10분/);
   assert.match(html, /20분/);
@@ -28,7 +28,7 @@ test('실측 6지표 그래프와 서사 제목을 렌더한다', () => {
 test('텍스트만 있으면 측정 곡선을 만들지 않는다', () => {
   const view = adaptReportContent({ narrative: { journey: '텍스트만', closing: '마무리' } });
   const html = renderToStaticMarkup(React.createElement(NarrativeSections, { narrative: view.displayNarrative }));
-  assert.doesNotMatch(html, /<polyline/);
+  assert.doesNotMatch(html, /trend-line/);
   assert.doesNotMatch(html, /20분/);
 });
 test('레거시 분 단위 시간을 다시 나누지 않는다', () => {
@@ -46,14 +46,14 @@ test('곡선은 실제 입력을 반영하고 결측 구간을 연결하지 않�
   const missing = structuredClone(view);
   missing.timeline[1].heart_rate = null;
   const html = render(missing);
-  assert.equal((html.match(/<polyline/g) || []).length, 5);
+  assert.equal((html.match(/<path class="trend-line"/g) || []).length, 5);
   assert.doesNotMatch(html, /NaN|Infinity/);
 });
 test('변화량만 있는 구형 계약은 임의의 20분 그래프를 만들지 않는다', () => {
   const view = adaptReportContent(raw).displayNarrative;
   delete view.timeline;
   const html = renderToStaticMarkup(React.createElement(NarrativeSections, { narrative: view }));
-  assert.doesNotMatch(html, /<polyline|20분/);
+  assert.doesNotMatch(html, /trend-line|20분/);
   assert.equal((html.match(/추이를 분석할 데이터가 부족해요/g) || []).length, 6);
 });
 

@@ -9,6 +9,7 @@ import { useMobileSwipeProtection } from '../../hooks/use-mobile-swipe-protectio
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ReportGuide } from '../../components/reports/report-guide';
 import { ReportSampleModal } from './ReportSamplePage';
 import { ReportDetailModal } from './ReportDetailModal';
 import AppShell from '../../components/layout/AppShell';
@@ -520,6 +521,7 @@ export function LegacyReportListPage() {
 
   return (
     <AppShell title="리포트" rightSlot={!loading ? rightSlot : undefined} wide>
+      <ReportGuide audience="coach" onSample={() => setSampleOpen(true)} />
       {operationsOpen && <section id="report-operations-settings" aria-label="리포트 운영 설정" className="mb-6 space-y-4 rounded-2xl border border-[#E9E2EB] bg-[#F8F5EF] p-4">
         <h2 className="text-[18px] font-bold">운영 설정</h2>
         <SessionNotePromptToggle />
@@ -708,13 +710,7 @@ export function LegacyReportListPage() {
         <div className="border border-dashed border-[#DDDEE7] rounded-2xl p-12 text-center">
           <div className="text-[#6F6F6F] text-sm mobile:text-mb-body">아직 생성된 리포트가 없습니다.</div>
           <div className="text-[#9B9B9B] text-xs mobile:text-mb-caption mt-1">세션을 마치면 리포트를 생성할 수 있습니다.</div>
-          <button
-            type="button"
-            onClick={() => setSampleOpen(true)}
-            className={buttonClass({ variant: 'primary', className: 'mt-5' })}
-          >
-            샘플 리포트 보기
-          </button>
+
         </div>
       )}
       {sampleOpen && <ReportSampleModal onClose={() => setSampleOpen(false)} />}

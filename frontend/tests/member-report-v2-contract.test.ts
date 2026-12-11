@@ -5,6 +5,7 @@ import {
   type MemberReportV2,
   type MetricKeyV2,
 } from '../src/lib/member-report/types-v2';
+import { stripOfficialTerms } from './member-report-term-helper';
 import schema from '../src/lib/member-report/__fixtures__/v2/member-report-v2.schema.json';
 
 // 픽스처는 BE tests/fixtures/member_report_v2 와 동일 바이트(BE 계약 테스트가 보증)
@@ -59,9 +60,9 @@ describe('member_report.v2 계약 픽스처', () => {
   it.each(names)('%s: 금지어·큰 글씨 전문용어 0(각주 필드만 허용)', (n) => {
     const r = load(n);
     for (const [path, s] of strings(r)) {
-      for (const w of FORBIDDEN) expect(s, path.join('.')).not.toContain(w);
+      for (const w of FORBIDDEN) expect(stripOfficialTerms(s), path.join('.')).not.toContain(w);
       if (path[path.length - 1] === 'footnote') continue;
-      for (const w of JARGON) expect(s, path.join('.')).not.toContain(w);
+      for (const w of JARGON) expect(stripOfficialTerms(s), path.join('.')).not.toContain(w);
     }
   });
 

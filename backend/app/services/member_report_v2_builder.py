@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+from app.core.report_terms import HRV_NAME
+
 import logging
 import math
 import uuid
@@ -215,7 +217,7 @@ def _rmssd_metric(mine: Minutes, others: list[PersonMinutes], n: int, quiet_idx:
     legend = W.SERIES_LEGEND if show_group else W.SERIES_LEGEND_NO_GROUP
 
     if short:
-        sentence = "심장 리듬의 여유는 짧은 측정이라 처음과 마지막을 비교하지 않았어요."
+        sentence = HRV_NAME["rmssd"] + " 지표는 짧은 측정이라 처음과 마지막을 비교하지 않았어요."
         body = {"eyebrow": _eyebrow(key), "conclusion": sentence, "bridge": None, "comparison_text": None,
                 "first": None, "last": None, "quiet": None, "change": None, "overall_mean": None,
                 "decimals": None, "series": series, "series_legend": legend, "interpret": W.EXPLAIN[key],

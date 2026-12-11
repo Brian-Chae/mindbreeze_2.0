@@ -35,6 +35,17 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 const render = async (url = '/app/reports') => act(async () => root.render(<MemoryRouter initialEntries={[url]}><UiV2ReportsPage /></MemoryRouter>));
 const btn = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
 
+it('빈 목록에서도 가상 리포트를 열며 실제 리포트 조회를 호출하지 않는다', async () => {
+  vi.mocked(listReports).mockResolvedValue({ reports: [], total: 0 });
+  await render();
+  expect(container.querySelector('details summary')?.textContent).toBe('지표 해석 안내');
+  await act(async () => btn('샘플 리포트 보기')!.click());
+  expect(document.querySelector('dialog[open] h2 span')?.textContent).toBe('샘플');
+  expect(getReport).not.toHaveBeenCalled();
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="샘플 리포트 닫기"]')!.click());
+  expect(document.querySelector('dialog')).toBeNull();
+});
+
 it('코치별 그룹 카드와 전체 읽음·검색·정렬 도구를 보여 주고 검토 중 내용은 숨긴다', async () => {
   await render();
   expect(listReports).toHaveBeenCalledWith({ page: 1, limit: 20 });
@@ -54,7 +65,7 @@ it('전체 읽음이 서버 호출 후 버튼을 숨긴다', async () => {
 });
 it('카드를 누르면 dialog 시트가 열리고 닫기 버튼으로 닫힌다', async () => {
   await render();
-  await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(); });
+  await act(async () => { btn('호흡에 머문 시간')!.click(); });
   const dialog = document.querySelector('dialog.u2-sheet-dialog');
   expect(dialog).not.toBeNull();
   expect(getReport).toHaveBeenCalledWith('a');

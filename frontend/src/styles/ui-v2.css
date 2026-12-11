@@ -145,6 +145,8 @@
 .ui-v2 .u2-sheet .mr2-root,.ui-v2 .u2-sheet .mr-root{background:transparent;min-height:0}
 .ui-v2 .u2-sheet .mr2-layout,.ui-v2 .u2-sheet .mr-layout{padding:0}
 .ui-v2 .u2-sheet .mr2-toolbar,.ui-v2 .u2-sheet .mr-toolbar{padding-inline:0}
+/* 모바일: 맨 위 고무줄·부모 스크롤 전파 차단(pull-to-dismiss와 충돌 방지) */
+@media(max-width:767px){.ui-v2 .u2-sheet-scroll{overscroll-behavior-y:contain}}
 @keyframes u2-sheet-in{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){
   .ui-v2,.ui-v2 *,.ui-v2 *::before,.ui-v2 *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
