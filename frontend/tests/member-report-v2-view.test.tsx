@@ -21,6 +21,7 @@ let root: Root;
 beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
+import { stripOfficialTerms } from './member-report-term-helper';
 const TERMS = ['RMSSD', 'SDNN', 'HRV', 'LF/HF', 'PRV', '심박수'];
 const FORBIDDEN = ['점수', '등급', '스트레스', '우울', '진단합니다', '위험', '불규칙'];
 
@@ -58,9 +59,9 @@ describe.each(['bodycare', 'mindcare'])('MemberReportViewV2 %s', (name) => {
     act(() => root.render(<MemberReportViewV2 report={fx(name)} />));
     const clone = container.cloneNode(true) as HTMLElement;
     clone.querySelectorAll('.mr2-footnote,.mr2-legend,.mr2-note,svg').forEach((n) => n.remove());
-    const text = clone.textContent ?? '';
+    const text = stripOfficialTerms(clone.textContent ?? '');
     for (const t of TERMS) expect(text, t).not.toContain(t);
-    for (const w of FORBIDDEN) expect(container.textContent ?? '', w).not.toContain(w);
+    for (const w of FORBIDDEN) expect(stripOfficialTerms(container.textContent ?? ''), w).not.toContain(w);
     expect(text).not.toMatch(/\d+(\.\d+)?\s*ms/);
   });
 

@@ -136,7 +136,7 @@
    "title": "안정된 5분의 참고 위치",
    "lines": [
     "심박 57.9회/분 · 성인 안내 범위 아래",
-    "RMSSD 24.8ms · SDNN 47.0ms · 연구 참고 범위 안"
+    "심박 변이도(RMSSD) 24.8ms · 심박 변이도(SDNN) 47.0ms · 연구 참고 범위 안"
    ],
    "note": "구간 전후 비교와는 별개의 기록이에요. 나의 느낌과 함께 읽어요."
   }
@@ -200,7 +200,7 @@
    },
    {
     "key": "rmssd",
-    "title": "RMSSD ms",
+    "title": "심박 변이도(RMSSD) ms",
     "value": 24.8,
     "decimals": 1,
     "unit": "ms",
@@ -225,7 +225,7 @@
    },
    {
     "key": "sdnn",
-    "title": "SDNN ms",
+    "title": "심박 변이도(SDNN) ms",
     "value": 47.0,
     "decimals": 1,
     "unit": "ms",
@@ -1748,7 +1748,7 @@
   },
   "rmssd": {
    "key": "rmssd",
-   "title": "RMSSD",
+   "title": "심박 변이도(RMSSD)",
    "chapter": "body",
    "state": "missing",
    "missing_reason": "poor_signal",
