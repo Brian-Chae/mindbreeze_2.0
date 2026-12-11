@@ -214,13 +214,13 @@
     },
     "rmssd": {
       "key": "rmssd",
-      "title": "RMSSD",
+      "title": "심장의 불규칙성(RMSSD)",
       "chapter": "body",
       "state": "ok",
       "missing_reason": null,
       "body": {
-        "eyebrow": "03 / 심장 리듬·자율신경 · 심박변이 · RMSSD",
-        "conclusion": "짧게 측정된 시간의 RMSSD 평균은 32.4ms이었어요.",
+        "eyebrow": "03 / 심장 리듬·자율신경 · 심박변이 · 심장의 불규칙성(RMSSD)",
+        "conclusion": "짧게 측정된 시간의 심장의 불규칙성(RMSSD) 평균은 32.4ms이었어요.",
         "bridge": "심장의 속도 옆에, 박동 사이의 작은 차이도 놓아 봐요.",
         "change": null,
         "overall_mean": 32.4,

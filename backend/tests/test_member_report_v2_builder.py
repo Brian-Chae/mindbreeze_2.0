@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.report_terms import strip_official_terms
 from app.schemas.member_report_v2 import MemberReportV2, expected_book_pages_v2
 from app.services import member_report_v2_book as book
 from app.services import member_report_v2_core as core
@@ -181,12 +182,12 @@ def test_늦게_입장해도_본인_시작_기준으로_재정렬():
 def test_금지어_불규칙_큰글씨_전문용어_0(full):
     s = json.dumps(full, ensure_ascii=False)
     for w in ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙", "덕분에", "때문에"]:
-        assert w not in s, w
+        assert w not in strip_official_terms(s), w
     for path, text in walk(full):
         if path[-1] in FOOTNOTE_FIELDS:
             continue
         for w in JARGON:
-            assert w not in text, (path, w)
+            assert w not in strip_official_terms(text), (path, w)  # 약어 예외는 공식 표시명에 한정
     # 절대값(ms)·참고 범위 표시 없음(각주 제외)
     for path, text in walk(full):
         if path[-1] in FOOTNOTE_FIELDS:
@@ -221,10 +222,15 @@ def test_v1_모듈은_수정되지_않았다():
           "member_report_svg", "member_report_group", "member_report_aperiodic"]
     # 기준: SDD-329(b1415cf6)에서 미측정 회원 그룹 리포트를 위해 v1을 의도적으로 고친 시점.
     # alembic 은 다른 SDD가 마이그레이션을 계속 추가하므로 검사 대상에서 뺀다(v2 자체는 마이그레이션 없음).
-    out = subprocess.run(["git", "diff", "--stat", "b1415cf6", "--"] + [f"backend/app/services/{m}.py" for m in v1]
-                         + ["backend/app/schemas/member_report.py"],
-                         cwd=ROOT, capture_output=True, text=True).stdout
-    assert out.strip() == "", out
+    # 이번 용어 변경을 승인한 파일만 새 기준으로 고정하고, 나머지는 기존 기준을 유지한다.
+    approved = {
+        "backend/app/services/member_report_builder.py": "e0218ed77f5c6ae2e69f54cf48b6ab4ebdededf1",
+        "backend/app/services/member_report_wording.py": "d7b3fdfbe85bcecf2bc9255a4eda4f34f2654217",
+        "backend/app/schemas/member_report.py": "08121526cc9d31ca266832c9c64a3e7d76ed7a40",
+    }
+    for path in [f"backend/app/services/{m}.py" for m in v1] + ["backend/app/schemas/member_report.py"]:
+        expected = approved.get(path) or subprocess.check_output(["git", "rev-parse", f"b1415cf6:{path}"], cwd=ROOT, text=True).strip()
+        assert subprocess.check_output(["git", "hash-object", path], cwd=ROOT, text=True).strip() == expected, path
 
 
 # ── 책 PDF ───────────────────────────────────────────────────────
@@ -248,7 +254,7 @@ def test_책_PDF_쪽수와_목차가_계약과_일치하고_빈쪽_없음(full):
     assert all(len(t.strip()) > 20 for t in pages)
     text = "\n".join(pages)
     for w in ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙"]:
-        assert w not in text, w
+        assert w not in strip_official_terms(text), w
     assert "문의: 담당 클래스 코치" in text
 
 

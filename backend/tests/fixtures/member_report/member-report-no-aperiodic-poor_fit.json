@@ -131,12 +131,12 @@
    }
   ],
   "caution": "별도 사전 측정이 아닌 수업 안의 구간 중앙값 비교예요.\n명상만의 영향인지는 이 기록으로 확인할 수 없어요.",
-  "other_directions": "함께 볼 변화 · RMSSD ↓4.5ms · 감정 균형도 ↓10.0\n서로 다른 방향도 있었어요. 각 장에서 함께 살펴봐요.",
+  "other_directions": "함께 볼 변화 · 심장의 불규칙성(RMSSD) ↓4.5ms · 감정 균형도 ↓10.0\n서로 다른 방향도 있었어요. 각 장에서 함께 살펴봐요.",
   "stable_summary": {
    "title": "안정된 5분의 참고 위치",
    "lines": [
     "심박 57.9회/분 · 성인 안내 범위 아래",
-    "RMSSD 24.8ms · SDNN 47.0ms · 연구 참고 범위 안"
+    "심장의 불규칙성(RMSSD) 24.8ms · SDNN 47.0ms · 연구 참고 범위 안"
    ],
    "note": "구간 전후 비교와는 별개의 기록이에요. 나의 느낌과 함께 읽어요."
   }
@@ -200,7 +200,7 @@
    },
    {
     "key": "rmssd",
-    "title": "RMSSD ms",
+    "title": "심장의 불규칙성(RMSSD) ms",
     "value": 24.8,
     "decimals": 1,
     "unit": "ms",
@@ -1748,12 +1748,12 @@
   },
   "rmssd": {
    "key": "rmssd",
-   "title": "RMSSD",
+   "title": "심장의 불규칙성(RMSSD)",
    "chapter": "body",
    "state": "ok",
    "missing_reason": null,
    "body": {
-    "eyebrow": "03 / 심장 리듬·자율신경 · 심박변이 · RMSSD",
+    "eyebrow": "03 / 심장 리듬·자율신경 · 심박변이 · 심장의 불규칙성(RMSSD)",
     "conclusion": "박동 사이의 미세한 변동은 4.5ms 줄었어요.",
     "bridge": "심장의 속도 옆에, 박동 사이의 작은 차이도 놓아 봐요.",
     "series": {
