@@ -2,7 +2,7 @@
 // 승인·코멘트 저장·AI 초안·다시 발송은 기존 ReportDetailView 와 같은 API 함수를 호출한다(approveAndSendReport → getReport, CounselorCommentCard, ReportApprovalStatus).
 // 코치용 회차 공통 리포트(type=counselor)는 기존 ReportDetailView 를 그대로 감싸 기능을 보존한다.
 import { ReportGuide } from '../../../components/reports/report-guide';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import AppShell from '../../../components/layout/AppShell';
 import ReportDetailView from '../../../components/reports/ReportDetailView';
@@ -22,12 +22,24 @@ import {
   type ReportDto,
 } from '../../../lib/api/reports';
 import { REPORT_STATUS_LABELS } from '../../../lib/api/report-status';
+import { extractMemberReport } from '../../../lib/api/member-report';
 import { useAuthStore } from '../../../stores/authStore';
 import '../../../styles/ui-v2.css';
 import '../../../styles/ui-v2-brand.css';
 import '../../../styles/ui-v2-coach-pc.css';
 
+/** 이 화면에서만 켜는 html 클래스 — ui-v2-coach-pc.css 의 드로어 메뉴 규칙 스코프. */
+const NAV_DRAWER_CLASS = 'u2-nav-drawer';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** SDD-348 B안 — 코치의 기록 영역 상태. inline=읽기 옆(좁으면 아래)에 펼침 · closed=숨김 · drawer=오른쪽 서랍. */
+export type CoachWorkMode = 'inline' | 'closed' | 'drawer';
+
+/** 승인 대기는 처음부터 열어 두고(검토 흐름), 그 밖의 상태는 읽기 폭을 우선해 숨긴다. */
+// eslint-disable-next-line react-refresh/only-export-components -- 순수 함수, 시험에서 직접 검증
+export function defaultCoachWorkMode(pipeline: string): CoachWorkMode {
+  return pipeline === 'pending_review' ? 'inline' : 'closed';
+}
 
 function commentOf(content: Record<string, unknown> | null | undefined): string | null {
   const value = content?.counselor_comment;
@@ -93,6 +105,37 @@ function ClientReportReview({ report, onReportChange, onBack }: { report: Report
   const [resending, setResending] = useState(false);
   const [resendOk, setResendOk] = useState<string | null>(null);
   const [resendErr, setResendErr] = useState<string | null>(null);
+  const [work, setWork] = useState<CoachWorkMode>(() => defaultCoachWorkMode(resolveReportStatus(report)));
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const editorRef = useRef<HTMLElement>(null);
+  const editorId = 'u2f-coach-editor';
+  const hasBook = !!extractMemberReport(current.content);
+
+  // 다른 리포트로 바뀔 때만 기본 상태로 되돌린다(승인 직후 갱신으로는 바꾸지 않는다).
+  useEffect(() => { setWork(defaultCoachWorkMode(resolveReportStatus(report))); }, [report.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 넓게 읽기: 이 화면에서만 ≥1024px 에도 사이드바 대신 상단 햄버거 메뉴를 쓴다(AppShell 은 수정하지 않고 html 클래스로 CSS 스코프만 켠다).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add(NAV_DRAWER_CLASS);
+    return () => root.classList.remove(NAV_DRAWER_CLASS);
+  }, []);
+  const closeDrawer = useCallback(() => { setWork('closed'); triggerRef.current?.focus(); }, []);
+  useEffect(() => {
+    if (work !== 'drawer') return;
+    editorRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); closeDrawer(); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [work, closeDrawer]);
+  // 서랍이 열려 있는 동안 Tab 이 서랍 밖으로 나가지 않게 한다.
+  const trapTab = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    if (work !== 'drawer' || event.key !== 'Tab') return;
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute('disabled'));
+    if (items.length === 0) return;
+    const first = items[0]; const last = items[items.length - 1];
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }, [work]);
 
   useEffect(() => { setCurrent(report); setResendEmail(report.report_email ?? ''); setApproved(false); setError(null); setResendOk(null); setResendErr(null); }, [report]);
   const update = useCallback((next: ReportDto) => { setCurrent(next); onReportChange(next); }, [onReportChange]);
@@ -149,16 +192,40 @@ function ClientReportReview({ report, onReportChange, onBack }: { report: Report
   return (
     <AppShell title="한 사람의 변화를 읽어요">
       <div className="ui-v2 u2f u2f-report">
-        <p className="u2f-lead">{path || '회원용 리포트'}</p>
+        <div className="u2f-toolbar">
+          <p className="u2f-lead">{path || '회원용 리포트'}</p>
+          <button
+            ref={triggerRef}
+            type="button"
+            className="u2-secondary u2f-work-toggle"
+            aria-expanded={work !== 'closed'}
+            aria-controls={editorId}
+            onClick={() => setWork(work === 'inline' ? 'closed' : 'drawer')}
+          >
+            {work === 'inline' ? '기록 창 접기' : '코치의 기록'}
+          </button>
+        </div>
         {error && <div className="u2-alert" role="alert" data-print-exclude><p>{error}</p></div>}
-        <div className="u2f-split">
-          <article className="u2-card u2f-sheet" aria-label="리포트 읽기">
+        <div className={`u2f-split u2f-split--${work === 'inline' ? 'inline' : 'single'}`}>
+          <article className={`u2-card u2f-sheet${hasBook ? ' u2f-sheet--book' : ''}`} aria-label="리포트 읽기">
             <span className="u2f-badge">{REPORT_STATUS_LABELS[pipeline]}</span>
             {isStaffUser && current.participant_id && <div className="u2-gap"><UploadParticipantNotice sessionId={current.session_id} participantId={current.participant_id} /></div>}
             <ReportGuide audience="coach" />
             <UiV2ReportBody report={current} hideCounselorComment={showCommentEditor} />
           </article>
-          <aside className="u2f-editor" aria-label="코치의 기록">
+          {work === 'drawer' && <div className="u2f-scrim" aria-hidden="true" onClick={closeDrawer} />}
+          <aside
+            ref={editorRef}
+            id={editorId}
+            className="u2f-editor"
+            data-work={work}
+            aria-label="코치의 기록"
+            role={work === 'drawer' ? 'dialog' : undefined}
+            aria-modal={work === 'drawer' ? true : undefined}
+            tabIndex={work === 'drawer' ? -1 : undefined}
+            onKeyDown={trapTab}
+          >
+            {work === 'drawer' && <button type="button" className="u2-secondary u2f-drawer-close" onClick={closeDrawer}>닫기</button>}
             <div className="u2-card">
               <span className="u2f-badge">{showCommentEditor ? '1 · 초안 살피기' : '승인 상태'}</span>
               <h2 style={{ marginTop: 12 }}>코치의 기록</h2>

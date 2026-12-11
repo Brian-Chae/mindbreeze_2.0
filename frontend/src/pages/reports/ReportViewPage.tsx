@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 import NarrativeSections from '../../components/reports/NarrativeSections';
 import ReportCoverSection from '../../components/reports/ReportCoverSection';
 import MemberReportViewer from '../../components/reports/MemberReportViewer';
+import { extractMemberReport } from '../../lib/api/member-report';
 import { buildReportSessionInfo } from '../../lib/report/session-info';
 import SubjectiveCheckinCard from '../../components/reports/SubjectiveCheckinCard';
 import { downloadReportPdf } from '../../lib/report/print-report';
@@ -147,7 +148,7 @@ export default function ReportViewPage() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-5 py-8 space-y-6">
+      <main className={`${report.type === 'client' && extractMemberReport(report.content) ? 'max-w-[1200px]' : 'max-w-4xl'} mx-auto px-5 py-8 space-y-6`}>
         <div className="flex justify-end">
           <button type="button" onClick={handleDownload} disabled={downloading} aria-busy={downloading}
             className="mobile:min-h-11 mobile:min-w-11 inline-flex items-center min-h-[44px] border border-[#E8D9F5] bg-white text-[#5F0080] font-medium px-5 py-2.5 rounded-xl disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5F0080]">

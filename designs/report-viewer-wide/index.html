@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind Breeze · 리포트 보기 비교</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#281e30;--muted:#665a6d;--accent:#5f2876;--line:#e8deec;--paper:#fffcf8;--canvas:#f5f1f6;font-family:"Apple SD Gothic Neo",system-ui,sans-serif;color:var(--ink);background:var(--canvas)}
+body{margin:0} button,a{font:inherit} button{color:inherit;cursor:pointer} a{color:inherit} [hidden]{display:none!important} :focus-visible{outline:3px solid #9161a6;outline-offset:3px}
+.comparison{background:#fff;display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;padding:12px clamp(12px,3vw,44px);border-bottom:1px solid var(--line)}
+.brand{font-size:15px;font-weight:800;letter-spacing:-.03em}.brand span{color:var(--accent)}
+.controls{display:flex;gap:8px;flex-wrap:wrap}.group{display:flex;gap:2px;background:#f3edf5;padding:3px;border-radius:10px}
+.group button{border:0;border-radius:7px;background:transparent;min-height:44px;padding:0 10px;font-size:13px;white-space:nowrap}.group button[aria-pressed=true]{background:#fff;color:var(--accent);box-shadow:0 1px 4px #32124522;font-weight:750}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}.stage>div{min-width:0}
+.app-nav{display:none;background:#301a40;color:#f7effa;padding:26px 16px;min-height:calc(100vh - 75px)}
+.app-nav strong{display:block;margin:0 0 28px}.app-nav ul{list-style:none;padding:0;margin:0;display:grid;gap:5px}.app-nav li{padding:12px 10px;color:#e1cfe8;white-space:nowrap}.app-nav li:last-child{background:#ffffff23;border-radius:10px;color:#fff;font-weight:700}.nav-icon{display:inline-block;width:24px;text-align:center;margin-right:8px}
+.bar{min-height:64px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;padding:10px clamp(12px,3vw,42px);background:#faf7fb}
+.bar strong{font-size:15px}.bar a,.action{border:1px solid #ded0e5;border-radius:10px;padding:10px 12px;min-height:44px;display:inline-flex;align-items:center;text-decoration:none;color:var(--accent);background:#fff;font-size:13px;font-weight:700}.bar div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.shell-content{padding:24px clamp(16px,3vw,40px) 52px}.wrap{max-width:1200px;margin-inline:auto;min-width:0}.path{margin:0 0 14px;font-size:13px;color:var(--muted)}
+.split{min-width:0}.preview{min-width:0}.work{display:none}
+.report-grid{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+.toc{display:none;padding:20px;background:#fff;border:1px solid var(--line);border-radius:16px;align-self:start;position:sticky;top:16px}.toc strong{font-size:14px}.toc a,.jump a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:14px}.toc a{display:flex;text-decoration:none;border-bottom:1px solid var(--line)}
+.jump{display:none;flex-wrap:wrap;gap:8px 18px;padding:0 16px;background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:14px}
+.reading{container-type:inline-size;min-width:0;background:var(--paper);border-radius:22px;overflow:hidden;outline:1px solid var(--line)}
+.reading section{padding:22px clamp(18px,3vw,40px);scroll-margin-top:12px}.reading section+section{border-top:1px solid #e8dfda}
+.reading .hero{background:linear-gradient(118deg,#eee3f3,#f8efeb 82%);padding-block:25px}
+.meta{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:12px}.sample,.status{background:#fff8eb;color:#654c28;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:700}.status{background:#ecf4eb;color:#315b43}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,42px);line-height:1.2;letter-spacing:-.06em;margin-top:12px;overflow-wrap:anywhere}h2{font-size:clamp(17px,1.7vw,23px);line-height:1.3;letter-spacing:-.035em;margin:0 0 8px}
+p,blockquote{line-height:1.65;overflow-wrap:anywhere}.copy{max-width:42em;color:#4d4053;font-size:15px}.hero .copy{margin-top:8px}.trend{display:flex;gap:6px 14px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}.trend h2{margin:0}.delta{color:#285b4a;font-size:14px;font-weight:800}
+figure{margin:0}.plot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:10px 12px;background:#f0f5ef;border:1px solid #d9e3d9;border-radius:12px;color:#36534a;font-size:11px}.ticks{display:flex;flex-direction:column;justify-content:space-between;padding:0 0 1px}.plot svg{display:block;width:100%;height:84px}.times{grid-column:2;display:flex;justify-content:space-between;gap:4px}
+figcaption{margin-top:7px;font-size:12px;color:var(--muted)}blockquote{margin:0;padding-left:12px;border-left:3px solid #b694ca}.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.panel p{font-size:14px;color:var(--muted)}.panel p+p{margin-top:10px}
+dialog{width:min(calc(100% - 32px),440px);max-height:calc(100dvh - 32px);border:1px solid var(--line);border-radius:18px;padding:20px;color:var(--ink)}dialog::backdrop{background:#24122a70}.dialog-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
+[data-variant=current] .reading{border-radius:14px}[data-variant=current] .reading section{padding:24px 18px;margin:0 12px}[data-variant=current] .report-grid{background:#e9ebe6;max-width:1240px;margin-inline:auto;padding-block:12px}[data-variant=current] .toc{border:0;background:#fcfaf5}[data-variant=current] .reading{background:#fcfaf5;outline:0}[data-variant=current] .path{margin-bottom:18px}
+[data-variant=current][data-role=coach] .shell-content{padding-inline:32px}[data-variant=current][data-role=coach] .wrap{max-width:1600px}[data-variant=current][data-role=coach] .preview{background:white;border:1px solid var(--line);border-radius:18px;padding:28px 24px}[data-variant=current][data-role=coach] .work{display:block;margin-top:14px}
+[data-variant=current][data-role=member] .shell-content{padding-inline:0}[data-variant=current][data-role=member] .wrap{max-width:640px;background:white;padding:26px 24px;border-radius:16px}[data-variant=current][data-role=member] .path{display:none}
+[data-variant=a] .wrap{max-width:1040px}
+[data-variant=b] .wrap{max-width:1200px}[data-variant=b] .jump{display:flex}
+@media(min-width:701px){
+  [data-variant=current] .report-grid{grid-template-columns:220px minmax(0,1fr);gap:24px;padding-inline:24px}
+  [data-variant=current] .toc{display:block}
+  [data-variant=current] .reading section{padding:24px 40px;margin:0}
+}
+@media(min-width:1024px){
+  [data-variant=current][data-role=coach]{grid-template-columns:216px minmax(0,1fr)}
+  [data-variant=current][data-role=coach] .app-nav,[data-variant=a][data-role=coach] .app-nav{display:block}
+  [data-variant=current][data-role=coach] .shell-content{padding-inline:72px}
+  [data-variant=current][data-role=coach] .split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:start}
+  [data-variant=current][data-role=coach] .preview{padding:40px}
+  [data-variant=current][data-role=coach] .work{margin:0}
+  [data-variant=a][data-role=coach]{grid-template-columns:68px minmax(0,1fr)}
+  [data-variant=a] .app-nav{padding-inline:9px;text-align:center}
+  [data-variant=a] .nav-label{display:none}
+  [data-variant=a] .nav-icon{width:auto;margin:0}
+  [data-variant=b] .report-grid{grid-template-columns:200px minmax(0,1fr);gap:24px}
+  [data-variant=b] .toc{display:block}[data-variant=b] .jump{display:none}
+}
+@container(max-width:160px){.plot{display:block;padding:5px 2px}.plot .ticks,.plot .times{display:none}}
+@media(max-width:560px){
+  .comparison{gap:7px;padding:8px 12px}.controls{gap:4px}.group button{padding-inline:8px}
+  .shell-content{padding:14px 12px 36px}.reading section{padding:18px 16px}.reading .hero{padding-block:18px}
+  [data-variant=current][data-role=coach] .shell-content{padding-inline:32px}
+  [data-variant=current][data-role=member] .wrap{padding-inline:24px}
+  [data-variant=current] .reading section{padding:18px;margin-inline:12px}
+}
+</style>
+</head>
+<body>
+<header class="comparison">
+  <div class="brand"><span>Mind Breeze</span> · 리포트 보기 비교</div>
+  <div class="controls">
+    <div class="group" role="group" aria-label="보기 권한">
+      <button type="button" data-switch-role="coach">코치</button><button type="button" data-switch-role="member">회원</button>
+    </div>
+    <div class="group" role="group" aria-label="레이아웃">
+      <button type="button" data-switch-variant="current">현재</button><button type="button" data-switch-variant="a">A 넓게 읽기</button><button type="button" data-switch-variant="b">B 목차와 읽기</button>
+    </div>
+  </div>
+</header>
+<main class="stage" data-role="coach" data-variant="current">
+  <aside class="app-nav" aria-label="코치 메뉴 예시">
+    <strong><span class="nav-icon">◈</span><span class="nav-label">Mind Breeze</span></strong>
+    <ul>
+      <li aria-label="홈"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">홈</span></li>
+      <li aria-label="클래스"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">클래스</span></li>
+      <li aria-label="회원"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">회원</span></li>
+      <li aria-label="리포트"><span class="nav-icon" aria-hidden="true">▧</span><span class="nav-label">리포트</span></li>
+    </ul>
+  </aside>
+  <div>
+    <header class="bar">
+      <strong id="screen-title">코치 리포트 상세</strong>
+      <div>
+        <button class="action" id="nav-button" type="button" hidden>메뉴</button>
+        <button class="action" id="work-button" type="button" hidden>코치의 기록</button>
+      </div>
+    </header>
+    <div class="shell-content"><div class="wrap">
+      <p class="path">리포트 › 저녁 호흡 명상 › 예시 회원</p>
+      <div class="split">
+        <div class="preview">
+          <nav class="jump" aria-label="리포트 섹션 바로가기">
+            <a href="#summary">요약</a><a href="#trend">변화 그래프</a><a href="#comment">코치 코멘트</a>
+          </nav>
+          <div class="report-grid">
+            <nav class="toc" aria-label="리포트 목차">
+              <strong>목차</strong><a href="#summary">요약</a><a href="#trend">변화 그래프</a><a href="#comment">코치 코멘트</a>
+            </nav>
+            <article class="reading" aria-labelledby="report-title">
+              <section class="hero" id="summary">
+                <div class="meta"><span class="sample">가상 데이터</span><span>저녁 호흡 명상 · 20분</span></div>
+                <h1 id="report-title">호흡이 느려진 저녁</h1>
+                <p class="copy">시작할 때보다 마칠 때 호흡이 느려졌어요.</p>
+              </section>
+              <section id="trend">
+                <div class="trend"><h2>호흡 변화</h2><span class="delta">분당 4회 감소</span></div>
+                <figure>
+                  <div class="plot">
+                    <div class="ticks"><span>16회</span><span>14회</span><span>12회</span></div>
+                    <svg role="img" aria-label="호흡이 분당 16회에서 12회로 감소한 예시" viewBox="0 0 400 84" preserveAspectRatio="none">
+                      <path d="M0 5H400 M0 42H400 M0 79H400" fill="none" stroke="#b9cfc2" vector-effect="non-scaling-stroke"/>
+                      <path d="M0 5L80 18L160 38L240 31L320 59L400 79" fill="none" stroke="#387561" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+                    </svg>
+                    <div class="times"><span>시작</span><span>10분</span><span>20분</span></div>
+                  </div>
+                  <figcaption>분당 호흡 횟수 · 설명용 가상 시계열</figcaption>
+                </figure>
+              </section>
+              <section id="comment">
+                <h2>코치 코멘트</h2>
+                <blockquote class="copy">호흡을 바꾸려 애쓰기보다 내쉬는 길이를 가볍게 알아차려 보세요.</blockquote>
+              </section>
+            </article>
+          </div>
+        </div>
+        <aside class="work panel" aria-label="코치의 기록">
+          <h2>코치의 기록</h2><p><span class="status">승인 완료</span></p>
+          <p>회원 공개 상태와 리포트 작업을 확인하는 영역입니다.</p>
+          <p>목록으로 · PDF 다운로드 · 메일 발송</p>
+        </aside>
+      </div>
+    </div></div>
+  </div>
+</main>
+<dialog id="work-dialog" aria-labelledby="work-title">
+  <div class="dialog-head"><h2 id="work-title">코치의 기록</h2><form method="dialog"><button class="action">닫기</button></form></div>
+  <p><span class="status">승인 완료</span></p><p>목록으로 · PDF 다운로드 · 메일 발송</p>
+</dialog>
+<dialog id="nav-dialog" aria-labelledby="nav-title">
+  <div class="dialog-head"><h2 id="nav-title">코치 메뉴</h2><form method="dialog"><button class="action">닫기</button></form></div>
+  <p>홈 · 클래스 · 회원 · 리포트</p>
+</dialog>
+<script>
+const stage = document.querySelector('.stage');
+const query = new URLSearchParams(location.search);
+const roleButtons = [...document.querySelectorAll('[data-switch-role]')];
+const variantButtons = [...document.querySelectorAll('[data-switch-variant]')];
+const nav = document.querySelector('#nav-button');
+const work = document.querySelector('#work-button');
+function render() {
+  const {role, variant} = stage.dataset;
+  roleButtons.forEach((button) => button.setAttribute('aria-pressed', button.dataset.switchRole === role));
+  variantButtons.forEach((button) => button.setAttribute('aria-pressed', button.dataset.switchVariant === variant));
+  document.querySelector('#screen-title').textContent = role === 'coach' ? '코치 리포트 상세' : '회원 리포트 상세';
+  nav.hidden = work.hidden = role !== 'coach' || variant === 'current';
+}
+for (const [field, buttons] of [['role', roleButtons], ['variant', variantButtons]]) {
+  for (const button of buttons) {
+    const value = Object.values(button.dataset)[0];
+    if (query.get(field) === value) stage.dataset[field] = value;
+    button.addEventListener('click', () => {
+      stage.dataset[field] = value;
+      query.set(field, value);
+      history.replaceState(null, '', '?' + query);
+      window.scrollTo(0, 0);
+      render();
+    });
+  }
+}
+nav.addEventListener('click', () => document.querySelector('#nav-dialog').showModal());
+work.addEventListener('click', () => document.querySelector('#work-dialog').showModal());
+render();
+</script>
+</body>
+</html>
