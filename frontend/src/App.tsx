@@ -147,8 +147,6 @@ const CodeEntryPage = lazy(() => import('./pages/class/CodeEntryPage'));
 // SDD-337: 임시 회원 입구 — 빌드 상수가 꺼진 운영 번들에서는 import 와 라우트가 통째로 제거된다.
 const TempEntryPage = import.meta.env.VITE_TEMP_MEMBER_ENTRY_ENABLED === 'true' ? lazy(() => import('./pages/temp-member/TempEntryPage')) : null;
 const ClassEntryPage = lazy(() => import('./pages/class/EntryPage'));
-// SDD-338: AI 대화형 맞춤 명상 시험판 — 빌드 상수가 꺼진 번들에서는 import 와 라우트가 통째로 제거된다.
-const AiMeditationPage = import.meta.env.VITE_AI_MEDITATION_ENABLED === 'true' ? lazy(() => import('./pages/client/ai-meditation/ai-meditation-page')) : null;
 const OrgPublicPage = lazy(() => import('./pages/OrgPublicPage'));
 const OrgDashboardPage = lazy(() => import.meta.env.VITE_UI_V2 === 'true'
   ? import('./pages/org/ui-v2/ui-v2-org-dashboard-page').then((module) => ({ default: module.UiV2OrgDashboardPage }))
@@ -286,7 +284,10 @@ const router = createBrowserRouter(
         <Route path="/app/counseling" element={<CounselingGate area="member"><RoleGuard role="client"><CounselingListPage role="member" /></RoleGuard></CounselingGate>} />
         <Route path="/app/counseling/:relationshipId" element={<CounselingGate area="member"><RoleGuard role="client"><CounselingDetailPage role="member" /></RoleGuard></CounselingGate>} />
         <Route path="/app/sessions" element={<RoleGuard role="client"><Navigate to="/app/classes" replace /></RoleGuard>} />
-        {AiMeditationPage && <Route path="/app/ai" element={<RoleGuard role="client"><AiMeditationPage /></RoleGuard>} />}
+        {/* 기존 명상 북마크·딥링크는 회원 홈으로 보낸다. */}
+        <Route path="/app/ai/*" element={<Navigate to="/app" replace />} />
+        <Route path="/app/ai-meditation/*" element={<Navigate to="/app" replace />} />
+        <Route path="/ai-meditation/*" element={<Navigate to="/app" replace />} />
         <Route path="/app/profile/upload-status" element={<RoleGuard role="client"><MyUploadStatusPage /></RoleGuard>} />
         <Route path="/app/*" element={<RoleGuard role="client"><ClientAppPage /></RoleGuard>} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

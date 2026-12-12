@@ -1,0 +1,222 @@
+{
+  "home": {
+    "viewport": [
+      390,
+      844
+    ],
+    "safeAreaTop": "47px",
+    "toolbar": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "normal",
+      "top": 47,
+      "height": 58
+    },
+    "before": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "none"
+    },
+    "after": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "none"
+    },
+    "scroll": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "normal"
+    },
+    "shell": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgb(250, 249, 252)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "normal"
+    },
+    "tabs": [
+      {
+        "label": "홈",
+        "path": "/app",
+        "width": 71.1953125,
+        "height": 64
+      },
+      {
+        "label": "내 클래스",
+        "path": "/app/classes",
+        "width": 71.203125,
+        "height": 64
+      },
+      {
+        "label": "대화",
+        "path": "/app/chat",
+        "width": 71.1953125,
+        "height": 64
+      },
+      {
+        "label": "리포트",
+        "path": "/app/reports",
+        "width": 71.203125,
+        "height": 64
+      },
+      {
+        "label": "설정",
+        "path": "/app/profile",
+        "width": 71.203125,
+        "height": 64
+      }
+    ],
+    "tabLabels": [
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      }
+    ],
+    "card": false,
+    "title": "나에게 돌아오는 시간"
+  },
+  "reports": {
+    "viewport": [
+      390,
+      844
+    ],
+    "safeAreaTop": "47px",
+    "toolbar": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "normal",
+      "top": 47,
+      "height": 58
+    },
+    "before": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "none"
+    },
+    "after": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "none"
+    },
+    "scroll": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "normal"
+    },
+    "shell": {
+      "boxShadow": "none",
+      "backgroundImage": "none",
+      "backgroundColor": "rgb(250, 249, 252)",
+      "borderBottomWidth": "0px",
+      "backdropFilter": "none",
+      "filter": "none",
+      "content": "normal"
+    },
+    "tabs": [
+      {
+        "label": "홈",
+        "path": "/app",
+        "width": 71.1953125,
+        "height": 64
+      },
+      {
+        "label": "내 클래스",
+        "path": "/app/classes",
+        "width": 71.203125,
+        "height": 64
+      },
+      {
+        "label": "대화",
+        "path": "/app/chat",
+        "width": 71.1953125,
+        "height": 64
+      },
+      {
+        "label": "리포트",
+        "path": "/app/reports",
+        "width": 71.203125,
+        "height": 64
+      },
+      {
+        "label": "설정",
+        "path": "/app/profile",
+        "width": 71.203125,
+        "height": 64
+      }
+    ],
+    "tabLabels": [
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      },
+      {
+        "height": 17.59375,
+        "lineHeight": 17.6
+      }
+    ],
+    "card": false,
+    "title": "나의 리포트"
+  }
+}
