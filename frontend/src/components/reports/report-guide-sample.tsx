@@ -1,6 +1,6 @@
 import MemberReportViewV2 from '../member-report-v2/MemberReportViewV2';
 import { extractMemberReport, isMemberReportV2 } from '../../lib/api/member-report';
-import sample from '../../lib/member-report/__fixtures__/v2/mindcare.json';
+import sample from '../../lib/member-report/__fixtures__/v2/bodycare.json';
 
 export default function ReportGuideSample() {
   const report = extractMemberReport({ member_report: sample });
