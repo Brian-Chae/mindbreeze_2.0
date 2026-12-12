@@ -28,20 +28,20 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllEnvs(); });
 
 describe('SDD-339 정식 메뉴', () => {
-  it('플래그 켜짐: 모바일 하단 메뉴에 홈 · 내 클래스 · AI 명상 · 대화 · 리포트 · 설정 순서', () => {
+  it('플래그 켜짐: 모바일 하단 메뉴에 홈 · 내 클래스 · 대화 · 리포트 · 설정 순서', () => {
     vi.stubEnv('VITE_AI_MEDITATION_ENABLED', 'true');
-    expect(getMobileMenuTabs('client', false).map((t) => t.label)).toEqual(['홈', '내 클래스', 'AI 명상', '대화', '리포트', '설정']);
-    expect(getMobileMenuTabs('client', false)[2]).toMatchObject({ to: '/app/ai', icon: 'sparkle' });
+    expect(getMobileMenuTabs('client', false).map((t) => t.label)).toEqual(['홈', '내 클래스', '대화', '리포트', '설정']);
+    expect(getMobileMenuTabs('client', false)[2]).toMatchObject({ to: '/app/chat', icon: 'message' });
   });
   it('플래그 꺼짐: 하단 메뉴·왼쪽 메뉴에 AI 명상이 없다', () => {
     vi.stubEnv('VITE_AI_MEDITATION_ENABLED', 'false');
     expect(getMobileMenuTabs('client', false)).toHaveLength(5);
     expect(buildMemberNavItems(badges, true).some((i) => i.to === '/app/ai')).toBe(false);
   });
-  it('플래그 켜짐: 왼쪽 메뉴에 내 클래스 다음 AI 명상', () => {
+  it('플래그 켜짐: 왼쪽 메뉴에 내 상담·대화는 보이고 AI 명상은 없다', () => {
     vi.stubEnv('VITE_AI_MEDITATION_ENABLED', 'true');
     const labels = buildMemberNavItems(badges, true).map((i) => i.label);
-    expect(labels.slice(0, 3)).toEqual(['홈', '내 클래스', 'AI 명상']);
+    expect(labels).toEqual(['홈', '내 클래스', '내 상담', '대화', '리포트', '설정']);
   });
 });
 
@@ -73,7 +73,8 @@ describe('SDD-339 AimLayout', () => {
     render(createElement(AimLayout, { stage: 'start', side: baseSide }, null));
     const nav = container.querySelector('nav[aria-label="하단 메뉴"]');
     expect(nav).not.toBeNull();
-    expect(nav?.textContent).toContain('AI 명상');
+    expect(nav?.querySelectorAll('a')).toHaveLength(5);
+    expect(nav?.querySelector('a[href="/app/chat"]')?.textContent).toContain('대화');
   });
   it('남은 무료 횟수를 상단에 보인다', () => {
     render(createElement(AimLayout, { stage: 'start', side: baseSide }, null));

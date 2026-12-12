@@ -118,10 +118,10 @@ describe('QA338-31 플래그', () => {
     expect(container.querySelector('[data-testid="ai-meditation-card"]')?.getAttribute('href')).toBe('/app/ai');
     expect(container.textContent).toContain('오늘 이야기로 만드는 나만의 명상');
   });
-  it('App 라우트는 빌드 상수 플래그가 켜졌을 때만 등록된다', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
-    expect(src).toMatch(/const AiMeditationPage = import\.meta\.env\.VITE_AI_MEDITATION_ENABLED === 'true' \?/);
-    expect(src).toMatch(/\{AiMeditationPage && <Route path="\/app\/ai"/);
+  it('dev 웹 빌드에서 AI 명상 플래그를 끈다', () => {
+    const workflow = readFileSync(resolve(process.cwd(), '../.github/workflows/deploy-dev.yml'), 'utf8');
+    expect(workflow).toContain('VITE_AI_MEDITATION_ENABLED=false');
+    expect(workflow).not.toContain('VITE_AI_MEDITATION_ENABLED=true');
   });
 });
 
@@ -303,13 +303,12 @@ describe('음성 대화', () => {
   });
 });
 
-describe('SDD-338 홈 진입 카드 — 두 홈 모두', () => {
-  // dev 는 VITE_UI_V2=true 라 D안 홈(ui-v2-home-page)을 쓴다. 기존 홈에만 넣으면 dev 에서 카드가 안 보인다.
+describe('회원 홈의 AI 명상 진입점', () => {
   it.each([
     'src/pages/client/member-structure-home-page.tsx',
     'src/pages/client/ui-v2/ui-v2-home-page.tsx',
-  ])('%s 에 AiMeditationHomeCard 가 있다', (file) => {
+  ])('%s 에 보존된 AiMeditationHomeCard 를 연결하지 않는다', (file) => {
     const src = readFileSync(resolve(__dirname, '..', file), 'utf8');
-    expect(src).toContain('<AiMeditationHomeCard />');
+    expect(src).not.toContain('AiMeditationHomeCard');
   });
 });

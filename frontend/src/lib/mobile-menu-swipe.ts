@@ -1,17 +1,14 @@
 import { isCounselingEnabled } from './feature-flags';
 import type { UserRole } from './api/auth';
-import { isAiMeditationEnabled } from './ai-meditation/flag';
 
-export interface MobileMenuTab { to: string; label: string; icon: 'home' | 'calendar' | 'users' | 'report' | 'message' | 'settings' | 'sparkle' }
+export interface MobileMenuTab { to: string; label: string; icon: 'home' | 'calendar' | 'users' | 'report' | 'message' | 'settings' }
 export interface SwipeSample { x: number; time: number }
 
-/** 실제 pill과 제스처가 공유하는 메뉴 순서. 설정까지 다섯 탭(AI 명상 플래그가 켜지면 여섯 탭)을 같은 순서로 이동한다. */
+/** 실제 하단 메뉴와 제스처가 공유하는 다섯 탭의 순서. */
 export function getMobileMenuTabs(role: UserRole | null | undefined, counseling = isCounselingEnabled()): MobileMenuTab[] {
-  // SDD-339: 'AI 명상'은 정식 메뉴(플래그가 켜진 경우만). 순서: 홈 · 내 클래스 · AI 명상 · 대화/상담 · 리포트 · 설정
   if (role === 'client') return [
     { to: '/app', label: '홈', icon: 'home' },
     { to: '/app/classes', label: '내 클래스', icon: 'calendar' },
-    ...(isAiMeditationEnabled() ? [{ to: '/app/ai', label: 'AI 명상', icon: 'sparkle' as const }] : []),
     counseling ? { to: '/app/counseling', label: '상담', icon: 'users' } : { to: '/app/chat', label: '대화', icon: 'message' },
     { to: '/app/reports', label: '리포트', icon: 'report' },
     { to: '/app/profile', label: '설정', icon: 'settings' },
