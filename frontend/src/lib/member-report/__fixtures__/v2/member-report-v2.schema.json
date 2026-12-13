@@ -346,6 +346,73 @@
       "title": "EffectPair",
       "type": "object"
     },
+    "FineSeriesV2": {
+      "additionalProperties": false,
+      "description": "표시 전용 세부 창. 각 점은 해당 창의 가운데에 놓인다.",
+      "properties": {
+        "step_seconds": {
+          "enum": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            10,
+            12,
+            15,
+            20,
+            30,
+            60
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Step Seconds",
+          "type": "integer"
+        },
+        "values": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "axis_min": {
+          "title": "Axis Min",
+          "type": "number"
+        },
+        "axis_max": {
+          "title": "Axis Max",
+          "type": "number"
+        },
+        "group_band": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupBandV2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "step_seconds",
+        "values",
+        "axis_min",
+        "axis_max"
+      ],
+      "title": "FineSeriesV2",
+      "type": "object"
+    },
     "GroupBandV2": {
       "additionalProperties": false,
       "description": "분별 그룹 평균 ± 1 표준편차(모집단 SD). 유효 인원 < MIN_GROUP_N 인 분은 mean·sd = None.",
@@ -1702,6 +1769,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/GroupBandV2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "series_fine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FineSeriesV2"
             },
             {
               "type": "null"

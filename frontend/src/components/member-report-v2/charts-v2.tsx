@@ -16,18 +16,19 @@ interface TimeProps { series: SeriesV2; title: string; narrow?: boolean; settleM
 export function TimeChartV2({ series, title, narrow = false, settleMinutes }: TimeProps) {
   const box = narrow ? NARROW : WIDE;
   const mins = series.minutes;
+  const fine = series.series_fine;
   const useNorm = series.values === null;
-  const mine = (useNorm ? series.norm : series.values) ?? [];
+  const mine = fine?.values ?? (useNorm ? series.norm : series.values) ?? [];
   const x0 = mins[0] ?? 1;
   const x1 = mins[mins.length - 1] ?? x0 + 1;
   const xAt = (m: number): number => scaleLinear(m, x0 - 0.5, x1 + 0.5, box.l, box.w - box.r);
-  const xs = mins.map(xAt);
+  const xs = fine ? fine.values.map((_, i) => xAt(x0 - 0.5 + (i + 0.5) * fine.step_seconds / 60)) : mins.map(xAt);
   const spanMinutes = x1 - x0 + 1; // 측정 분 범위 — 개인선 완화 강도 기준(PDF 와 동일)
-  const d0 = useNorm ? 0 : (series.axis_min ?? 0);
-  const d1 = useNorm ? 1 : (series.axis_max ?? 1);
+  const d0 = useNorm ? 0 : (fine?.axis_min ?? series.axis_min ?? 0);
+  const d1 = useNorm ? 1 : (fine?.axis_max ?? series.axis_max ?? 1);
   const baseY = box.h - box.b;
   const clampY = (v: number): number => Math.min(baseY, Math.max(box.t, scaleLinear(v, d0, d1, baseY, box.t)));
-  const band = series.group_band;
+  const band = fine ? (fine.group_band ?? null) : series.group_band;
   const lo = band ? band.mean.map((m, i) => (m === null || band.sd[i] === null ? null : m - (band.sd[i] as number))) : [];
   const hi = band ? band.mean.map((m, i) => (m === null || band.sd[i] === null ? null : m + (band.sd[i] as number))) : [];
   const ticks = useNorm ? [] : [d0, (d0 + d1) / 2, d1];
@@ -47,7 +48,12 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
       {useNorm && <path className="mr2-grid" d={`M${box.l},${baseY}H${box.w - box.r}`} />}
       {band && <path className="mr2-band" d={smoothBandPath(xs, lo, hi, clampY)} />}
       {band && <path className="mr2-gmean" d={smoothRunsPath(xs, band.mean, clampY)} />}
-      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, spanMinutes)} />
+      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, fine ? 'fine' : spanMinutes)} />
+      {fine && mine.map((v, i) => (
+        v != null && mine[i - 1] == null && mine[i + 1] == null
+          ? <circle key={i} className="mr2-point" cx={xs[i]} cy={clampY(v)} r={1.8} />
+          : null
+      ))}
       {xTicks.map((m) => (
         <text key={m} className="mr2-axis" x={xAt(m)} y={box.h - 8} textAnchor="middle">{m}분</text>
       ))}

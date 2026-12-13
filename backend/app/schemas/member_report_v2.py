@@ -34,7 +34,7 @@ from app.core.report_terms import HRV_NAME
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # v1 에서 변경 없이 재사용(수정 금지)
 from app.schemas.member_report import (  # noqa: F401  (재노출)
@@ -238,6 +238,16 @@ class GroupBandV2(_Strict):
         return self
 
 
+class FineSeriesV2(_Strict):
+    """표시 전용 세부 창. 각 점은 해당 창의 가운데에 놓인다."""
+
+    step_seconds: int = Field(gt=0, le=60, json_schema_extra={"enum": [s for s in range(1, 61) if 60 % s == 0]})
+    values: list[Optional[float]]
+    axis_min: float
+    axis_max: float
+    group_band: Optional[GroupBandV2] = None
+
+
 class SeriesV2(_Strict):
     minutes: list[int]  # 표기 분(1..last_minute)
     values: Optional[list[Optional[float]]] = None  # 나의 매분 값, 결측 None
@@ -248,6 +258,7 @@ class SeriesV2(_Strict):
     axis_unit: str
     settle_shade: bool = True  # 첫 2분 회색 배경
     group_band: Optional[GroupBandV2] = None  # 그룹 숨김·lf_hf 이면 None
+    series_fine: Optional[FineSeriesV2] = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _check(self) -> "SeriesV2":
@@ -263,6 +274,20 @@ class SeriesV2(_Strict):
             for i in range(min(SETTLE_MINUTES, n)):
                 if self.group_band.mean[i] is not None:
                     raise ValueError("안착 시간 분에는 그룹 평균을 두지 않음")
+        fine = self.series_fine
+        if fine is not None:
+            if self.values is None or 60 % fine.step_seconds:
+                raise ValueError("세부 시계열은 분을 균등하게 나눈 값이어야 함")
+            per_minute = 60 // fine.step_seconds
+            size = n * per_minute
+            settle = SETTLE_MINUTES * per_minute
+            if len(fine.values) != size or any(v is not None for v in fine.values[:settle]):
+                raise ValueError("세부 시계열 길이 또는 안착 시간 불일치")
+            if fine.axis_min >= fine.axis_max:
+                raise ValueError("세부 시계열 축 범위 오류")
+            band = fine.group_band
+            if band is not None and (self.group_band is None or len(band.n) != size or any(band.n[:settle])):
+                raise ValueError("세부 그룹 띠 범위 또는 안착 시간 불일치")
         return self
 
 

@@ -319,3 +319,45 @@ def test_측정자_v2에는_group_story가_붙지_않는다():
     inp = replace(inputs(), group_story=_group_story_dict())
     r = assemble_member_report_v2(inp)
     assert r.get("group_story") is None
+
+
+def test_rmssd_10초_그래프만_추가하고_분_단위_리포트를_보존한다():
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app.services.member_report_v2_builder import _rmssd_display_windows
+
+    # 시간당 원본의 순서·중복 초와 PPG 결측을 그대로 재현한다.
+    def row(sec, rmssd):
+        return SimpleNamespace(device_timestamp_ms=sec * 1000, rmssd=rmssd, algorithm_version="test")
+
+    samples = [
+        row(119, 45), row(120, 50), row(120, 70), row(129, 80), row(130, 72),
+        row(140, 90), row(141, None), row(142, None), row(659, 100), row(660, 900),
+    ]
+    fine_points = _rmssd_display_windows(samples, start_sec=0, n=11)
+    assert fine_points == {12: 70, 13: 72, 65: 100}
+
+    inp = inputs(n=11, group=11)
+    expected = assemble_member_report_v2(inp)
+    isolated_group = [{12: 55} for _ in range(10)] + [{}]
+    assert assemble_member_report_v2(replace(inp, rmssd_fine=(fine_points, isolated_group))) == expected
+    fine_group = [{12: 55, 13: 55, 14: 55, 15: 55} for _ in range(9)] + [{12: 65, 14: 65, 15: 65}, {}]
+    actual = assemble_member_report_v2(replace(inp, rmssd_fine=(fine_points, fine_group)))
+    section = actual["metrics"]["rmssd"]["body"]["series"]
+    fine = section.pop("series_fine")
+    assert fine["step_seconds"] == 10
+    assert len(fine["values"]) == 66
+    assert fine["values"][:12] == [None] * 12
+    assert fine["values"][12] is not None and fine["values"][14] is None
+    assert fine["values"][-1] is not None
+    assert fine["group_band"]["n"][12:14] == [10, 9]
+    assert fine["group_band"]["mean"][12] is not None
+    assert fine["group_band"]["sd"][12] is not None
+    assert fine["group_band"]["mean"][13] is None
+    assert fine["group_band"]["sd"][13] is None
+    assert json.dumps(actual, ensure_ascii=False) == json.dumps(expected, ensure_ascii=False)
+    short = inputs(n=10, group=11)
+    assert assemble_member_report_v2(replace(short, rmssd_fine=(fine_points, fine_group))) == (
+        assemble_member_report_v2(short)
+    )

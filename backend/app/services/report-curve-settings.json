@@ -1,6 +1,7 @@
 {
   "curveStrength": 1,
   "displayPeakWeight": 0.25,
+  "fineNeighborWeight": 0.25,
   "durationSmoothing": {
     "baseMinutes": 10,
     "steps": [

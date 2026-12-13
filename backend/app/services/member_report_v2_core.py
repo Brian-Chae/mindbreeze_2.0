@@ -130,7 +130,8 @@ class BandData:
         return any(m is not None for m in self.mean)
 
 
-def group_band(others: Sequence[Minutes], n: int, ndigits: int = 3) -> BandData:
+def group_band(others: Sequence[Minutes], n: int, ndigits: int = 3, *,
+               settle_points: int = SETTLE_MINUTES) -> BandData:
     """분별 그룹 평균과 모집단 SD(ddof=0), 유효 인원. 본인은 `others` 에 넣지 않는다.
 
     안착 분(0·1)은 평균을 두지 않는다. 유효 인원 < MIN_GROUP_N 인 분은 mean·sd = None(선·띠 끊김)."""
@@ -138,7 +139,7 @@ def group_band(others: Sequence[Minutes], n: int, ndigits: int = 3) -> BandData:
     sd: list[Optional[float]] = []
     cnt: list[int] = []
     for i in range(n):
-        if i < SETTLE_MINUTES:
+        if i < settle_points:
             mean.append(None), sd.append(None), cnt.append(0)
             continue
         vals = [float(o[i]) for o in others if is_num(o.get(i))]

@@ -15,7 +15,9 @@ from app.core.report_terms import HRV_NAME
 
 import logging
 import math
+import statistics
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
@@ -38,6 +40,9 @@ KEYS = ("motion", "heart_rate", "rmssd", "lf_hf", "focus", "relaxation", "emotio
 ALL_KEYS = (*KEYS, "aperiodic")
 LINEAR = ("motion", "heart_rate", "focus", "relaxation", "emotional_balance")
 VALUE_ROUND = 3
+RMSSD_DISPLAY_SECONDS = 10
+RMSSD_DISPLAY_POINTS_PER_MIN = 60 // RMSSD_DISPLAY_SECONDS
+RMSSD_DISPLAY_MIN_MINUTES = 11
 
 
 # ── 입력 ──────────────────────────────────────────────────────────
@@ -65,6 +70,7 @@ class ReportInputs:
     ap: Optional[ApInput] = None
     group_story: Optional[dict] = None  # SDD-329 D: 미측정 회원용 그룹 기록 서사(GroupStory 계약 dict)
     no_consent: bool = False  # SDD-346: 본인 측정이 없는 이유가 뇌파 측정 미동의(표지·종합 의견 문구)
+    rmssd_fine: Optional[tuple[Minutes, list[Minutes]]] = None
 
 
 def rebase(person: PersonMinutes, shift: int) -> PersonMinutes:
@@ -118,6 +124,31 @@ def _series_dict(minutes: list[int], values: Optional[list], norm: Optional[list
         "minutes": minutes, "values": values, "norm": norm, "value_transform": transform,
         "axis_min": axis[0] if axis else None, "axis_max": axis[1] if axis else None, "axis_unit": unit,
         "settle_shade": True,
+        "group_band": None if band is None else {"mean": band.mean, "sd": band.sd, "n": band.n},
+    }
+
+
+def _add_rmssd_display_series(series: dict, base: float, n: int, data: tuple[Minutes, list[Minutes]]) -> None:
+    mine, others = data
+    size = n * RMSSD_DISPLAY_POINTS_PER_MIN
+    settle = SETTLE_MINUTES * RMSSD_DISPLAY_POINTS_PER_MIN
+    relative = core.to_relative(mine, base)
+    values = [_r(relative.get(i), VALUE_ROUND) if i >= settle else None for i in range(size)]
+    if not any(a is not None and b is not None for a, b in zip(values, values[1:])):
+        return
+    band = None
+    if series["group_band"] is not None:
+        band = core.group_band([core.to_relative(other, base) for other in others], size, settle_points=settle)
+        if not any(a is not None and b is not None for a, b in zip(band.mean, band.mean[1:])):
+            return
+    axis = core.axis_range([v for v in values if v is not None], band)
+    if axis is None:
+        return
+    series["series_fine"] = {
+        "step_seconds": RMSSD_DISPLAY_SECONDS,
+        "values": values,
+        "axis_min": min(series["axis_min"], axis[0]),
+        "axis_max": max(series["axis_max"], axis[1]),
         "group_band": None if band is None else {"mean": band.mean, "sd": band.sd, "n": band.n},
     }
 
@@ -196,7 +227,8 @@ def _linear_metric(key: str, mine: Minutes, others: list[PersonMinutes], n: int,
     return _Metric(_section(key, body), before, after, delta, direction, None, sentence, quiet)
 
 
-def _rmssd_metric(mine: Minutes, others: list[PersonMinutes], n: int, quiet_idx: Optional[int], short: bool) -> _Metric:
+def _rmssd_metric(mine: Minutes, others: list[PersonMinutes], n: int, quiet_idx: Optional[int], short: bool,
+                  fine: Optional[tuple[Minutes, list[Minutes]]] = None) -> _Metric:
     key = "rmssd"
     if core.valid_after_settle(mine, n) == 0 or (not short and core.valid_after_settle(mine, n) < MIN_VALID_MINUTES):
         return _Metric(_missing(key, "poor_signal"))
@@ -211,6 +243,8 @@ def _rmssd_metric(mine: Minutes, others: list[PersonMinutes], n: int, quiet_idx:
     band_out = band if show_group else None
     axis = core.axis_range([rel[i] for i in rel if SETTLE_MINUTES <= i < n], band_out)
     series = _series_dict(list(range(1, n + 1)), _series_values(rel, n), None, "pct_vs_first5", axis, "%", band_out)
+    if fine is not None and n >= RMSSD_DISPLAY_MIN_MINUTES:
+        _add_rmssd_display_series(series, base, n, fine)
     group_fields = {"group": _group_block(key, dist) if show_group and dist else None,
                     "group_hidden_reason": None if show_group else "min_n"}
     reading = W.READING_STD if show_group else W.READING_NO_GROUP
@@ -335,7 +369,7 @@ def assemble_member_report_v2(inp: ReportInputs) -> dict:
         qi = quiet_pick.start if quiet_pick else None
         for key in LINEAR:
             ms[key] = _linear_metric(key, person.get(key, {}), inp.others, n, qi, short)
-        ms["rmssd"] = _rmssd_metric(person.get("rmssd", {}), inp.others, n, qi, short)
+        ms["rmssd"] = _rmssd_metric(person.get("rmssd", {}), inp.others, n, qi, short, inp.rmssd_fine)
         ms["lf_hf"] = _lf_hf_metric(person.get("lf_hf", {}), n, short,
                                     ms["heart_rate"].sentence if ms["heart_rate"].direction else None,
                                     ms["relaxation"].sentence if ms["relaxation"].direction else None)
@@ -495,6 +529,33 @@ def assemble_member_report_v2(inp: ReportInputs) -> dict:
 
 
 # ── DB 연결 ───────────────────────────────────────────────────────
+def _rmssd_display_windows(rows: list, start_sec: int, n: int) -> Minutes:
+    """유효한 RMSSD를 초별로 합친 뒤 10초 창의 중앙값을 구한다."""
+    from app.services import member_report_builder as v1
+
+    seconds: dict[int, list[float]] = defaultdict(list)
+    for row in rows:
+        ms = v1._ms_of(row)
+        if ms is None:
+            continue
+        sec = math.floor(ms / 1000) - start_sec
+        if SETTLE_MINUTES * 60 <= sec < n * 60:
+            values = seconds[sec]
+            if core.is_num(row.rmssd) and row.rmssd > 0 and not v1._legacy_hrv(row):
+                values.append(row.rmssd)
+
+    buckets: dict[int, list[Optional[float]]] = defaultdict(list)
+    for sec, values in seconds.items():
+        buckets[sec // RMSSD_DISPLAY_SECONDS].append(statistics.median(values) if values else None)
+
+    out: Minutes = {}
+    for index, samples in buckets.items():
+        valid = [v for v in samples if v is not None]
+        if len(valid) * 2 >= len(samples):
+            out[index] = statistics.median(valid)
+    return out
+
+
 def _ap_input(db, sid, pid, base_ms: float, shift: int, n: int, raw_reader) -> ApInput:
     """원시 EEG 로 처음/마지막 5분과 5분 타일 1/f 를 만든다(v1 의 산출 함수 재사용). 실패해도 예외를 올리지 않는다."""
     from app.services import member_report_builder as v1
@@ -550,6 +611,13 @@ def build_member_report_v2(db, session_id: uuid.UUID | str, participant_id: uuid
     local = v1._utc(ref).astimezone(v1.KST) if ref is not None else datetime.now(v1.KST)
     ap = None
     n = core.measured_length(person)
+    rmssd_fine = None
+    if worn and n >= RMSSD_DISPLAY_MIN_MINUTES:
+        start_sec = base_sec + shift * 60
+        rmssd_fine = (
+            _rmssd_display_windows(mine_rows, start_sec, n),
+            [_rmssd_display_windows(by_pid.get(r.id, []), start_sec, n) for r in roster.others],
+        )
     if worn and n - 0 >= MIN_VALID_MINUTES + SETTLE_MINUTES:
         ap = _ap_input(db, sid, pid, base_sec * 1000.0, shift, n, raw_reader)
     group_story = None
@@ -570,7 +638,7 @@ def build_member_report_v2(db, session_id: uuid.UUID | str, participant_id: uuid
         program=program, program_label=f"{program} {seq}회차" if seq else program,
         member_code=f"B{seq or 1}-{roster.me_ordinal}", session_date=f"{local:%Y-%m-%d}", start_clock=f"{local:%H:%M}",
         issued_on=f"{datetime.now(v1.KST):%Y-%m-%d}", person=person, others=others, worn=worn, ap=ap,
-        group_story=group_story, no_consent=no_consent)
+        group_story=group_story, no_consent=no_consent, rmssd_fine=rmssd_fine)
     logger.info("[member_report_v2] session=%s 시작 보정=%s분 길이=%s분 그룹=%s명", sid, shift, n, len(others))
     return assemble_member_report_v2(inp)
 

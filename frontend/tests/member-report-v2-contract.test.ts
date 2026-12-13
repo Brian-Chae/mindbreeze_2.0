@@ -89,7 +89,12 @@ describe('member_report.v2 계약 픽스처', () => {
     expect(Object.keys(defs.Quiet5.properties!).sort()).toEqual(Object.keys(r.quiet5!).sort());
     const body = r.metrics.heart_rate!.body!;
     expect(Object.keys(defs.MetricBodyV2.properties!).sort()).toEqual(Object.keys(body).sort());
-    expect(Object.keys(defs.SeriesV2.properties!).sort()).toEqual(Object.keys(body.series).sort());
+    expect(Object.keys(defs.SeriesV2.properties!).filter((k) => k !== 'series_fine').sort())
+      .toEqual(Object.keys(body.series).sort());
+    expect(defs.SeriesV2.properties).toHaveProperty('series_fine');
+    expect(schema.$defs.SeriesV2.required).not.toContain('series_fine');
+    expect(Object.keys(defs.FineSeriesV2.properties!).sort())
+      .toEqual(['axis_max', 'axis_min', 'group_band', 'step_seconds', 'values']);
     expect(Object.keys(defs.DistributionV2.properties!).sort()).toEqual(Object.keys(body.group!.distribution).sort());
     expect(Object.keys(defs.GroupBandV2.properties!).sort()).toEqual(Object.keys(body.series.group_band!).sort());
   });

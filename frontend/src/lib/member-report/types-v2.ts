@@ -96,6 +96,12 @@ export interface Quiet5 {
 
 /** 분별 그룹 평균 ± 1 표준편차(모집단 SD). n < MIN_GROUP_N 인 분은 mean·sd = null */
 export interface GroupBandV2 { mean: (number | null)[]; sd: (number | null)[]; n: number[] }
+export interface FineSeriesV2 {
+  step_seconds: number;
+  values: (number | null)[];
+  axis_min: number; axis_max: number;
+  group_band?: GroupBandV2 | null;
+}
 export interface SeriesV2 {
   minutes: number[]; // 표기 분 1..last_minute
   values: (number | null)[] | null; // lf_hf 는 null 이고 norm 사용
@@ -104,6 +110,7 @@ export interface SeriesV2 {
   axis_min: number | null; axis_max: number | null; axis_unit: string;
   settle_shade: boolean; // 첫 2분 회색 배경
   group_band: GroupBandV2 | null;
+  series_fine?: FineSeriesV2 | null;
 }
 export interface ChangeV2 {
   kind: ChangeKind; direction: DirectionV2; label: string; unit: string; decimals: number;
