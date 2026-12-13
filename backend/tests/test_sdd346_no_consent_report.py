@@ -39,8 +39,17 @@ def test_V16_미동의_그룹10명_이상이면_고지와_그룹_그래프(db):
     assert "동의하지 않" in g["paragraphs"][0] and "개인 측정 기록이 없" in g["paragraphs"][0]
     assert g["charts"] and g["chart_hidden_reason"] is None
     assert out["meta"]["device_text"] == "뇌파 측정 미동의"
-    # 개인 값·ID 없음 — 집계 그래프 필드만
-    assert set(g["charts"][0]) == {"key", "title", "unit_label", "minutes", "values", "axis_min", "axis_max"}
+    # 개인 값·ID 없이 그룹 집계와 측정값에 의존하지 않는 고정 눈금만 노출한다.
+    expected_ticks = {
+        "heart_rate": [40, 60, 80, 100, 120, 140],
+        "relaxation": [0, 25, 50, 75, 100],
+        "focus": [0, 25, 50, 75, 100],
+    }
+    for chart in g["charts"]:
+        assert set(chart) == {"key", "title", "unit_label", "minutes", "values", "axis_min", "axis_max", "axis_ticks"}
+        assert chart["axis_ticks"] == expected_ticks[chart["key"]]
+        assert chart["axis_min"] == chart["axis_ticks"][0]
+        assert chart["axis_max"] == chart["axis_ticks"][-1]
     assert not re.search(r"종합\s*점수|등급", _text(out))
 
 

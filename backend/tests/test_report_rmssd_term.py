@@ -30,7 +30,10 @@ def test_v1_표시명이_상수를_쓴다():
 
 def test_v2_표시명이_상수를_쓴다():
     assert w2.TITLE["rmssd"] == HRV_NAME['rmssd']
-    assert w2.quiet_item_pct("rmssd", 10.0)["title"] == HRV_NAME['rmssd']
+    item = w2.quiet_item_ms("rmssd", value=45.0, before=35.0)
+    assert item["title"] == HRV_NAME['rmssd']
+    assert item["value_text"] == "45.0ms"
+    assert "SDNN" not in item["title"] + item["body"] + item["footnote"]
     assert dict(s2._BODY_ORDER)["rmssd"] == HRV_NAME['rmssd']
     assert HRV_NAME['rmssd'] in w2.METHOD_FOOTNOTE
     assert OLD not in w2.METHOD_FOOTNOTE
@@ -42,9 +45,10 @@ def test_v2_문장_조사():
 
 
 def test_SDNN_표시명과_섞이지_않는다():
-    item = w2.quiet_item_pct("sdnn", 5.0)
+    item = w2.quiet_item_ms("sdnn", value=50.0, before=45.0)
     assert item["title"] == HRV_NAME['sdnn']
-    assert "RMSSD" not in item["title"] + item["body"]
+    assert item["value_text"] == "50.0ms"
+    assert "RMSSD" not in item["title"] + item["body"] + item["footnote"]
     assert HRV_NAME['rmssd'] != HRV_NAME['sdnn']
     assert HRV_NAME['sdnn'] in w2.METHOD_FOOTNOTE and OLD not in item["title"]
 
