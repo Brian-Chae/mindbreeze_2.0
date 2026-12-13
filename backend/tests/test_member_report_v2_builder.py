@@ -357,6 +357,14 @@ def test_rmssd_10초_그래프만_추가하고_분_단위_리포트를_보존한
     assert fine["group_band"]["mean"][13] is None
     assert fine["group_band"]["sd"][13] is None
     assert json.dumps(actual, ensure_ascii=False) == json.dumps(expected, ensure_ascii=False)
+    from app.schemas.member_report_v2 import SeriesV2
+    from app.services.member_report_v2_svg import time_series_svg_v2
+
+    fine_series = SeriesV2.model_validate({**section, "series_fine": fine})
+    stored = fine_series.model_dump_json()
+    svg = time_series_svg_v2(fine_series, 1, "19:00")
+    assert 'stroke="#67556f"' in svg and 'fill="#bcb1c5"' in svg
+    assert fine_series.model_dump_json() == stored
     short = inputs(n=10, group=11)
     assert assemble_member_report_v2(replace(short, rmssd_fine=(fine_points, fine_group))) == (
         assemble_member_report_v2(short)

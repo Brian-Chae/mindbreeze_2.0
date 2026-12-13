@@ -39,7 +39,10 @@ it('RMSSD 세부 시간은 분 눈금과 안착 배경을 유지하고 결측에
   const ticks = xTicks();
   const shade = container.querySelector('.mr2-settle')!.outerHTML;
   series.series_fine = { step_seconds: 10, values, axis_min: -2, axis_max: 2, group_band: group };
+  const serialized = JSON.stringify(series);
   render();
+  expect(JSON.stringify(series)).toBe(serialized);
+  expect(container.querySelector('.mr2-chart-fine')).not.toBeNull();
   expect(path('.mr2-line')).not.toBe(coarse);
   for (const selector of ['.mr2-line', '.mr2-gmean', '.mr2-band']) {
     expect(path(selector).match(/M/g)).toHaveLength(3);
@@ -51,6 +54,7 @@ it('RMSSD 세부 시간은 분 눈금과 안착 배경을 유지하고 결측에
   delete series.series_fine;
   render();
   expect(path('.mr2-line')).toBe(coarse);
+  expect(container.querySelector('.mr2-chart-fine')).toBeNull();
 });
 
 import { stripOfficialTerms } from './member-report-term-helper';

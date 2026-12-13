@@ -11,7 +11,6 @@ export const MAX_PEAK_WEIGHT = 0.45;
 
 /** 표시 전용 국소 극점 완화 가중치(회원 개인 분 단위 실선만, 10분 기준 1회) */
 export const DISPLAY_PEAK_WEIGHT: number = Math.min(MAX_PEAK_WEIGHT, Math.max(0, Number(settings.displayPeakWeight ?? 0)));
-const FINE_NEIGHBOR_WEIGHT = Math.min(0.5, Math.max(0, settings.fineNeighborWeight));
 
 interface DurationStep { minutes: number; peakWeight: number; passes: number }
 const durationCfg = (settings as { durationSmoothing?: { baseMinutes?: number; steps?: DurationStep[] } }).durationSmoothing ?? {};
@@ -114,13 +113,22 @@ export function relaxPeaksForMinutes(pts: CurvePoint[], minutes: number): CurveP
   return out === pts ? pts.map((p) => ({ ...p })) : out;
 }
 
-/** 세부 개인선은 연속 구간에서 한 번만 인접점을 섞는다. 구간 양 끝과 값 범위를 보존한다. */
-function smoothFinePoints(pts: CurvePoint[]): CurvePoint[] {
-  return pts.map((p, i) => ({
-    x: p.x,
-    y: i === 0 || i === pts.length - 1
-      ? p.y : p.y + FINE_NEIGHBOR_WEIGHT * (pts[i - 1].y + pts[i + 1].y - 2 * p.y),
-  }));
+/** 표시 전용 중심 이동평균. 결측을 건너지 않고 양 끝에서 창을 대칭으로 줄인다. */
+export function smoothFineSeries(values: (number | null)[], stepSeconds: number): (number | null)[] {
+  const radius = Math.floor(settings.fineSmoothingWindowSeconds / (2 * stepSeconds));
+  const result = [...values];
+  let start = 0;
+  for (let end = 0; end <= values.length; end += 1) {
+    if (end < values.length && values[end] !== null) continue;
+    for (let i = start; i < end; i += 1) {
+      const r = Math.min(radius, i - start, end - 1 - i);
+      let total = 0;
+      for (let j = i - r; j <= i + r; j += 1) total += values[j] ?? 0;
+      result[i] = total / (2 * r + 1);
+    }
+    start = end + 1;
+  }
+  return result;
 }
 
 const f = (v: number): string => v.toFixed(1);
@@ -134,18 +142,17 @@ export function smoothPath(pts: CurvePoint[], strength: number = REPORT_CURVE_ST
 }
 
 /** 결측(null)에서 끊어 구간별 곡선으로 잇는다 — 결측은 연결하지 않는다.
- *  relax: fine=세부점 보정, true=기준(10분) 완화, 숫자=측정 분 범위(길이별 강도), false=완화 없음 */
+ *  relax: true=기준(10분) 완화, 숫자=측정 분 범위(길이별 강도), false=완화 없음 */
 export function smoothRunsPath(
   xs: number[], vals: Num[], y: (v: number) => number, strength: number = REPORT_CURVE_STRENGTH,
-  relax: boolean | number | 'fine' = false,
+  relax: boolean | number = false,
 ): string {
   const parts: string[] = [];
   let run: CurvePoint[] = [];
   const flush = (): void => {
     if (run.length) {
       let points = run;
-      if (relax === 'fine') points = smoothFinePoints(run);
-      else if (typeof relax === 'number') points = relaxPeaksForMinutes(run, relax);
+      if (typeof relax === 'number') points = relaxPeaksForMinutes(run, relax);
       else if (relax) points = relaxPeaks(run);
       parts.push(smoothPath(points, strength));
     }

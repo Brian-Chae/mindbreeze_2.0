@@ -240,3 +240,10 @@ def test_v1_v2_PDF_SVG는_측정_분_범위로_강도를_고른다(monkeypatch):
     old = {n: svg(n) for n in (10, 30, 60)}
     assert cur[10] == old[10]  # 10분: 기존 출력과 바이트 동일
     assert cur[30] != old[30] and cur[60] != old[60] and cur[30] != cur[60]  # 30·60분은 길이별로 달라짐
+
+
+def test_세부_이동평균은_결측을_넘지_않고_원본과_양끝을_유지한다():
+    values = [0., 9., 0., 18., 0., None, 100., 1., 100., None, 7.]
+    before = values[:]
+    assert rcc.smooth_fine_series(values, 10) == [0., 3., 5.4, 6., 0., None, 100., 67., 100., None, 7.]
+    assert values == before
