@@ -159,6 +159,25 @@ def test_쪽수_규칙():
     assert [(t.label, t.start, t.end) for t in mind.toc][3] == ("마음의 변화 · 세 지표", 11, 13)
 
 
+@pytest.mark.parametrize(("name", "title"), [
+    ("bodycare.json", "자율 신경 균형"),
+    ("mindcare.json", "자율 신경 균형"),
+    ("legacy-bodycare.json", "긴장과 휴식의 균형"),
+])
+def test_균형_쪽_제목은_저장된_표시명과_일치한다(name, title):
+    report = MemberReportV2.model_validate(load(name))
+    page = next(p for p in expected_book_pages_v2(report).pages if p.key == "lf_hf")
+    assert page.title == report.metrics["lf_hf"].title == title
+
+
+def test_저장된_균형_제목이_비어있으면_새_표시명을_쓴다():
+    payload = load("bodycare.json")
+    payload["metrics"]["lf_hf"]["title"] = "  "
+    report = MemberReportV2.model_validate(payload)
+    page = next(p for p in expected_book_pages_v2(report).pages if p.key == "lf_hf")
+    assert page.title == "자율 신경 균형"
+
+
 def test_알_수_없는_필드와_AI_출처는_거부():
     d = load("bodycare.json")
     d["meta"]["real_name"] = "홍길동"

@@ -473,7 +473,7 @@ class BookPageMap(_Strict):
 
 _BODY_ORDER: list[tuple[PageKey, str]] = [
     ("journey", "몸의 변화 · 수업 여정"), ("motion", "몸이 움직인 정도"), ("quiet5", "가장 편안했던 5분"),
-    ("heart_rate", "1분 동안 뛴 횟수"), ("rmssd", HRV_NAME['rmssd']), ("lf_hf", "긴장과 휴식의 균형"),
+    ("heart_rate", "1분 동안 뛴 횟수"), ("rmssd", HRV_NAME['rmssd']), ("lf_hf", "자율 신경 균형"),
 ]
 _MIND_ORDER: list[tuple[PageKey, str]] = [
     ("focus", "마음의 변화 · 집중도"), ("relaxation", "이완도"),

@@ -81,6 +81,13 @@ describe('member_report.v2 계약 픽스처', () => {
     expect(pages.find(({ key }) => key === 'lf_hf')?.title).toBe('긴장과 휴식의 균형');
   });
 
+  it('저장된 균형 제목이 비어 있으면 새 표시명을 쓴다', () => {
+    const report = load('bodycare.json');
+    report.metrics.lf_hf!.title = '  ';
+    const pages = expectedBookPagesV2(report).pages;
+    expect(pages.find(({ key }) => key === 'lf_hf')?.title).toBe('자율 신경 균형');
+  });
+
   it('쪽수 규칙: 몸돌봄 18쪽(편안한 5분 7쪽), 마음돌봄 1/f 없음 17쪽', () => {
     const b = expectedBookPagesV2(load('bodycare.json'));
     expect(b.total).toBe(18);
