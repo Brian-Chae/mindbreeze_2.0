@@ -36,3 +36,6 @@ frontend/node_modules/
 
 # 스토어 심사 계정 비밀번호 등 로컬 비밀 파일(seed_store_review_ops.py)
 backend/.secrets/
+
+# 로컬 시연 전용 실측 샘플
+/frontend/src/lib/member-report/bodycare-sample.json
