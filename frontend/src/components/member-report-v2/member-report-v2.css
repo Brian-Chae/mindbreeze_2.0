@@ -52,6 +52,10 @@
 .mr2-chart{display:block;width:100%;height:auto}
 .mr2-wide{display:none}.mr2-narrow{display:block}
 .mr2-axis{font-size:12px;fill:var(--sub)}
+.mr2-range-note{font-size:11px;fill:var(--sub)}
+.mr2-range-mark{color:var(--sub);cursor:pointer}
+.mr2-range-mark path{fill:#fff;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
+.mr2-range-mark:focus-visible path{stroke-width:2.5}
 .mr2-grid{stroke:#dbe1da;stroke-width:1;fill:none}
 .mr2-settle{fill:#e4e4e4}
 .mr2-band{fill:#cbc7d2;fill-opacity:.6}

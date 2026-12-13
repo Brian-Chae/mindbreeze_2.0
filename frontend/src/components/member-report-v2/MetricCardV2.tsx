@@ -1,8 +1,10 @@
 // SDD-328 F1 — 지표 쪽: 결론 → 시간 그래프(평균±SD 띠) → 해석 → 통계로 보기(분포) → 읽는 법 → 각주
-import type { MetricSectionV2 } from '../../lib/member-report/types-v2';
+import type { ChartScaleVersion, MetricSectionV2 } from '../../lib/member-report/types-v2';
 import { DistributionChartV2, TimeChartV2 } from './charts-v2';
 
-export default function MetricCardV2({ section, settleMinutes }: { section: MetricSectionV2; settleMinutes: number }) {
+export default function MetricCardV2({ section, settleMinutes, chartScaleVersion }: {
+  section: MetricSectionV2; settleMinutes: number; chartScaleVersion?: ChartScaleVersion | null;
+}) {
   const body = section.body;
   if (section.state !== 'ok' || !body) return null; // 결측 지표 쪽은 생략
   const isFlow = body.change?.kind === 'flow' || body.series.values === null;
@@ -16,8 +18,8 @@ export default function MetricCardV2({ section, settleMinutes }: { section: Metr
           <b>나의 시간 흐름</b>
           {body.comparison_text && <strong className="mr2-num">{body.comparison_text}</strong>}
         </div>
-        <div className="mr2-wide"><TimeChartV2 series={body.series} title={section.title} settleMinutes={settleMinutes} /></div>
-        <div className="mr2-narrow"><TimeChartV2 series={body.series} title={section.title} settleMinutes={settleMinutes} narrow /></div>
+        <div className="mr2-wide"><TimeChartV2 series={body.series} title={section.title} settleMinutes={settleMinutes} chartScaleVersion={chartScaleVersion} /></div>
+        <div className="mr2-narrow"><TimeChartV2 series={body.series} title={section.title} settleMinutes={settleMinutes} chartScaleVersion={chartScaleVersion} narrow /></div>
         <p className="mr2-legend">{body.series_legend}</p>
       </div>
       <div className="mr2-interpret"><b>이게 무슨 뜻이에요</b><p>{body.interpret}</p></div>

@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import MemberReportViewV2 from '../src/components/member-report-v2/MemberReportViewV2';
-import { TimeChartV2 } from '../src/components/member-report-v2/charts-v2';
+import { DistributionChartV2, TimeChartV2 } from '../src/components/member-report-v2/charts-v2';
 import MemberReportBookView from '../src/components/reports/MemberReportBookView';
 import { extractMemberReport, isMemberReportV2 } from '../src/lib/api/member-report';
 import type { MemberReportV2 } from '../src/lib/member-report/types-v2';
@@ -23,7 +23,7 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 it('RMSSD 세부 시간은 분 눈금과 안착 배경을 유지하고 결측에서 선과 띠를 끊는다', () => {
-  const series = fx('bodycare').metrics.rmssd!.body!.series;
+  const series = fx('legacy-bodycare').metrics.rmssd!.body!.series;
   const length = series.minutes.length * 6;
   const values = Array.from({ length }, (_, i) => i >= 12 && i !== 15 && i !== length - 2 ? Math.sin(i / 10) : null);
   const group = {
@@ -55,6 +55,67 @@ it('RMSSD 세부 시간은 분 눈금과 안착 배경을 유지하고 결측에
   render();
   expect(path('.mr2-line')).toBe(coarse);
   expect(container.querySelector('.mr2-chart-fine')).toBeNull();
+});
+
+it('신규 고정축은 저장 눈금과 범위 밖 구간을 표시한다', () => {
+  const series = {
+    ...fx('bodycare').metrics.focus!.body!.series,
+    minutes: [1, 2, 3, 4, 5, 6, 7, 8],
+    values: [null, null, 130, 120, 100, -5, null, -10],
+    axis_min: 0,
+    axis_max: 100,
+    axis_ticks: [0, 25, 50, 75, 100],
+    group_band: {
+      mean: [null, null, 75, 80, 60, 60, null, 60],
+      sd: [null, null, 40, 40, 10, 10, null, 10],
+      n: [0, 0, 10, 10, 10, 10, 0, 10],
+    },
+    series_fine: null,
+  };
+  act(() => root.render(<TimeChartV2 series={series} title="집중도" settleMinutes={2} chartScaleVersion="fixed_v1" />));
+  expect(Array.from(container.querySelectorAll('.mr2-axis')).map((t) => t.textContent).slice(0, 5))
+    .toEqual(['0', '25', '50', '75', '100']);
+  const marks = Array.from(container.querySelectorAll('[data-outside-source]'));
+  expect(marks.map((m) => m.getAttribute('data-outside-source'))).toEqual(['mine', 'mine', 'mine', 'band']);
+  expect(marks.every((m) => m.getAttribute('tabindex') === '0')).toBe(true);
+  expect(marks[0].getAttribute('aria-label')).toContain('130');
+  expect(container.textContent).toContain('범위 밖');
+});
+
+it('고정 분포의 평균선과 그룹 띠를 경계에서 자르고 초과 건수를 표시한다', () => {
+  const dist = {
+    lo: 0, hi: 200, axis_ticks: [0, 50, 100, 150, 200], mean_me: 230, mean_group: 250, sd_group: 30,
+    n_people: 10, my_minutes: 3, n_person_minutes: 20, density: [0, 0.2], my_bars: [0, 0.4],
+    outside: { my_below: 0, my_above: 2, group_below: 1, group_above: 14 },
+  };
+  act(() => root.render(<DistributionChartV2 dist={dist} title="심박 변이도" unit="ms" />));
+  expect(container.querySelector('.mr2-me-v')!.getAttribute('x1')).toBe('320');
+  expect(container.querySelector('.mr2-sd')!.getAttribute('x')).toBe('320');
+  expect(container.querySelectorAll('[data-outside-source="band"]')).toHaveLength(1);
+  expect(container.textContent).toContain('범위 밖');
+  expect(container.textContent).toContain('2분');
+  expect(container.textContent).toContain('14분');
+});
+
+it('저장된 리포트는 기존 50초 곡선, 신규 리포트는 90초 곡선을 표시한다', () => {
+  const series = {
+    ...fx('legacy-bodycare').metrics.rmssd!.body!.series,
+    minutes: [1, 2],
+    series_fine: {
+      step_seconds: 10,
+      values: [0, 0, 0, 0, 90, 0, 0, 0, 0, null, 0, 0],
+      axis_min: 0,
+      axis_max: 200,
+      group_band: null,
+    },
+  };
+  const line = () => container.querySelector('.mr2-line')!.getAttribute('d');
+  act(() => root.render(<TimeChartV2 series={series} title="심박 변이도" settleMinutes={2} />));
+  const legacy = line();
+  expect(legacy).toContain('263.1,176.0');
+  act(() => root.render(<TimeChartV2 series={series} title="심박 변이도" settleMinutes={2} chartScaleVersion="fixed_v1" />));
+  expect(line()).not.toBe(legacy);
+  expect(line()).toContain('263.1,183.1');
 });
 
 import { stripOfficialTerms } from './member-report-term-helper';
@@ -98,7 +159,7 @@ describe.each(['bodycare', 'mindcare'])('MemberReportViewV2 %s', (name) => {
     const text = stripOfficialTerms(clone.textContent ?? '');
     for (const t of TERMS) expect(text, t).not.toContain(t);
     for (const w of FORBIDDEN) expect(stripOfficialTerms(container.textContent ?? ''), w).not.toContain(w);
-    expect(text).not.toMatch(/\d+(\.\d+)?\s*ms/);
+    expect(text).toMatch(/\d+(\.\d+)?ms\s*→\s*\d+(\.\d+)?ms/);
   });
 
   it('편안한 5분 문구는 단정형이 아님', () => {
@@ -106,6 +167,18 @@ describe.each(['bodycare', 'mindcare'])('MemberReportViewV2 %s', (name) => {
     const t = container.querySelector('[data-testid="mr2-quiet5"]')!.textContent ?? '';
     expect(/찾았어요|후보|느낌과 함께/.test(t)).toBe(true);
   });
+});
+
+it('기존 저장 골든은 상대 변화 문장과 자동축 세 눈금을 유지한다', () => {
+  const r = fx('legacy-bodycare');
+  expect(r).not.toHaveProperty('chart_scale_version');
+  act(() => root.render(<MemberReportViewV2 report={r} />));
+  const section = container.querySelector('#mr2-rmssd')!;
+  expect(section.textContent).toContain('처음 5분 대비 마지막 5분 · -10.5%');
+  expect(section.textContent).not.toMatch(/\d+(\.\d+)?\s*ms/);
+  expect(Array.from(section.querySelectorAll('.mr2-wide .mr2-axis')).map((t) => t.textContent).slice(0, 3))
+    .toEqual(['-28.3', '-6.5', '15.2']);
+  expect(section.querySelector('[data-outside-source]')).toBeNull();
 });
 
 describe('버전 디스패치(V-B2/V-B3)', () => {

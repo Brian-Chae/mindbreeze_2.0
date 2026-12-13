@@ -12,6 +12,8 @@ it('샘플은 지표 8개와 그룹 비교가 담긴 몸돌봄 합성 자료를 
   const report = vi.mocked(MemberReportViewV2).mock.calls[0]?.[0].report;
   expect(report?.meta.program_label).toBe('몸돌봄 2회차');
   expect(report).toStrictEqual(bodycare);
+  expect(report?.chart_scale_version).toBe('fixed_v1');
+  expect(report?.metrics.rmssd?.body?.series).toMatchObject({ axis_min: 0, axis_max: 200, axis_unit: 'ms' });
 
   const metrics = Object.values(report!.metrics);
   expect(metrics).toHaveLength(8);
@@ -24,6 +26,6 @@ it('샘플은 지표 8개와 그룹 비교가 담긴 몸돌봄 합성 자료를 
     body?.group?.distribution.density.length && body.series.group_band?.mean.some((mean) => mean !== null)
   ));
   expect(grouped.map(({ key }) => key)).toEqual([
-    'motion', 'heart_rate', 'rmssd', 'focus', 'relaxation', 'emotional_balance', 'aperiodic',
+    'motion', 'heart_rate', 'rmssd', 'focus', 'relaxation', 'emotional_balance',
   ]);
 });

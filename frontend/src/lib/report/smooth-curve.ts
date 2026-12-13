@@ -5,6 +5,8 @@
 import settings from '../../../../backend/app/services/report-curve-settings.json';
 
 export const REPORT_CURVE_STRENGTH: number = Math.min(1, Math.max(0, Number(settings.curveStrength)));
+export const FIXED_FINE_SMOOTHING_SECONDS = settings.fineSmoothingWindowSeconds;
+const LEGACY_FINE_SMOOTHING_SECONDS = settings.legacyFineSmoothingWindowSeconds;
 
 /** 극점 완화 가중치 상한 — 한 구간 양 끝이 각각 최대 w×구간차 이동 → 2w<1(w<0.5) 이면 증감 부호 보존 */
 export const MAX_PEAK_WEIGHT = 0.45;
@@ -114,8 +116,10 @@ export function relaxPeaksForMinutes(pts: CurvePoint[], minutes: number): CurveP
 }
 
 /** 표시 전용 중심 이동평균. 결측을 건너지 않고 양 끝에서 창을 대칭으로 줄인다. */
-export function smoothFineSeries(values: (number | null)[], stepSeconds: number): (number | null)[] {
-  const radius = Math.floor(settings.fineSmoothingWindowSeconds / (2 * stepSeconds));
+export function smoothFineSeries(
+  values: (number | null)[], stepSeconds: number, windowSeconds = LEGACY_FINE_SMOOTHING_SECONDS,
+): (number | null)[] {
+  const radius = Math.floor(windowSeconds / (2 * stepSeconds));
   const result = [...values];
   let start = 0;
   for (let end = 0; end <= values.length; end += 1) {

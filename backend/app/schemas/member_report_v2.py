@@ -8,7 +8,7 @@
 v1 대비 변경 요지
 - 수업 구간(`segments`·`my_segments`·`SegmentCompareRow`) 폐기 → 처음 5분 / 마지막 5분 / 가장 편안했던 5분(후보)
 - 그룹 띠: 중앙+50/80% 분위수(`GroupBand`) 폐기 → 분별 평균 ± 1 표준편차(모집단, ddof=0) + 유효 인원(n)
-- HRV(RMSSD)는 상대 변화(%)만, 절대값(ms)·연령 참고 범위 없음. SDNN 은 `quiet5` 쪽에서만 상대 변화로 노출
+- 신규 RMSSD와 `quiet5`의 SDNN은 이마 맥파 기반 절대값(ms)을 표시한다. 기존 저장본은 상대 변화(%)를 유지한다.
 - `stable5`(안정된 5분, 참고 띠 3종) → `quiet5`(가장 편안했던 5분)
 - 모든 문장은 규칙·문장 틀로 생성(`narrative.source` 는 항상 "rule"), AI 호출 0
 
@@ -21,11 +21,11 @@ v1 대비 변경 요지
 결측 표현(0으로 채우지 않는다, 보간하지 않는다)
 - 밴드 미착용            → `band_status="not_worn"`, 모든 지표 섹션 `state="missing"(band_not_worn)`
 - 지표 신호 부족          → 섹션 `state="missing"`, `missing_reason="poor_signal"`
-- 상대 변화 기준값(처음 5분 중앙값) 결측·0 이하 → 해당 지표 `missing(poor_signal)`
+- 전후 비교 구간의 유효값 결측 → 해당 지표 `missing(poor_signal)`
 - 1/f 산출 불가           → `metrics.aperiodic.state="missing"` + `no_raw|insufficient_window|poor_fit` (키 없음도 동일)
 - 그룹 유효 인원 < MIN_GROUP_N → 그 분의 `mean`·`sd` 는 None(선·띠 끊김), 전체가 그렇다면 `group=None` + `group_hidden_reason="min_n"`
 - 시계열 결측 분           → 배열 원소 None (선을 끊는다)
-- 10분 미만 측정(`short_measure`) → `first_window`·`last_window`·`change` 없음, 평균·흐름만
+- 안착 이후 유효 기록 10분 미만(`short_measure`) → `first_window`·`last_window`·`change` 없음, 평균·흐름만
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ from app.schemas.member_report import (  # noqa: F401  (재노출)
     Direction,
     EffectPair,
     GroupStory,
+    GroupStoryChart,
     MemoPage,
     Method,
     MetricState,
@@ -90,9 +91,14 @@ class Window(_Strict):
         return self
 
 
+class GroupStoryChartV2(GroupStoryChart):
+    axis_ticks: Optional[list[float]] = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class GroupStoryV2(GroupStory):
     """SDD-346: v1 GroupStory + 미동의 사유. 본인 측정이 없는 이유가 뇌파 측정 미동의일 때만 "no_consent"."""
 
+    charts: list[GroupStoryChartV2] = []
     reason: Optional[Literal["no_consent"]] = None
 
 
@@ -188,6 +194,8 @@ class QuietDeltas(_Strict):
     heart_rate: Optional[float] = None  # 처음 5분 대비 회/분 차(음수=감소)
     rmssd_pct: Optional[float] = None  # 처음 5분 대비 상대 변화 %
     sdnn_pct: Optional[float] = None
+    rmssd_ms: Optional[float] = Field(default=None, exclude_if=lambda value: value is None)
+    sdnn_ms: Optional[float] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class QuietItem(_Strict):
@@ -256,6 +264,7 @@ class SeriesV2(_Strict):
     axis_min: Optional[float] = None
     axis_max: Optional[float] = None
     axis_unit: str
+    axis_ticks: Optional[list[float]] = Field(default=None, exclude_if=lambda value: value is None)
     settle_shade: bool = True  # 첫 2분 회색 배경
     group_band: Optional[GroupBandV2] = None  # 그룹 숨김·lf_hf 이면 None
     series_fine: Optional[FineSeriesV2] = Field(default=None, exclude_if=lambda value: value is None)
@@ -274,6 +283,11 @@ class SeriesV2(_Strict):
             for i in range(min(SETTLE_MINUTES, n)):
                 if self.group_band.mean[i] is not None:
                     raise ValueError("안착 시간 분에는 그룹 평균을 두지 않음")
+        if self.axis_ticks is not None:
+            ticks = self.axis_ticks
+            if (self.values is None or len(ticks) < 2 or ticks[0] != self.axis_min or ticks[-1] != self.axis_max
+                    or any(left >= right for left, right in zip(ticks, ticks[1:]))):
+                raise ValueError("고정 축 범위 또는 눈금 오류")
         fine = self.series_fine
         if fine is not None:
             if self.values is None or 60 % fine.step_seconds:
@@ -285,6 +299,8 @@ class SeriesV2(_Strict):
                 raise ValueError("세부 시계열 길이 또는 안착 시간 불일치")
             if fine.axis_min >= fine.axis_max:
                 raise ValueError("세부 시계열 축 범위 오류")
+            if self.axis_ticks is not None and (fine.axis_min, fine.axis_max) != (self.axis_min, self.axis_max):
+                raise ValueError("분과 세부 시계열의 고정 축 불일치")
             band = fine.group_band
             if band is not None and (self.group_band is None or len(band.n) != size or any(band.n[:settle])):
                 raise ValueError("세부 그룹 띠 범위 또는 안착 시간 불일치")
@@ -313,12 +329,20 @@ class ChangeV2(_Strict):
         return self
 
 
+class DistributionOutsideV2(_Strict):
+    my_below: int = Field(ge=0)
+    my_above: int = Field(ge=0)
+    group_below: int = Field(ge=0)
+    group_above: int = Field(ge=0)
+
+
 class DistributionV2(_Strict):
     """개인 분 값 히스토그램 + 그룹 분 값 가우시안 KDE + 평균선 + ±1SD 음영(집계만)."""
 
     lo: float
     hi: float
-    axis_ticks: list[float]  # 3개 (lo, 중간, hi)
+    axis_ticks: list[float]
+    outside: Optional[DistributionOutsideV2] = Field(default=None, exclude_if=lambda value: value is None)
     mean_me: float
     mean_group: float
     sd_group: float  # 모집단 SD (ddof=0)
@@ -394,6 +418,7 @@ class MetricSectionV2(_Strict):
 
 class MemberReportV2(_Strict):
     schema_version: Literal["member_report.v2"] = SCHEMA_VERSION
+    chart_scale_version: Optional[Literal["fixed_v1"]] = Field(default=None, exclude_if=lambda value: value is None)
     meta: MemberMetaV2
     cover: Cover
     toc: Toc

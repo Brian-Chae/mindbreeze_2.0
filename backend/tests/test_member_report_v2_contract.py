@@ -23,7 +23,7 @@ from app.schemas.member_report_v2 import (
 ROOT = Path(__file__).resolve().parents[2]
 BE_DIR = Path(__file__).parent / "fixtures" / "member_report_v2"
 FE_DIR = ROOT / "frontend" / "src" / "lib" / "member-report" / "__fixtures__" / "v2"
-NAMES = ["bodycare.json", "mindcare.json"]
+NAMES = ["bodycare.json", "mindcare.json", "legacy-bodycare.json"]
 FORBIDDEN = ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙", "덕분에", "때문에"]
 JARGON = ["RMSSD", "SDNN", "HRV", "LF/HF", "PRV", "심박수"]
 FOOTNOTE_FIELDS = {"footnote", "source_note"}
@@ -88,12 +88,14 @@ def test_합성_값이다(name):
     assert load(name)["meta"]["member_code"].startswith("S-")
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_HRV_절대값_ms_표시가_없다(name):
-    for path, s in walk_strings(load(name)):
-        if path[-1] in FOOTNOTE_FIELDS:
-            continue
-        assert not re.search(r"\d+(\.\d+)?\s*ms", s), (path, s)
+@pytest.mark.parametrize("name", ["bodycare.json", "mindcare.json"])
+def test_HRV_절대값_ms_표시(name):
+    report = load(name)
+    assert report["chart_scale_version"] == "fixed_v1"
+    assert report["metrics"]["rmssd"]["body"]["series"]["axis_unit"] == "ms"
+    assert "이마 맥파 기반 측정값, 참고치" in report["method"]["footnote"]
+    for item in report["quiet5"]["items"][1:]:
+        assert item["value_text"].endswith("ms")
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -118,7 +120,7 @@ def test_그룹_띠_n미만_분은_평균_SD가_없고_이상은_있다(name):
         if s["state"] != "ok":
             continue
         gb = s["body"]["series"]["group_band"]
-        if k == "lf_hf":
+        if k == "lf_hf" or (k == "aperiodic" and name != "legacy-bodycare.json"):
             assert gb is None and s["body"]["group"] is None
             continue
         for m, sd, n in zip(gb["mean"], gb["sd"], gb["n"]):
@@ -128,8 +130,13 @@ def test_그룹_띠_n미만_분은_평균_SD가_없고_이상은_있다(name):
     assert seen_hidden  # 픽스처가 숨김 분 경계를 실제로 포함
 
 
-def test_상대변화는_처음5분_0퍼센트_기준이다():
-    r = load("bodycare.json")
+def test_레거시_상대변화는_처음5분_0퍼센트_기준이다():
+    from hashlib import sha256
+
+    name = "legacy-bodycare.json"
+    assert sha256((BE_DIR / name).read_bytes()).hexdigest() == "f7578f459975f81f1790ecc67b0faf09990b2f273d323bd59ff93c016ba5bb48"
+    r = load(name)
+    assert "chart_scale_version" not in r
     body = r["metrics"]["rmssd"]["body"]
     assert body["series"]["value_transform"] == "pct_vs_first5"
     assert body["change"]["kind"] == "pct" and body["first"] == 0.0
