@@ -7,12 +7,11 @@ const baseUrl = process.env.REPORT_TEST_BASE_URL || 'http://localhost:5175';
 // 실행 중인 개발 서버가 계산한 dep 브라우저 해시를 실시간으로 읽는다.
 // (파일로 읽으면 다른 도구가 덮어써 스테일 해시 → 504 Outdated Optimize Dep)
 async function liveBrowserHash() {
-  try {
-    const res = await fetch(`${baseUrl}/node_modules/.vite/deps/_metadata.json`);
-    if (res.ok) { const meta = await res.json(); if (meta.browserHash) return meta.browserHash; }
-  } catch { /* fallthrough */ }
-  const src = await (await fetch(`${baseUrl}/src/main.tsx`)).text();
-  return src.match(/\?v=([a-f0-9]+)/)?.[1] ?? '';
+  // 워크트리 간 node_modules를 공유해도 현재 서버가 실제 제공한 라우터 모듈과 일치해야 한다.
+  const src = await (await fetch(`${baseUrl}/src/pages/reports/ReportViewPage.tsx`)).text();
+  const match = src.match(/react-router-dom\.js\?v=([a-f0-9]+)/);
+  assert.ok(match, '현재 개발 서버의 라우터 모듈 해시');
+  return match[1];
 }
 const report = { id:'pdf-test', session_id:'test', type:'client', session_title:'몸과 마음의 기록', status:'completed', pdf_url:null, content:{eeg:{status:'valid', narrative:{journey:'오늘의 여정',body:'몸의 변화',mind:'마음의 변화',closing:'오늘의 마무리'}}}};
 for (const mode of ['detail', 'email']) test(`${mode}: 서버 파일 다운로드와 실패 복구`, async () => {

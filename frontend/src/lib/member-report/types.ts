@@ -1,3 +1,5 @@
+import { hrvLabel } from './hrv-label';
+
 /**
  * SDD-327 T0 — 회원 개인 명상 리포트(v11) 데이터 계약 (FE 사본).
  * BE 정본: backend/app/schemas/member_report.py. 골든 픽스처: ./__fixtures__/*.json (BE tests/fixtures 와 동일 바이트).
@@ -150,10 +152,6 @@ export interface BookPage { page: number; key: PageKey; title: string }
 export interface TocEntry { label: string; start: number; end: number }
 export interface BookPageMap { total: number; pages: BookPage[]; toc: TocEntry[] }
 
-const BODY_ORDER: [PageKey, string][] = [
-  ['journey', '몸의 변화 · 수업 여정'], ['motion', '몸의 움직임'], ['stable5', '안정된 5분'],
-  ['heart_rate', '심박수'], ['rmssd', 'RMSSD'], ['lf_hf', 'LF/HF 흐름'],
-];
 const MIND_ORDER: [PageKey, string][] = [
   ['focus', '마음의 변화 · 집중도'], ['relaxation', '이완도'], ['emotional_balance', '감정 균형도'],
   ['aperiodic', '뇌파 1/f 기울기'],
@@ -172,7 +170,11 @@ export function expectedBookPages(report: MemberReport): BookPageMap {
   const fixedHead: [PageKey, string][] = [
     ['cover', '표지'], ['toc', '목차'], ['summary', '요약 카드 · 지금 나의 상태'], ['opinion', '종합 의견'],
   ];
-  const body = BODY_ORDER.filter(([k]) => pagePresent(report, k));
+  const bodyOrder: [PageKey, string][] = [
+    ['journey', '몸의 변화 · 수업 여정'], ['motion', '몸의 움직임'], ['stable5', '안정된 5분'],
+    ['heart_rate', '심박수'], ['rmssd', report.metrics.rmssd?.title.trim() || hrvLabel('rmssd')], ['lf_hf', 'LF/HF 흐름'],
+  ];
+  const body = bodyOrder.filter(([k]) => pagePresent(report, k));
   const mind = MIND_ORDER.filter(([k]) => pagePresent(report, k));
   const tail: [PageKey, string][] = [
     ['next_steps', '다음 걸음'], ['memo', '손글씨 메모'], ['method', '방법 · 참고문헌 · 문의'], ['back', '뒷표지'],

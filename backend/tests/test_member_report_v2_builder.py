@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.report_terms import strip_official_terms
 from app.schemas.member_report_v2 import MemberReportV2, expected_book_pages_v2
 from app.services import member_report_v2_book as book
 from app.services import member_report_v2_core as core
@@ -73,7 +74,7 @@ def test_계약을_통과하고_구간_정보가_없다(full):
     assert full["opinion"]["narrative"]["source"] == "rule"
 
 
-def test_독립검산_처음_마지막_상대변화(full):
+def test_독립검산_처음_마지막_절대변화(full):
     p = person(66, 1, miss=(10, 11))
     first = st.median(p["heart_rate"][i] for i in range(2, 7))
     last = st.median(p["heart_rate"][i] for i in range(61, 66))
@@ -81,10 +82,12 @@ def test_독립검산_처음_마지막_상대변화(full):
     assert hr["first"] == pytest.approx(round(first, 1), abs=1e-6)
     assert hr["last"] == pytest.approx(round(last, 1), abs=1e-6)
     assert hr["change"]["delta"] == pytest.approx(round(round(last, 1) - round(first, 1), 1), abs=1e-6)
-    base = st.median(p["rmssd"][i] for i in range(2, 7))
-    rel_last = st.median((p["rmssd"][i] / base - 1) * 100 for i in range(61, 66))
-    assert full["metrics"]["rmssd"]["body"]["change"]["pct"] == pytest.approx(round(rel_last, 2), abs=1e-6)
-    assert full["metrics"]["rmssd"]["body"]["first"] == 0.0
+    before = round(st.median(p["rmssd"][i] for i in range(2, 7)), 1)
+    after = round(st.median(p["rmssd"][i] for i in range(61, 66)), 1)
+    rmssd = full["metrics"]["rmssd"]["body"]
+    assert (rmssd["first"], rmssd["last"]) == (before, after)
+    assert rmssd["change"]["delta"] == round(after - before, 1)
+    assert f"{before:.1f}ms → {after:.1f}ms" in rmssd["conclusion"]
 
 
 def test_독립검산_그룹_평균_SD_n_본인제외():
@@ -106,13 +109,12 @@ def test_독립검산_그룹_평균_SD_n_본인제외():
             assert gb["mean"][i] is None and gb["sd"][i] is None
 
 
-def test_그룹상대변환은_회원_처음5분_기준():
+def test_RMSSD_그룹은_참여자_절대_ms를_집계한다():
     inp = inputs(group=12)
     r = assemble_member_report_v2(inp)
-    base = st.median(inp.person["rmssd"][i] for i in range(2, 7))
     gb = r["metrics"]["rmssd"]["body"]["series"]["group_band"]
     i = 30
-    vals = [(o["rmssd"][i] / base - 1) * 100 for o in inp.others if i in o["rmssd"]]
+    vals = [o["rmssd"][i] for o in inp.others if i in o["rmssd"]]
     assert gb["mean"][i] == pytest.approx(st.fmean(vals), abs=1e-3)
 
 
@@ -124,7 +126,7 @@ def test_그룹_10명_미만이면_그룹_숨김():
     assert r["meta"]["group_n"] == 9
 
 
-def test_상대변화_기준값_0이면_해당_지표_poor_signal_나머지는_정상():
+def test_RMSSD_처음_5분에_유효값이_없으면_전후_비교를_생성하지_않는다():
     p = person(66, 1)
     for i in range(2, 7):
         p["rmssd"][i] = 0.0
@@ -181,17 +183,13 @@ def test_늦게_입장해도_본인_시작_기준으로_재정렬():
 def test_금지어_불규칙_큰글씨_전문용어_0(full):
     s = json.dumps(full, ensure_ascii=False)
     for w in ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙", "덕분에", "때문에"]:
-        assert w not in s, w
+        assert w not in strip_official_terms(s), w
     for path, text in walk(full):
         if path[-1] in FOOTNOTE_FIELDS:
             continue
         for w in JARGON:
-            assert w not in text, (path, w)
-    # 절대값(ms)·참고 범위 표시 없음(각주 제외)
-    for path, text in walk(full):
-        if path[-1] in FOOTNOTE_FIELDS:
-            continue
-        assert not re.search(r"\d+(\.\d+)?\s*ms", text), (path, text)
+            assert w not in strip_official_terms(text), (path, w)  # 약어 예외는 공식 표시명에 한정
+    assert "정상 범위" not in s
 
 
 def test_종합점수_없고_문의문구_존재(full):
@@ -217,14 +215,21 @@ def test_v2_모듈은_AI를_부르지_않는다():
 
 
 def test_v1_모듈은_수정되지_않았다():
-    v1 = ["member_report_builder", "member_report_metrics", "member_report_wording", "member_report_narrative",
-          "member_report_svg", "member_report_group", "member_report_aperiodic"]
-    # 기준: SDD-329(b1415cf6)에서 미측정 회원 그룹 리포트를 위해 v1을 의도적으로 고친 시점.
-    # alembic 은 다른 SDD가 마이그레이션을 계속 추가하므로 검사 대상에서 뺀다(v2 자체는 마이그레이션 없음).
-    out = subprocess.run(["git", "diff", "--stat", "b1415cf6", "--"] + [f"backend/app/services/{m}.py" for m in v1]
-                         + ["backend/app/schemas/member_report.py"],
-                         cwd=ROOT, capture_output=True, text=True).stdout
-    assert out.strip() == "", out
+    approved = {
+        # 리포트 용어 변경에서 승인한 세 파일.
+        "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
+        "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
+        "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
+        # 그래프 스무딩 PR #380 승인분 + 측정 길이별 강도(fix-report-smooth-by-duration: relax_peaks_for_minutes 호출만 교체)
+        "backend/app/services/member_report_svg.py": "4c5f264cdee81db83bcfda45b00f826eca9b7cc4",
+        # 나머지는 SDD-329(b1415cf6)의 blob 해시. 얕은 체크아웃에서도 검사한다.
+        "backend/app/services/member_report_metrics.py": "93ea0b67734c77fd0cc7eaf27a8117588cd2098c",
+        "backend/app/services/member_report_narrative.py": "897bf69d9cc636f8dd22471a9eb7b31b3548dc37",
+        "backend/app/services/member_report_group.py": "592937dfe8afc66d765f04e8d9ffabbed24c2ee9",
+        "backend/app/services/member_report_aperiodic.py": "5d15d41f9579f30c97ed93dce9b8269ff9599f8d",
+    }
+    for path, expected in approved.items():
+        assert subprocess.check_output(["git", "hash-object", path], cwd=ROOT, text=True).strip() == expected, path
 
 
 # ── 책 PDF ───────────────────────────────────────────────────────
@@ -248,7 +253,7 @@ def test_책_PDF_쪽수와_목차가_계약과_일치하고_빈쪽_없음(full):
     assert all(len(t.strip()) > 20 for t in pages)
     text = "\n".join(pages)
     for w in ["점수", "등급", "스트레스", "우울", "진단합니다", "위험", "불규칙"]:
-        assert w not in text, w
+        assert w not in strip_official_terms(text), w
     assert "문의: 담당 클래스 코치" in text
 
 
@@ -290,6 +295,8 @@ def test_미측정_v2에_group_story가_책과_목차에_반영된다():
     r = assemble_member_report_v2(inp)
     model = MemberReportV2.model_validate(r)
     assert model.group_story is not None
+    chart = model.group_story.charts[0]
+    assert (chart.axis_min, chart.axis_max, chart.axis_ticks) == (40, 140, [40, 60, 80, 100, 120, 140])
     m = expected_book_pages_v2(model)
     assert m.total == 9 and any(p.key == "group_story" for p in m.pages)
     assert any(t.label == "그룹 기록으로 돌아보는 수업" for t in m.toc)
@@ -311,3 +318,110 @@ def test_측정자_v2에는_group_story가_붙지_않는다():
     inp = replace(inputs(), group_story=_group_story_dict())
     r = assemble_member_report_v2(inp)
     assert r.get("group_story") is None
+
+
+def test_rmssd_10초_그래프만_추가하고_분_단위_리포트를_보존한다():
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app.services.member_report_v2_builder import _rmssd_display_windows
+
+    # 시간당 원본의 순서·중복 초와 PPG 결측을 그대로 재현한다.
+    def row(sec, rmssd):
+        return SimpleNamespace(device_timestamp_ms=sec * 1000, rmssd=rmssd, algorithm_version="test")
+
+    samples = [
+        row(119, 45), row(120, 50), row(120, 70), row(129, 80), row(130, 72),
+        row(140, 90), row(141, None), row(142, None), row(659, 100), row(660, 900),
+    ]
+    fine_points = _rmssd_display_windows(samples, start_sec=0, n=11)
+    assert fine_points == {12: 70, 13: 72, 65: 100}
+
+    inp = inputs(n=11, group=11)
+    expected = assemble_member_report_v2(inp)
+    isolated_group = [{12: 55} for _ in range(10)] + [{}]
+    assert assemble_member_report_v2(replace(inp, rmssd_fine=(fine_points, isolated_group))) == expected
+    fine_group = [{12: 55, 13: 55, 14: 55, 15: 55} for _ in range(9)] + [{12: 65, 14: 65, 15: 65}, {}]
+    actual = assemble_member_report_v2(replace(inp, rmssd_fine=(fine_points, fine_group)))
+    section = actual["metrics"]["rmssd"]["body"]["series"]
+    fine = section.pop("series_fine")
+    assert fine["step_seconds"] == 10
+    assert len(fine["values"]) == 66
+    assert fine["values"][:12] == [None] * 12
+    assert fine["values"][12] is not None and fine["values"][14] is None
+    assert fine["values"][-1] is not None
+    assert fine["group_band"]["n"][12:14] == [10, 9]
+    assert fine["group_band"]["mean"][12] is not None
+    assert fine["group_band"]["sd"][12] is not None
+    assert fine["group_band"]["mean"][13] is None
+    assert fine["group_band"]["sd"][13] is None
+    assert json.dumps(actual, ensure_ascii=False) == json.dumps(expected, ensure_ascii=False)
+    from app.schemas.member_report_v2 import SeriesV2
+    from app.services.member_report_v2_svg import time_series_svg_v2
+
+    fine_series = SeriesV2.model_validate({**section, "series_fine": fine})
+    stored = fine_series.model_dump_json()
+    svg = time_series_svg_v2(fine_series, 1, "19:00")
+    assert 'stroke="#67556f"' in svg and 'fill="#bcb1c5"' in svg
+    assert fine_series.model_dump_json() == stored
+    short = inputs(n=10, group=11)
+    short_report = assemble_member_report_v2(replace(short, rmssd_fine=(fine_points, fine_group)))
+    short_body = short_report["metrics"]["rmssd"]["body"]
+    assert short_body["change"] is None
+    assert short_body["series"]["series_fine"]["values"][12:14] == [70, 72]
+    assert len(short_body["series"]["series_fine"]["values"]) == 60
+
+
+
+def test_신규_고정_축과_절대_ms(full):
+    assert full["chart_scale_version"] == "fixed_v1"
+    expected = {
+        "motion": (0, 0.5), "heart_rate": (40, 140), "rmssd": (0, 200),
+        "focus": (0, 100), "relaxation": (0, 100), "emotional_balance": (0, 100),
+    }
+    for key, axis in expected.items():
+        body = full["metrics"][key]["body"]
+        series, dist = body["series"], body["group"]["distribution"]
+        assert (series["axis_min"], series["axis_max"]) == axis
+        assert (dist["lo"], dist["hi"]) == axis
+        assert series["axis_ticks"] == dist["axis_ticks"]
+    assert full["metrics"]["focus"]["body"]["series"]["axis_ticks"] == [0, 25, 50, 75, 100]
+    rmssd = full["metrics"]["rmssd"]["body"]
+    assert rmssd["series"]["axis_unit"] == rmssd["change"]["unit"] == "ms"
+    assert rmssd["change"]["kind"] == "abs" and "%" not in rmssd["conclusion"]
+    assert all(item["value_text"].endswith("ms") for item in full["quiet5"]["items"][1:])
+    assert "이마 맥파 기반 측정값, 참고치" in full["method"]["footnote"]
+
+
+def test_고정_분포의_범위_밖_집계와_상한_포함():
+    p = person(15, 1)
+    p["rmssd"].update({i: 200 if i % 2 == 0 else 201 for i in range(2, 15)})
+    others = [person(15, i, base_rmssd=230) for i in range(10)]
+    r = assemble_member_report_v2(inputs(person_=p, others=others))
+    dist = r["metrics"]["rmssd"]["body"]["group"]["distribution"]
+    assert dist["outside"] == {"my_below": 0, "my_above": 6, "group_below": 0, "group_above": 130}
+    assert dist["my_bars"][-1] > 0 and sum(dist["my_bars"][:-1]) == 0
+    assert dist["mean_group"] > 200
+
+
+@pytest.mark.parametrize(("after", "direction", "conclusion"), [
+    (2.0, "up", "수업 뒤로 갈수록 자율 신경 균형 흐름이 위로 올라갔어요."),
+    (0.5, "down", "수업 뒤로 갈수록 자율 신경 균형 흐름이 아래로 내려갔어요."),
+    (1.0, "stable", "자율 신경 균형 흐름은 처음과 마지막이 비슷했어요."),
+])
+def test_자율_신경_균형_결론은_방향만_표시한다(after, direction, conclusion):
+    n = 66
+    mine = person(n, 1)
+    mine["lf_hf"] = {i: 1.0 if i < n - 5 else after for i in range(n)}
+    report = assemble_member_report_v2(inputs(n=n, person_=mine))
+    metric = report["metrics"]["lf_hf"]["body"]
+    assert metric["change"]["direction"] == direction
+    assert report["metrics"]["lf_hf"]["title"] == "자율 신경 균형"
+    assert metric["eyebrow"] == "몸의 변화 / 자율 신경 균형"
+    assert metric["change"]["label"] == "자율 신경 균형"
+    assert "느린 변화와 빠른 변화의 비율" in metric["interpret"]
+    pages = expected_book_pages_v2(MemberReportV2.model_validate(report)).pages
+    assert next(page.title for page in pages if page.key == "lf_hf") == "자율 신경 균형"
+    assert metric["conclusion"] == conclusion
+    assert "LF/HF" in metric["footnote"]
+    assert conclusion in book.build_book_html_v2(report)

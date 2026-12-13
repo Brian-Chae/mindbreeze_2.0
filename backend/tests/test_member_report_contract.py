@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 
 import pytest
+
+from app.core.report_terms import HRV_NAME
 from pydantic import ValidationError
 
 from app.schemas.member_report import MemberReport, expected_book_pages
@@ -48,7 +50,7 @@ def test_금지어가_없다(name):
 def test_샘플은_18쪽이고_시안_목차와_같다():
     m = expected_book_pages(MemberReport.model_validate(load("member-report-sample.json")))
     assert m.total == 18
-    assert [p.title for p in m.pages][5:14] == ["몸의 움직임", "안정된 5분", "심박수", "RMSSD", "LF/HF 흐름",
+    assert [p.title for p in m.pages][5:14] == ["몸의 움직임", "안정된 5분", "심박수", HRV_NAME['rmssd'], "LF/HF 흐름",
                                                "마음의 변화 · 집중도", "이완도", "감정 균형도", "뇌파 1/f 기울기"]
     assert [(t.label, t.start, t.end) for t in m.toc][2:4] == [
         ("몸의 변화 · 수업 여정과 다섯 지표", 5, 10), ("마음의 변화 · 네 지표", 11, 14)]
@@ -94,7 +96,7 @@ def test_aperiodic_키_자체가_없어도_같은_쪽_구성():
 def test_일부_지표만_결측이면_그_쪽만_생략():
     r = MemberReport.model_validate(load("member-report-partial-missing-rmssd.json"))
     m = expected_book_pages(r)
-    assert m.total == 17 and "RMSSD" not in [p.title for p in m.pages]
+    assert m.total == 17 and HRV_NAME['rmssd'] not in [p.title for p in m.pages]
     assert all(p["key"] != "rmssd" for p in r.hero.model_dump()["pairs"])
 
 

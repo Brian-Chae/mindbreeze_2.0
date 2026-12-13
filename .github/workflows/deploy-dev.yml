@@ -48,8 +48,8 @@ jobs:
           echo "VITE_TEMP_MEMBER_ENTRY_ENABLED=true" >> .env
           # SDD-318: dev 는 내담자 화면 D안(UI_V2) 표시 (운영은 vite.config.ts 가 false 고정)
           echo "VITE_UI_V2=true" >> .env
-          # SDD-338: dev 는 MIND BREEZE AI 대화형 명상 시험판 표시 (운영은 vite.config.ts 가 false 고정)
-          echo "VITE_AI_MEDITATION_ENABLED=true" >> .env
+          # 회원 AI 명상 진입점을 닫으면서 dev 프런트엔드 플래그도 끈다.
+          echo "VITE_AI_MEDITATION_ENABLED=false" >> .env
           # S3 dev 버킷 CORS 가 dev 도메인·capacitor 를 허용하므로 낭독 실제 음량으로 물결을 움직인다
           echo "VITE_AI_MEDITATION_ANALYSER=true" >> .env
           # SDD-197: 개발용 역할 시뮬레이션(무인증 계정 생성·무비번 로그인)은 실사용자가 있는 환경에서 끈다.

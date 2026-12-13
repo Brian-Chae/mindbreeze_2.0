@@ -1,0 +1,260 @@
+[
+  {
+    "role": "client",
+    "lfLastTickGapPx": 0.1,
+    "width": 390,
+    "overflow": {
+      "document": 0,
+      "dialog": 0,
+      "scroll": 0,
+      "report": 0
+    },
+    "program": "몸돌봄 · 나의 변화",
+    "metricCards": [
+      "motion",
+      "heart_rate",
+      "rmssd",
+      "lf_hf",
+      "focus",
+      "relaxation",
+      "emotional_balance",
+      "aperiodic"
+    ],
+    "timeGraphs": 13,
+    "distributions": 7,
+    "groupBands": 12,
+    "quietFive": true,
+    "nextSteps": true,
+    "hiddenReasons": [],
+    "simulatedLabel": true,
+    "exampleIdentifiersVisible": false,
+    "lf_hf": {
+      "hasLine": true,
+      "yAxisNumberCount": 0,
+      "groupPaths": 0,
+      "distributions": 0,
+      "guidance": true
+    },
+    "buttons": [
+      "샘플 리포트 닫기"
+    ],
+    "navLinks": true,
+    "sampleApi": [],
+    "pageErrors": []
+  },
+  {
+    "role": "client",
+    "lfLastTickGapPx": 24.2,
+    "width": 768,
+    "overflow": {
+      "document": 0,
+      "dialog": 0,
+      "scroll": 0,
+      "report": 0
+    },
+    "program": "몸돌봄 · 나의 변화",
+    "metricCards": [
+      "motion",
+      "heart_rate",
+      "rmssd",
+      "lf_hf",
+      "focus",
+      "relaxation",
+      "emotional_balance",
+      "aperiodic"
+    ],
+    "timeGraphs": 13,
+    "distributions": 7,
+    "groupBands": 12,
+    "quietFive": true,
+    "nextSteps": true,
+    "hiddenReasons": [],
+    "simulatedLabel": true,
+    "exampleIdentifiersVisible": false,
+    "lf_hf": {
+      "hasLine": true,
+      "yAxisNumberCount": 0,
+      "groupPaths": 0,
+      "distributions": 0,
+      "guidance": true
+    },
+    "buttons": [
+      "샘플 리포트 닫기"
+    ],
+    "navLinks": true,
+    "sampleApi": [],
+    "pageErrors": []
+  },
+  {
+    "role": "client",
+    "lfLastTickGapPx": 33.1,
+    "width": 1194,
+    "overflow": {
+      "document": 0,
+      "dialog": 0,
+      "scroll": 0,
+      "report": 0
+    },
+    "program": "몸돌봄 · 나의 변화",
+    "metricCards": [
+      "motion",
+      "heart_rate",
+      "rmssd",
+      "lf_hf",
+      "focus",
+      "relaxation",
+      "emotional_balance",
+      "aperiodic"
+    ],
+    "timeGraphs": 13,
+    "distributions": 7,
+    "groupBands": 12,
+    "quietFive": true,
+    "nextSteps": true,
+    "hiddenReasons": [],
+    "simulatedLabel": true,
+    "exampleIdentifiersVisible": false,
+    "lf_hf": {
+      "hasLine": true,
+      "yAxisNumberCount": 0,
+      "groupPaths": 0,
+      "distributions": 0,
+      "guidance": true
+    },
+    "buttons": [
+      "샘플 리포트 닫기"
+    ],
+    "navLinks": true,
+    "sampleApi": [],
+    "pageErrors": []
+  },
+  {
+    "role": "counselor",
+    "lfLastTickGapPx": 0.1,
+    "width": 390,
+    "overflow": {
+      "document": 0,
+      "dialog": 0,
+      "scroll": 0,
+      "report": 0
+    },
+    "program": "몸돌봄 · 나의 변화",
+    "metricCards": [
+      "motion",
+      "heart_rate",
+      "rmssd",
+      "lf_hf",
+      "focus",
+      "relaxation",
+      "emotional_balance",
+      "aperiodic"
+    ],
+    "timeGraphs": 13,
+    "distributions": 7,
+    "groupBands": 12,
+    "quietFive": true,
+    "nextSteps": true,
+    "hiddenReasons": [],
+    "simulatedLabel": true,
+    "exampleIdentifiersVisible": false,
+    "lf_hf": {
+      "hasLine": true,
+      "yAxisNumberCount": 0,
+      "groupPaths": 0,
+      "distributions": 0,
+      "guidance": true
+    },
+    "buttons": [
+      "샘플 리포트 닫기"
+    ],
+    "navLinks": true,
+    "sampleApi": [],
+    "pageErrors": []
+  },
+  {
+    "role": "counselor",
+    "lfLastTickGapPx": 24.2,
+    "width": 768,
+    "overflow": {
+      "document": 0,
+      "dialog": 0,
+      "scroll": 0,
+      "report": 0
+    },
+    "program": "몸돌봄 · 나의 변화",
+    "metricCards": [
+      "motion",
+      "heart_rate",
+      "rmssd",
+      "lf_hf",
+      "focus",
+      "relaxation",
+      "emotional_balance",
+      "aperiodic"
+    ],
+    "timeGraphs": 13,
+    "distributions": 7,
+    "groupBands": 12,
+    "quietFive": true,
+    "nextSteps": true,
+    "hiddenReasons": [],
+    "simulatedLabel": true,
+    "exampleIdentifiersVisible": false,
+    "lf_hf": {
+      "hasLine": true,
+      "yAxisNumberCount": 0,
+      "groupPaths": 0,
+      "distributions": 0,
+      "guidance": true
+    },
+    "buttons": [
+      "샘플 리포트 닫기"
+    ],
+    "navLinks": true,
+    "sampleApi": [],
+    "pageErrors": []
+  },
+  {
+    "role": "counselor",
+    "lfLastTickGapPx": 33.1,
+    "width": 1194,
+    "overflow": {
+      "document": 0,
+      "dialog": 0,
+      "scroll": 0,
+      "report": 0
+    },
+    "program": "몸돌봄 · 나의 변화",
+    "metricCards": [
+      "motion",
+      "heart_rate",
+      "rmssd",
+      "lf_hf",
+      "focus",
+      "relaxation",
+      "emotional_balance",
+      "aperiodic"
+    ],
+    "timeGraphs": 13,
+    "distributions": 7,
+    "groupBands": 12,
+    "quietFive": true,
+    "nextSteps": true,
+    "hiddenReasons": [],
+    "simulatedLabel": true,
+    "exampleIdentifiersVisible": false,
+    "lf_hf": {
+      "hasLine": true,
+      "yAxisNumberCount": 0,
+      "groupPaths": 0,
+      "distributions": 0,
+      "guidance": true
+    },
+    "buttons": [
+      "샘플 리포트 닫기"
+    ],
+    "navLinks": true,
+    "sampleApi": [],
+    "pageErrors": []
+  }
+]

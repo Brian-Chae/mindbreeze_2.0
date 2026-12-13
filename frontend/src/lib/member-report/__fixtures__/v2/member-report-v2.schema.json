@@ -208,6 +208,39 @@
       "title": "Cover",
       "type": "object"
     },
+    "DistributionOutsideV2": {
+      "additionalProperties": false,
+      "properties": {
+        "my_below": {
+          "minimum": 0,
+          "title": "My Below",
+          "type": "integer"
+        },
+        "my_above": {
+          "minimum": 0,
+          "title": "My Above",
+          "type": "integer"
+        },
+        "group_below": {
+          "minimum": 0,
+          "title": "Group Below",
+          "type": "integer"
+        },
+        "group_above": {
+          "minimum": 0,
+          "title": "Group Above",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "my_below",
+        "my_above",
+        "group_below",
+        "group_above"
+      ],
+      "title": "DistributionOutsideV2",
+      "type": "object"
+    },
     "DistributionV2": {
       "additionalProperties": false,
       "description": "개인 분 값 히스토그램 + 그룹 분 값 가우시안 KDE + 평균선 + ±1SD 음영(집계만).",
@@ -226,6 +259,17 @@
           },
           "title": "Axis Ticks",
           "type": "array"
+        },
+        "outside": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DistributionOutsideV2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "mean_me": {
           "title": "Mean Me",
@@ -346,6 +390,73 @@
       "title": "EffectPair",
       "type": "object"
     },
+    "FineSeriesV2": {
+      "additionalProperties": false,
+      "description": "표시 전용 세부 창. 각 점은 해당 창의 가운데에 놓인다.",
+      "properties": {
+        "step_seconds": {
+          "enum": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            10,
+            12,
+            15,
+            20,
+            30,
+            60
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Step Seconds",
+          "type": "integer"
+        },
+        "values": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "axis_min": {
+          "title": "Axis Min",
+          "type": "number"
+        },
+        "axis_max": {
+          "title": "Axis Max",
+          "type": "number"
+        },
+        "group_band": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupBandV2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "step_seconds",
+        "values",
+        "axis_min",
+        "axis_max"
+      ],
+      "title": "FineSeriesV2",
+      "type": "object"
+    },
     "GroupBandV2": {
       "additionalProperties": false,
       "description": "분별 그룹 평균 ± 1 표준편차(모집단 SD). 유효 인원 < MIN_GROUP_N 인 분은 mean·sd = None.",
@@ -437,9 +548,8 @@
       "title": "GroupBlockV2",
       "type": "object"
     },
-    "GroupStoryChart": {
+    "GroupStoryChartV2": {
       "additionalProperties": false,
-      "description": "그룹(같은 회차 측정 참여자)의 매분 가운데 값 흐름. 개인 값·ID 없음, 집계만.",
       "properties": {
         "key": {
           "enum": [
@@ -486,6 +596,21 @@
         "axis_max": {
           "title": "Axis Max",
           "type": "number"
+        },
+        "axis_ticks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Ticks"
         }
       },
       "required": [
@@ -497,7 +622,7 @@
         "axis_min",
         "axis_max"
       ],
-      "title": "GroupStoryChart",
+      "title": "GroupStoryChartV2",
       "type": "object"
     },
     "GroupStoryV2": {
@@ -534,7 +659,7 @@
         "charts": {
           "default": [],
           "items": {
-            "$ref": "#/$defs/GroupStoryChart"
+            "$ref": "#/$defs/GroupStoryChartV2"
           },
           "title": "Charts",
           "type": "array"
@@ -1527,6 +1652,30 @@
           ],
           "default": null,
           "title": "Sdnn Pct"
+        },
+        "rmssd_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rmssd Ms"
+        },
+        "sdnn_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sdnn Ms"
         }
       },
       "title": "QuietDeltas",
@@ -1693,6 +1842,21 @@
           "title": "Axis Unit",
           "type": "string"
         },
+        "axis_ticks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Ticks"
+        },
         "settle_shade": {
           "default": true,
           "title": "Settle Shade",
@@ -1702,6 +1866,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/GroupBandV2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "series_fine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FineSeriesV2"
             },
             {
               "type": "null"
@@ -1798,6 +1973,19 @@
       "default": "member_report.v2",
       "title": "Schema Version",
       "type": "string"
+    },
+    "chart_scale_version": {
+      "anyOf": [
+        {
+          "const": "fixed_v1",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Chart Scale Version"
     },
     "meta": {
       "$ref": "#/$defs/MemberMetaV2"

@@ -1,4 +1,4 @@
-// SDD-339 — 회원 홈 AI 명상 배너(두 홈 공통). 플래그가 꺼져 있으면 아무것도 그리지 않는다.
+// SDD-339 — 기존 회원 홈의 AI 명상 배너 구현. 회원 홈에서는 마운트하지 않는다.
 // 어두운 자연 배경 + 입자 광채. 모바일은 세로형 카드, 데스크톱은 가로 와이드 배너. 점수·진단 표현 없이 이야기와 시작만 말한다.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';

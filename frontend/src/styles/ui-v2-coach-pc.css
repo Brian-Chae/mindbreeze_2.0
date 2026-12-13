@@ -284,3 +284,46 @@ html .ui-v2.u2f-home .u2f-sched-row { gap: 14px; }
 }
 html .ui-v2.u2f-home .u2f-cols--lower { margin-top: 16px; }
 html .ui-v2.u2f-home .u2f-cols--cal { margin-top: 0; }
+
+/* SDD-348 B안 — 코치 리포트 상세 넓게 읽기: 목차(책 내부 200px) + 본문. 전역 메뉴는 상단 햄버거로, 코치의 기록은 상태 3종(inline/closed/drawer). */
+.ui-v2 .u2f-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 14px; }
+.ui-v2 .u2f-toolbar .u2f-lead { flex: 1 1 240px; margin: 0; }
+.ui-v2 .u2-secondary.u2f-work-toggle { width: auto; flex: none; min-height: 44px; }
+.ui-v2 .u2f-editor[data-work="closed"] { display: none; }
+.ui-v2 .u2f-editor[data-work="drawer"] { position: fixed; top: 0; right: 0; bottom: 0; z-index: 80; width: min(440px, 100vw); overflow-y: auto; padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px)); background: var(--u2-canvas); box-shadow: -12px 0 40px #25103840; outline: none; }
+/* 서랍이 열려 있는 동안 하단 플로팅 메뉴가 서랍을 가리지 않게 숨긴다. */
+html.u2-coach [data-shell-variant]:has(.u2f-editor[data-work="drawer"]) :is(nav.floating-bottom-nav, .u2-nav-wrap) { display: none !important; }
+.ui-v2 .u2f-scrim { position: fixed; inset: 0; z-index: 79; background: #25103866; }
+.ui-v2 .u2-secondary.u2f-drawer-close { width: auto; align-self: flex-end; min-height: 44px; }
+.ui-v2 .u2f-sheet--book { padding: 0; background: transparent; border: 0; box-shadow: none; container: u2fbook / inline-size; }
+.ui-v2 .u2f-sheet--book .mr2-root,
+.ui-v2 .u2f-sheet--book .mr-root { background: transparent; min-height: 0; }
+.ui-v2 .u2f-sheet--book :is(.mr2-layout, .mr-layout) { padding: 0; }
+.ui-v2 .u2f-sheet--book :is(.mr2-toolbar, .mr-toolbar) { padding-inline: 0; }
+.ui-v2 .u2f-sheet--book > .u2f-badge { margin-bottom: 12px; }
+@media (min-width: 1024px) {
+  html.u2-coach.u2-nav-drawer [data-shell-variant] { display: flex !important; flex-direction: column; grid-template-columns: none; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] > aside.md\:flex { display: none !important; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] > div.md\:hidden { display: block !important; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] > aside.md\:hidden { display: block !important; position: fixed; top: 0; left: 0; bottom: 0; height: auto; width: 288px; max-width: 80vw; z-index: 50; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] > header.md\:hidden { display: flex !important; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] > section > header.md\:flex { display: none !important; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] > section > [data-ui="page-header"].md\:hidden { display: flex !important; }
+  html.u2-coach.u2-nav-drawer [data-shell-variant] .mobile-menu-swipe-page { padding-left: clamp(16px, 3vw, 40px); padding-right: clamp(16px, 3vw, 40px); }
+  .ui-v2.u2f.u2f-report { max-width: 1200px; margin-inline: auto; padding-inline: 0; }
+  .ui-v2 .u2f-split.u2f-split--single { display: block; }
+  .ui-v2 .u2f-split.u2f-split--inline { grid-template-columns: minmax(0, 1fr) 360px; }
+}
+/* 읽기 열이 좁을 때(기록 창이 옆에 열린 경우 등): 목차는 링크 줄, 본문 구성은 모바일 값 */
+@container u2fbook (max-width: 900px) {
+  .ui-v2 .u2f-sheet--book :is(.mr2-layout, .mr-layout) { display: block; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-toc, .mr-toc) { position: static; margin: 0 0 12px; padding: 0 14px; border-radius: 12px; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-toc-head, .mr-toc-head) { display: none; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-toc, .mr-toc) ol { display: flex; flex-wrap: wrap; gap: 0 16px; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-toc, .mr-toc) a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; color: var(--u2-accent); }
+  .ui-v2 .u2f-sheet--book :is(.mr2-hero, .mr2-section, .mr-hero, .mr-section) { padding: 24px 18px; margin: 0 0 16px; border-radius: 16px; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-pairs, .mr-pairs) { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-observations, .mr2-dist-grid, .mr2-timeline, .mr2-quiet-grid, .mr-scale-grid) { grid-template-columns: 1fr; }
+  .ui-v2 .u2f-sheet--book :is(.mr2-headline, .mr-headline) { font-size: 28px; letter-spacing: -1px; }
+}
+

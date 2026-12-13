@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { PLAYER_METRICS } from '../../lib/class/player-case';
 import type { ClassMetric, ClassReportBlock, MetricKey } from '../../lib/class-report/types';
+import { reportCurve } from '../../lib/report/smooth-curve';
 import { formatValue } from '../../lib/class-report/format';
 
 interface MetricLineProps { metrics: Partial<Record<MetricKey, ClassMetric>>; keys: MetricKey[]; duration: number; split: number; small?: boolean }
@@ -19,7 +20,7 @@ export function MetricLine({ metrics, keys, duration, split, small = false }: Me
         <XAxis type="number" dataKey="minute" domain={[0,duration]} ticks={small?[0,duration]:undefined} tick={{fontSize:13,fill:'#665e6c'}} tickFormatter={v=>`${v}`} minTickGap={24} tickLine={false} axisLine={false}/>
         <YAxis type="number" domain={domain} ticks={mind?[0,50,100]:undefined} width={small?30:40} tick={{fontSize:13,fill:'#665e6c'}} tickLine={false} axisLine={false}/>
         <ReferenceLine x={split} stroke="#b5a8bf" strokeDasharray="5 5"/>
-        {keys.map(key=><Line key={key} dataKey={key} type="linear" stroke={`var(${PLAYER_METRICS.find(m=>m.key===key)!.colorVar})`} strokeWidth={small?2:3} dot={small?false:{r:3,strokeWidth:1}} connectNulls={false} isAnimationActive={false}/>)}
+        {keys.map(key=><Line key={key} dataKey={key} type={reportCurve} stroke={`var(${PLAYER_METRICS.find(m=>m.key===key)!.colorVar})`} strokeWidth={small?2:3} dot={small?false:{r:3,strokeWidth:1}} connectNulls={false} isAnimationActive={false}/>)}
       </LineChart>
     </ResponsiveContainer>
     <p className="cr-caption cr-axis-unit">경과 시간 · 분 / {definition.unit}</p>

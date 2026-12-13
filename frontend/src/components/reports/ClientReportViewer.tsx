@@ -1,5 +1,6 @@
 // 내담자 상세 페이지와 모달이 공유하는 리포트 본문
 // ClientReportBody = 회원이 보는 본문 그대로(커버+서사+코멘트+체크인+AI 요약). 상담사 검토 화면(ReportDetailView)도 이 컴포넌트를 쓴다.
+import { isIosWeb } from '../../lib/report/ios-pdf';
 import NarrativeSections from './NarrativeSections';
 import MemberReportViewer from './MemberReportViewer';
 import ReportCoverSection from './ReportCoverSection';
@@ -8,6 +9,7 @@ import { aiRecordUnavailableText, isSttAiRecordVisible } from '../../lib/feature
 import { parseSubjectiveState } from '../../lib/api/checkin';
 import { buildReportSessionInfo } from '../../lib/report/session-info';
 import { useNotificationStore } from '../../stores/notificationStore';
+import { extractMemberReport } from '../../lib/api/member-report';
 import {
   adaptReportContent,
   relaxationTrendFromTimeline,
@@ -119,9 +121,11 @@ export default function ClientReportViewer({ report, onClose, closeLabel = '닫�
 }) {
   const showToast = useNotificationStore((s) => s.showToast);
 
+  // SDD-348: 책 본문(목차 + 본문)은 1200px 까지 넓게, 구형 서사는 기존 896px 유지.
+  const wide = !!extractMemberReport(report.content);
   return (
     <div className="bg-[#FAFAFA]">
-      <div className="max-w-4xl mx-auto p-4 space-y-6">
+      <div className={`${wide ? 'max-w-[1200px]' : 'max-w-4xl'} mx-auto p-4 space-y-6`}>
         <MemberReportViewer report={report} ownerActions />
 
         <div className="flex mobile:flex-wrap frame:flex-wrap items-center gap-3 pt-4 border-t border-[#EFEFEF]">
@@ -135,7 +139,7 @@ export default function ClientReportViewer({ report, onClose, closeLabel = '닫�
           {report.pdf_url ? (
             <a
               href={report.pdf_url}
-              target="_blank"
+              target={isIosWeb() ? '_self' : '_blank'}
               rel="noopener noreferrer"
               className="mobile:min-h-11 frame:min-h-11 mobile:min-w-11 frame:min-w-11 mobile:inline-flex frame:inline-flex mobile:items-center frame:items-center px-5 py-2.5 rounded-xl bg-white border border-[#EFEFEF] text-[15px] mobile:text-mb-label frame:text-mb-label text-[#1F1F1F] hover:bg-[#F5F5F5] transition-colors"
             >

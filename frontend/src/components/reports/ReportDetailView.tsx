@@ -170,13 +170,13 @@ export default function ReportDetailView({
     setPrinting(true);
     setError(null);
     try {
-      await downloadReportPdf({ reportId: report.id! });
+      await downloadReportPdf({ reportId: report.id!, pdfUrl: report.pdf_url });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'PDF 다운로드에 실패했습니다.');
     } finally {
       setPrinting(false);
     }
-  }, [printing, report.id]);
+  }, [printing, report.id, report.pdf_url]);
 
   const adapted = adaptReportContent(report.content, report.type);
   const { markers, displayNarrative, transcriptSegments } = adapted;

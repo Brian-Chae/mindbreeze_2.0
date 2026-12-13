@@ -1,0 +1,1186 @@
+{
+  "baseline": {
+    "1194": {
+      "coachBookV2": {
+        "side": {
+          "box": 216,
+          "content": 216,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "outer": {
+          "box": 978,
+          "content": 930,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "wrap": {
+          "box": 930,
+          "content": 834,
+          "padding": [
+            48,
+            48
+          ],
+          "maxWidth": "1600px"
+        },
+        "split": {
+          "box": 834,
+          "content": 834,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "card": {
+          "box": 483.59,
+          "content": 401.59,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        },
+        "editor": {
+          "box": 322.39,
+          "content": 322.39,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 401.59,
+          "content": 353.59,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 109.59,
+          "content": 109.59,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 109.59,
+          "content": 29.59,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "coachBookV11": {
+        "side": {
+          "box": 216,
+          "content": 216,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "outer": {
+          "box": 978,
+          "content": 930,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "wrap": {
+          "box": 930,
+          "content": 834,
+          "padding": [
+            48,
+            48
+          ],
+          "maxWidth": "1600px"
+        },
+        "split": {
+          "box": 834,
+          "content": 834,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "card": {
+          "box": 483.59,
+          "content": 401.59,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        },
+        "editor": {
+          "box": 322.39,
+          "content": 322.39,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 401.59,
+          "content": 353.59,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 109.59,
+          "content": 109.59,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 109.59,
+          "content": 29.59,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "coachOld": {
+        "side": {
+          "box": 216,
+          "content": 216,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "outer": {
+          "box": 978,
+          "content": 930,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "wrap": {
+          "box": 930,
+          "content": 834,
+          "padding": [
+            48,
+            48
+          ],
+          "maxWidth": "1600px"
+        },
+        "split": {
+          "box": 834,
+          "content": 834,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "card": {
+          "box": 483.59,
+          "content": 401.59,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        },
+        "editor": {
+          "box": 322.39,
+          "content": 322.39,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-body": {
+          "box": 401.59,
+          "content": 401.59,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-section": {
+          "box": 401.59,
+          "content": 393.59,
+          "padding": [
+            4,
+            4
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "memberBookV2": {
+        "scroll": {
+          "box": 640,
+          "content": 600,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "640px"
+        },
+        "sheet": {
+          "box": 640,
+          "content": 592,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 592,
+          "content": 544,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 300,
+          "content": 300,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 300,
+          "content": 220,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "memberBookV11": {
+        "scroll": {
+          "box": 640,
+          "content": 600,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "640px"
+        },
+        "sheet": {
+          "box": 640,
+          "content": 592,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 592,
+          "content": 544,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 300,
+          "content": 300,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 300,
+          "content": 220,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "memberOld": {
+        "scroll": {
+          "box": 1194,
+          "content": 1138,
+          "padding": [
+            28,
+            28
+          ],
+          "maxWidth": "1220px"
+        },
+        "sheet": {
+          "box": 1138,
+          "content": 1082,
+          "padding": [
+            28,
+            28
+          ],
+          "maxWidth": "none"
+        },
+        "old-toc": {
+          "box": 180,
+          "content": 180,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-body": {
+          "box": 866,
+          "content": 866,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-section": {
+          "box": 866,
+          "content": 786,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "legacyBookV2": {
+        "legacy": {
+          "box": 896,
+          "content": 864,
+          "padding": [
+            16,
+            16
+          ],
+          "maxWidth": "896px"
+        },
+        "book-layout": {
+          "box": 864,
+          "content": 816,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 572,
+          "content": 572,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 572,
+          "content": 492,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "legacyFrame": {
+        "legacy": {
+          "box": 896,
+          "content": 864,
+          "padding": [
+            16,
+            16
+          ],
+          "maxWidth": "896px"
+        },
+        "frame": {
+          "box": 430,
+          "content": 428,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "430px"
+        },
+        "section": {
+          "box": 428,
+          "content": 396,
+          "padding": [
+            16,
+            16
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "tokenBookV2": {
+        "token": {
+          "box": 896,
+          "content": 856,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "896px"
+        },
+        "book-layout": {
+          "box": 856,
+          "content": 808,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 564,
+          "content": 564,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 564,
+          "content": 484,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      }
+    },
+    "1440": {
+      "coachBookV2": {
+        "side": {
+          "box": 216,
+          "content": 216,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "outer": {
+          "box": 1224,
+          "content": 1176,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "wrap": {
+          "box": 1176,
+          "content": 1080,
+          "padding": [
+            48,
+            48
+          ],
+          "maxWidth": "1600px"
+        },
+        "split": {
+          "box": 1080,
+          "content": 1080,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "card": {
+          "box": 631.19,
+          "content": 549.19,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        },
+        "editor": {
+          "box": 420.8,
+          "content": 420.8,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 549.19,
+          "content": 501.19,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 257.19,
+          "content": 257.19,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 257.19,
+          "content": 177.19,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "coachBookV11": {
+        "side": {
+          "box": 216,
+          "content": 216,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "outer": {
+          "box": 1224,
+          "content": 1176,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "wrap": {
+          "box": 1176,
+          "content": 1080,
+          "padding": [
+            48,
+            48
+          ],
+          "maxWidth": "1600px"
+        },
+        "split": {
+          "box": 1080,
+          "content": 1080,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "card": {
+          "box": 631.19,
+          "content": 549.19,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        },
+        "editor": {
+          "box": 420.8,
+          "content": 420.8,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 549.19,
+          "content": 501.19,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 257.19,
+          "content": 257.19,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 257.19,
+          "content": 177.19,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "coachOld": {
+        "side": {
+          "box": 216,
+          "content": 216,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "outer": {
+          "box": 1224,
+          "content": 1176,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "wrap": {
+          "box": 1176,
+          "content": 1080,
+          "padding": [
+            48,
+            48
+          ],
+          "maxWidth": "1600px"
+        },
+        "split": {
+          "box": 1080,
+          "content": 1080,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "card": {
+          "box": 631.19,
+          "content": 549.19,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        },
+        "editor": {
+          "box": 420.8,
+          "content": 420.8,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-body": {
+          "box": 549.19,
+          "content": 549.19,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-section": {
+          "box": 549.19,
+          "content": 541.19,
+          "padding": [
+            4,
+            4
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "memberBookV2": {
+        "scroll": {
+          "box": 640,
+          "content": 600,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "640px"
+        },
+        "sheet": {
+          "box": 640,
+          "content": 592,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 592,
+          "content": 544,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 300,
+          "content": 300,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 300,
+          "content": 220,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "memberBookV11": {
+        "scroll": {
+          "box": 640,
+          "content": 600,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "640px"
+        },
+        "sheet": {
+          "box": 640,
+          "content": 592,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "none"
+        },
+        "book-layout": {
+          "box": 592,
+          "content": 544,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 300,
+          "content": 300,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 300,
+          "content": 220,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "memberOld": {
+        "scroll": {
+          "box": 1220,
+          "content": 1164,
+          "padding": [
+            28,
+            28
+          ],
+          "maxWidth": "1220px"
+        },
+        "sheet": {
+          "box": 1164,
+          "content": 1108,
+          "padding": [
+            28,
+            28
+          ],
+          "maxWidth": "none"
+        },
+        "old-toc": {
+          "box": 180,
+          "content": 180,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-body": {
+          "box": 892,
+          "content": 892,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "old-section": {
+          "box": 892,
+          "content": 812,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "legacyBookV2": {
+        "legacy": {
+          "box": 896,
+          "content": 864,
+          "padding": [
+            16,
+            16
+          ],
+          "maxWidth": "896px"
+        },
+        "book-layout": {
+          "box": 864,
+          "content": 816,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 572,
+          "content": 572,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 572,
+          "content": 492,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "legacyFrame": {
+        "legacy": {
+          "box": 896,
+          "content": 864,
+          "padding": [
+            16,
+            16
+          ],
+          "maxWidth": "896px"
+        },
+        "frame": {
+          "box": 430,
+          "content": 428,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "430px"
+        },
+        "section": {
+          "box": 428,
+          "content": 396,
+          "padding": [
+            16,
+            16
+          ],
+          "maxWidth": "none"
+        }
+      },
+      "tokenBookV2": {
+        "token": {
+          "box": 896,
+          "content": 856,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "896px"
+        },
+        "book-layout": {
+          "box": 856,
+          "content": 808,
+          "padding": [
+            24,
+            24
+          ],
+          "maxWidth": "1240px"
+        },
+        "book-toc": {
+          "box": 220,
+          "content": 180,
+          "padding": [
+            20,
+            20
+          ],
+          "maxWidth": "none"
+        },
+        "book-body": {
+          "box": 564,
+          "content": 564,
+          "padding": [
+            0,
+            0
+          ],
+          "maxWidth": "none"
+        },
+        "book-section": {
+          "box": 564,
+          "content": 484,
+          "padding": [
+            40,
+            40
+          ],
+          "maxWidth": "none"
+        }
+      }
+    }
+  },
+  "captures": {
+    "coach-current-1440": {
+      "body": 257.1875,
+      "graph": 177.1875
+    },
+    "coach-a-1440": {
+      "body": 1040,
+      "graph": 960
+    },
+    "coach-b-1440": {
+      "body": 976,
+      "graph": 896
+    },
+    "member-current-1440": {
+      "body": 300,
+      "graph": 220
+    },
+    "member-a-1440": {
+      "body": 1040,
+      "graph": 960
+    },
+    "member-b-1440": {
+      "body": 976,
+      "graph": 896
+    },
+    "coach-current-1194": {
+      "body": 109.59375,
+      "graph": 29.59375
+    },
+    "coach-a-1194": {
+      "body": 1040,
+      "graph": 968.375
+    },
+    "coach-b-1194": {
+      "body": 898.375,
+      "graph": 826.75
+    },
+    "member-current-1194": {
+      "body": 300,
+      "graph": 220
+    },
+    "member-a-1194": {
+      "body": 1040,
+      "graph": 968.375
+    },
+    "member-b-1194": {
+      "body": 898.375,
+      "graph": 826.75
+    },
+    "coach-current-768": {
+      "body": 362,
+      "graph": 282
+    },
+    "coach-a-768": {
+      "body": 721.9375,
+      "graph": 675.875
+    },
+    "coach-b-768": {
+      "body": 721.9375,
+      "graph": 675.875
+    },
+    "member-current-768": {
+      "body": 300,
+      "graph": 220
+    },
+    "member-a-768": {
+      "body": 721.9375,
+      "graph": 675.875
+    },
+    "member-b-768": {
+      "body": 721.9375,
+      "graph": 675.875
+    },
+    "coach-current-390": {
+      "body": 276,
+      "graph": 216
+    },
+    "coach-a-390": {
+      "body": 366,
+      "graph": 334
+    },
+    "coach-b-390": {
+      "body": 366,
+      "graph": 334
+    },
+    "member-current-390": {
+      "body": 342,
+      "graph": 282
+    },
+    "member-a-390": {
+      "body": 366,
+      "graph": 334
+    },
+    "member-b-390": {
+      "body": 366,
+      "graph": 334
+    }
+  }
+}

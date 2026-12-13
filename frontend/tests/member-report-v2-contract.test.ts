@@ -5,6 +5,8 @@ import {
   type MemberReportV2,
   type MetricKeyV2,
 } from '../src/lib/member-report/types-v2';
+import { stripOfficialTerms } from './member-report-term-helper';
+import legacyBodycare from '../src/lib/member-report/__fixtures__/v2/legacy-bodycare.json';
 import schema from '../src/lib/member-report/__fixtures__/v2/member-report-v2.schema.json';
 
 // 픽스처는 BE tests/fixtures/member_report_v2 와 동일 바이트(BE 계약 테스트가 보증)
@@ -59,10 +61,31 @@ describe('member_report.v2 계약 픽스처', () => {
   it.each(names)('%s: 금지어·큰 글씨 전문용어 0(각주 필드만 허용)', (n) => {
     const r = load(n);
     for (const [path, s] of strings(r)) {
-      for (const w of FORBIDDEN) expect(s, path.join('.')).not.toContain(w);
+      for (const w of FORBIDDEN) expect(stripOfficialTerms(s), path.join('.')).not.toContain(w);
       if (path[path.length - 1] === 'footnote') continue;
-      for (const w of JARGON) expect(s, path.join('.')).not.toContain(w);
+      for (const w of JARGON) expect(stripOfficialTerms(s), path.join('.')).not.toContain(w);
     }
+  });
+
+  it.each(names)('%s: 자율 신경 균형 제목과 결론이 일치하고 원어는 각주에 있다', (n) => {
+    const r = load(n);
+    const metric = r.metrics.lf_hf!;
+    expect(metric.title).toBe('자율 신경 균형');
+    expect(expectedBookPagesV2(r).pages.find(({ key }) => key === 'lf_hf')?.title).toBe(metric.title);
+    expect(metric.body?.conclusion).toBe('자율 신경 균형 흐름은 처음과 마지막이 비슷했어요.');
+    expect(metric.body?.footnote).toContain('원어: LF/HF');
+  });
+
+  it('이전 발행본의 지표 쪽 이름은 저장된 제목으로 표시한다', () => {
+    const pages = expectedBookPagesV2(legacyBodycare as MemberReportV2).pages;
+    expect(pages.find(({ key }) => key === 'lf_hf')?.title).toBe('긴장과 휴식의 균형');
+  });
+
+  it('저장된 균형 제목이 비어 있으면 새 표시명을 쓴다', () => {
+    const report = load('bodycare.json');
+    report.metrics.lf_hf!.title = '  ';
+    const pages = expectedBookPagesV2(report).pages;
+    expect(pages.find(({ key }) => key === 'lf_hf')?.title).toBe('자율 신경 균형');
   });
 
   it('쪽수 규칙: 몸돌봄 18쪽(편안한 5분 7쪽), 마음돌봄 1/f 없음 17쪽', () => {
@@ -88,8 +111,20 @@ describe('member_report.v2 계약 픽스처', () => {
     expect(Object.keys(defs.Quiet5.properties!).sort()).toEqual(Object.keys(r.quiet5!).sort());
     const body = r.metrics.heart_rate!.body!;
     expect(Object.keys(defs.MetricBodyV2.properties!).sort()).toEqual(Object.keys(body).sort());
-    expect(Object.keys(defs.SeriesV2.properties!).sort()).toEqual(Object.keys(body.series).sort());
+    expect(Object.keys(defs.SeriesV2.properties!).filter((k) => k !== 'series_fine').sort())
+      .toEqual(Object.keys(body.series).sort());
+    expect(defs.SeriesV2.properties).toHaveProperty('series_fine');
+    expect(schema.$defs.SeriesV2.required).not.toContain('series_fine');
+    expect(Object.keys(defs.FineSeriesV2.properties!).sort())
+      .toEqual(['axis_max', 'axis_min', 'group_band', 'step_seconds', 'values']);
     expect(Object.keys(defs.DistributionV2.properties!).sort()).toEqual(Object.keys(body.group!.distribution).sort());
     expect(Object.keys(defs.GroupBandV2.properties!).sort()).toEqual(Object.keys(body.series.group_band!).sort());
+  });
+
+  it('추가된 축과 범위 밖 집계 필드를 기존 발행본에 요구하지 않는다', () => {
+    expect(schema.required).not.toContain('chart_scale_version');
+    expect(schema.$defs.SeriesV2.required).not.toContain('axis_ticks');
+    expect(schema.$defs.DistributionV2.required).not.toContain('outside');
+    expect(schema.$defs.GroupStoryChartV2.required).not.toContain('axis_ticks');
   });
 });

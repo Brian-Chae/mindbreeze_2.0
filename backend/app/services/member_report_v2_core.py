@@ -23,7 +23,17 @@ from app.services.member_report_metrics import Minutes
 KDE_GRID = 81  # 시안 격자 점 수
 HIST_BINS = 24  # 시안 히스토그램 구간 수
 AXIS_PAD = 0.1  # 시간 그래프 세로축 여백 비율(시안)
-DIST_PAD = 0.06  # 분포 가로축 여백 비율(시안)
+DIST_PAD = 0.06  # 레거시 자동 분포축 여백
+CHART_SCALE_VERSION = "fixed_v1"
+MIND_TICKS = (0, 25, 50, 75, 100)
+FIXED_TICKS = {
+    "motion": (0, 0.10, 0.20, 0.30, 0.40, 0.50),
+    "heart_rate": (40, 60, 80, 100, 120, 140),
+    "rmssd": (0, 50, 100, 150, 200),
+    "focus": MIND_TICKS,
+    "relaxation": MIND_TICKS,
+    "emotional_balance": MIND_TICKS,
+}
 
 
 def is_num(v: object) -> bool:
@@ -130,7 +140,8 @@ class BandData:
         return any(m is not None for m in self.mean)
 
 
-def group_band(others: Sequence[Minutes], n: int, ndigits: int = 3) -> BandData:
+def group_band(others: Sequence[Minutes], n: int, ndigits: int = 3, *,
+               settle_points: int = SETTLE_MINUTES) -> BandData:
     """분별 그룹 평균과 모집단 SD(ddof=0), 유효 인원. 본인은 `others` 에 넣지 않는다.
 
     안착 분(0·1)은 평균을 두지 않는다. 유효 인원 < MIN_GROUP_N 인 분은 mean·sd = None(선·띠 끊김)."""
@@ -138,7 +149,7 @@ def group_band(others: Sequence[Minutes], n: int, ndigits: int = 3) -> BandData:
     sd: list[Optional[float]] = []
     cnt: list[int] = []
     for i in range(n):
-        if i < SETTLE_MINUTES:
+        if i < settle_points:
             mean.append(None), sd.append(None), cnt.append(0)
             continue
         vals = [float(o[i]) for o in others if is_num(o.get(i))]
@@ -180,9 +191,11 @@ class DistData:
     my_minutes: int
     density: list[float]
     my_bars: list[float]
+    outside: Optional[dict[str, int]] = None
 
 
-def distribution(mine: Minutes, others: Sequence[Minutes], n: int) -> Optional[DistData]:
+def distribution(mine: Minutes, others: Sequence[Minutes], n: int, *,
+                 ticks: Optional[Sequence[float]] = None) -> Optional[DistData]:
     """나의 분 값 히스토그램 + 그룹 분 값 가우시안 KDE. 그룹 인원 < MIN_GROUP_N 이면 None."""
     my_vals = [float(v) for i, v in mine.items() if SETTLE_MINUTES <= i < n and is_num(v)]
     per_person = [[float(v) for i, v in o.items() if SETTLE_MINUTES <= i < n and is_num(v)] for o in others]
@@ -190,9 +203,14 @@ def distribution(mine: Minutes, others: Sequence[Minutes], n: int) -> Optional[D
     group = [v for p in per_person for v in p]
     if not my_vals or len(per_person) < MIN_GROUP_N:
         return None
-    span = (max(my_vals + group) - min(my_vals + group)) or 1.0
-    lo = min(my_vals + group) - span * DIST_PAD
-    hi = max(my_vals + group) + span * DIST_PAD
+    if ticks is None:
+        low, high = min(my_vals + group), max(my_vals + group)
+        pad = ((high - low) or 1.0) * DIST_PAD
+        lo, hi = low - pad, high + pad
+        ticks_out = [round(lo, 3), round((lo + hi) / 2, 3), round(hi, 3)]
+    else:
+        lo, hi = ticks[0], ticks[-1]
+        ticks_out = list(ticks)
     g = np.asarray(group, dtype=float)
     avg, sd = float(g.mean()), float(g.std())  # ddof=0
     bw = max(sd * len(g) ** (-0.2) * 1.06, (hi - lo) / 80)
@@ -200,14 +218,18 @@ def distribution(mine: Minutes, others: Sequence[Minutes], n: int) -> Optional[D
     density = np.exp(-0.5 * ((grid[:, None] - g[None, :]) / bw) ** 2).sum(axis=1) / (len(g) * bw * math.sqrt(2 * math.pi))
     binw = (hi - lo) / HIST_BINS
     m = np.asarray(my_vals, dtype=float)
-    hist = np.array([float(((m >= lo + j * binw) & (m < lo + (j + 1) * binw)).sum()) / (len(m) * binw)
-                     for j in range(HIST_BINS)])
+    hist, _ = np.histogram(m, bins=np.linspace(lo, hi, HIST_BINS + 1))
+    hist = hist / (len(m) * binw)
+    outside = None if ticks is None else {
+        "my_below": int((m < lo).sum()), "my_above": int((m > hi).sum()),
+        "group_below": int((g < lo).sum()), "group_above": int((g > hi).sum()),
+    }
     top = max(float(density.max()), float(hist.max())) or 1.0
     return DistData(
-        lo=round(lo, 3), hi=round(hi, 3), axis_ticks=[round(lo, 3), round((lo + hi) / 2, 3), round(hi, 3)],
+        lo=round(lo, 3), hi=round(hi, 3), axis_ticks=ticks_out,
         mean_me=round(float(m.mean()), 3), mean_group=round(avg, 3), sd_group=round(sd, 3),
         n_people=len(per_person), n_person_minutes=len(g), my_minutes=len(my_vals),
-        density=[round(float(d) / top, 4) for d in density], my_bars=[round(float(h) / top, 4) for h in hist])
+        density=[round(float(d) / top, 4) for d in density], my_bars=[round(float(h) / top, 4) for h in hist], outside=outside)
 
 
 # ── LF/HF 흐름 ────────────────────────────────────────────────────

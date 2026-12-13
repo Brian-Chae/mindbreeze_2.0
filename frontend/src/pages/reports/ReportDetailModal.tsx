@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ReportGuide } from '../../components/reports/report-guide';
 import ReportDetailView from '../../components/reports/ReportDetailView';
 import { getReport, type ReportDto } from '../../lib/api/reports';
 import '../../components/reports/narrative-sections.css';
@@ -100,6 +101,7 @@ export function ReportDetailModal({ reportId, onClose, onReportChange }: ReportD
         )}
         {!loading && report && (
           <div className="px-4 py-5 sm:px-6 md:px-8">
+            <ReportGuide audience="coach" />
             <ReportDetailView
               report={report}
               onReportChange={(next) => {

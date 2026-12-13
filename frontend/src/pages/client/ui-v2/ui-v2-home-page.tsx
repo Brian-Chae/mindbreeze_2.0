@@ -26,7 +26,6 @@ import { startedAgoLabel } from '../../../lib/class-structure/home-next';
 import { HOME_CLASS_LIMIT } from '../../../lib/dashboard/counselor-home-model';
 import { isCounselingEnabled } from '../../../lib/feature-flags';
 import { useAuthStore } from '../../../stores/authStore';
-import { AiMeditationHomeCard } from '../ai-meditation/home-card';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -72,8 +71,6 @@ export function UiV2HomePage() {
             {model.nextIsComplete && <><p className="u2-muted mh-hero-meta">코치가 클래스를 열거나 일정을 잡으면 이곳에 가장 가까운 일정이 보여요.</p><Link className="u2-primary" to="/app/classes">클래스 보기<span aria-hidden="true" style={{ marginLeft: 'auto' }}>↗</span></Link></>}
           </>}
         </section>
-        {/* SDD-339: AI 명상 배너는 일정 카드 바로 아래(두 홈·전 너비 공통 순서)(플래그 꺼지면 렌더 안 함) */}
-        <AiMeditationHomeCard />
         {upcoming.length > 0 && <section className="mh-upcoming" data-testid="home-upcoming" aria-label="이어서 예정된 일정"><h2 className="mh-upcoming__title">이어서 예정된 일정 {model.upcoming.length}건</h2>
           {upcoming.map((item) => <Link key={item.sessionId} className="mh-upcoming__row" to={item.area === 'meditation' ? `/app/classes/${encodeURIComponent(item.parentId)}` : counselingPath('member', item.parentId as RelationshipId)}><span><b><ReadField value={memberValue(item.title)} /></b><small><ReadField value={memberDate(displayField(item.scheduledAt))} /></small></span><em>보기</em></Link>)}
           {model.upcoming.length > upcoming.length && <Link className="mh-upcoming__more" to="/app/classes">전체 클래스 보기</Link>}

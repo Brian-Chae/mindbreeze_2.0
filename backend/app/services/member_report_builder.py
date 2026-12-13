@@ -19,6 +19,7 @@ T1(지표 집계) → T2(그룹 분포) → T3(1/f) → T4(문장 규칙, 지연
 """
 
 from __future__ import annotations
+from app.core.report_terms import HRV_NAME
 
 import logging
 import math
@@ -95,14 +96,14 @@ _SAMPLES_PER_MIN = 60 * _FS
 
 # ── 정적 문구(시안 v11 구조 문구 — 수치·방향과 무관) ────────────────
 _TITLES: dict[str, tuple[str, str]] = {  # 키 → (쪽 제목, 장)
-    "motion": ("몸의 움직임", "body"), "heart_rate": ("심박수", "body"), "rmssd": ("RMSSD", "body"),
+    "motion": ("몸의 움직임", "body"), "heart_rate": ("심박수", "body"), "rmssd": (HRV_NAME['rmssd'], "body"),
     "lf_hf": ("LF/HF 흐름", "body"), "focus": ("마음의 변화 · 집중도", "mind"),
     "relaxation": ("이완도", "mind"), "emotional_balance": ("감정 균형도", "mind"),
     "aperiodic": ("뇌파 1/f 기울기", "mind"),
 }
 _EYEBROW: dict[str, str] = {
     "motion": "02 / 수업 여정 · 몸의 움직임", "heart_rate": "03 / 심장 리듬·자율신경 · 심박수",
-    "rmssd": "03 / 심장 리듬·자율신경 · 심박변이 · RMSSD",
+    "rmssd": f"03 / 심장 리듬·자율신경 · 심박변이 · {HRV_NAME['rmssd']}",
     "lf_hf": "03 / 심장 리듬·자율신경 · LF/HF · 수업 흐름", "focus": "04 / 마음 지표 · 집중도",
     "relaxation": "04 / 마음 지표 · 이완도", "emotional_balance": "04 / 마음 지표 · 감정 균형도",
     "aperiodic": "04 / 마음 지표 · 뇌파 1/f 기울기",
@@ -138,14 +139,14 @@ _REF_SCALES: dict[str, dict] = {
         explain="이번 맥박 위치를 참고 띠와 비교한 것이에요. 한 번의 값만으로 이상 여부를 판단하지 않아요.",
         overview_line="평소 맥박과 함께 살펴볼 위치예요. [1]"),
     "rmssd": dict(
-        title="RMSSD ms", unit="ms", band_lo=16.4, band_hi=56.6, axis_min=0.0, axis_max=90.0,
+        title=f"{HRV_NAME['rmssd']} ms", unit="ms", band_lo=16.4, band_hi=56.6, axis_min=0.0, axis_max=90.0,
         range_note="25–49세 여성 · 연구 평균 ± 1SD [2] · 16.4–56.6ms", pill_name="참고 띠",
         meaning=["낮은 쪽 박동 간 미세한 변동이 작은 쪽이에요", "참고 띠 연구집단의 참고 띠 안이에요",
                  "높은 쪽 변동이 큰 쪽 · 잡음·불규칙 박동도 확인해요"],
         explain="휴식 신경과 관련된 변동이에요. 수면·피로·호흡과 측정 조건을 함께 봐요.",
         overview_line="이웃한 박동 간격의 미세한 변화를 봐요. [2]"),
     "sdnn": dict(
-        title="SDNN ms", unit="ms", band_lo=25.7, band_hi=64.1, axis_min=0.0, axis_max=100.0,
+        title=f"{HRV_NAME['sdnn']} ms", unit="ms", band_lo=25.7, band_hi=64.1, axis_min=0.0, axis_max=100.0,
         range_note="25–49세 여성 · 연구 평균 ± 1SD [2] · 25.7–64.1ms", pill_name="참고 띠",
         meaning=["낮은 쪽 5분간 박동 간격의 변동이 작은 쪽이에요", "참고 띠 연구집단의 참고 띠 안이에요",
                  "높은 쪽 변동이 큰 쪽 · 무조건 건강하다는 뜻은 아니에요"],
@@ -484,7 +485,7 @@ def _metric_section(
     return MetricSection(key=key, title=title, chapter=chapter, state="ok", body=body), change  # type: ignore[arg-type]
 
 
-_SHORT_UNIT_LABEL = {"motion": "움직임", "heart_rate": "심박", "rmssd": "RMSSD", "lf_hf": "LF/HF", "focus": "집중도",
+_SHORT_UNIT_LABEL = {"motion": "움직임", "heart_rate": "심박", "rmssd": HRV_NAME['rmssd'], "lf_hf": "LF/HF", "focus": "집중도",
                      "relaxation": "이완도", "emotional_balance": "감정 균형도"}
 
 
@@ -657,7 +658,7 @@ def _hero(meta: MemberMeta, pairs, stable: Optional[Stable5]) -> Hero:
             lines.append(f"심박 {hr.value:.1f}회/분 · {hr.pill}")
         rs = [s for s in stable.scales if s.key in ("rmssd", "sdnn")]
         if rs:
-            lines.append(" · ".join(f"{s.key.upper()} {s.value:.1f}ms" for s in rs)
+            lines.append(" · ".join(f"{HRV_NAME[s.key]} {s.value:.1f}ms" for s in rs)
                          + (f" · 연구 참고 범위 {rs[0].pill.replace('참고 띠 ', '')}" if len({s.side for s in rs}) == 1 else ""))
         stable_summary = StableSummary(title="안정된 5분의 참고 위치", lines=lines,
                                        note="구간 전후 비교와는 별개의 기록이에요. 나의 느낌과 함께 읽어요.")

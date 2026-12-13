@@ -10,14 +10,17 @@ from typing import Callable, Optional, Union
 
 from weasyprint import HTML
 
+from app.schemas.member_report import GroupStoryChart
 from app.schemas.member_report_v2 import (
     BookPageMap,
+    GroupStoryChartV2,
     MemberReportV2,
     MetricBodyV2,
     MetricSectionV2,
+    SeriesV2,
     expected_book_pages_v2,
 )
-from app.services.member_report_book import TEMPLATE_DIR, _br, _e, _font_fetcher, _group_story, _page_range
+from app.services.member_report_book import TEMPLATE_DIR, _br, _e, _font_fetcher, _group_chart_svg, _group_story, _page_range
 from app.services.member_report_v2_svg import distribution_svg_v2, time_series_svg_v2
 
 _METRIC_CLASS = {"lf_hf": "lfhf"}
@@ -113,7 +116,20 @@ def _series_svg(ctx: _Ctx, key: str, label: str = "") -> str:
     sec = ctx.report.metrics[key]
     b = sec.body
     assert b is not None
-    return time_series_svg_v2(b.series, _dec(b), ctx.report.meta.start_clock, label or f"{sec.title} 시간 그래프")
+    return time_series_svg_v2(
+        b.series, _dec(b), ctx.report.meta.start_clock, label or f"{sec.title} 시간 그래프",
+        fixed_scale=ctx.report.chart_scale_version == "fixed_v1",
+    )
+
+
+def _group_chart_svg_v2(chart: GroupStoryChart) -> str:
+    if not isinstance(chart, GroupStoryChartV2) or chart.axis_ticks is None:
+        return _group_chart_svg(chart)
+    series = SeriesV2(
+        minutes=[minute + 1 for minute in chart.minutes], values=chart.values, settle_shade=False,
+        axis_min=chart.axis_min, axis_max=chart.axis_max, axis_ticks=chart.axis_ticks, axis_unit=chart.unit_label,
+    )
+    return time_series_svg_v2(series, 0, "", chart.title, line_label="그룹 중앙값", height=180)
 
 
 def _opinion(ctx: _Ctx) -> str:
@@ -258,7 +274,7 @@ def build_book_html_v2(report: Union[MemberReportV2, dict]) -> str:
         "cover": lambda: _cover(ctx), "toc": lambda: _toc(ctx), "summary": lambda: _summary(ctx),
         "opinion": lambda: _opinion(ctx), "journey": lambda: _journey(ctx), "quiet5": lambda: _quiet5(ctx),
         "next_steps": lambda: _next_steps(ctx), "memo": lambda: _memo(ctx), "method": lambda: _method(ctx),
-        "back": lambda: _back(ctx), "group_story": lambda: _group_story(ctx),
+        "back": lambda: _back(ctx), "group_story": lambda: _group_story(ctx, _group_chart_svg_v2),
     }
     pages = [renderers[p.key]() if p.key in renderers else _metric(ctx, rep.metrics[p.key])  # type: ignore[index]
              for p in page_map.pages]

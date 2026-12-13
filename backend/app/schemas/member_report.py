@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+from app.core.report_terms import HRV_NAME
+
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -448,7 +450,7 @@ class BookPageMap(_Strict):
 
 _BODY_ORDER: list[tuple[PageKey, str]] = [
     ("journey", "몸의 변화 · 수업 여정"), ("motion", "몸의 움직임"), ("stable5", "안정된 5분"),
-    ("heart_rate", "심박수"), ("rmssd", "RMSSD"), ("lf_hf", "LF/HF 흐름"),
+    ("heart_rate", "심박수"), ("rmssd", HRV_NAME['rmssd']), ("lf_hf", "LF/HF 흐름"),
 ]
 _MIND_ORDER: list[tuple[PageKey, str]] = [
     ("focus", "마음의 변화 · 집중도"), ("relaxation", "이완도"),
@@ -475,7 +477,8 @@ def expected_book_pages(report: MemberReport) -> BookPageMap:
     pages: list[tuple[PageKey, str]] = [  # noqa: 아래 += 는 같은 타입
         ("cover", "표지"), ("toc", "목차"), ("summary", "요약 카드 · 지금 나의 상태"), ("opinion", "종합 의견"),
     ]
-    body = [p for p in _BODY_ORDER if _page_present(report, p[0])]
+    body: list[tuple[PageKey, str]] = [(key, (report.metrics[key].title.strip() or title) if key == "rmssd" else title)
+            for key, title in _BODY_ORDER if _page_present(report, key)]
     mind = [p for p in _MIND_ORDER if _page_present(report, p[0])]
     if report.group_story is not None:
         pages.append(("group_story", "그룹 기록으로 돌아보는 수업"))

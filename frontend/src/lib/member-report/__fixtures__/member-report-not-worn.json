@@ -124,7 +124,7 @@
   },
   "rmssd": {
    "key": "rmssd",
-   "title": "RMSSD",
+   "title": "심박 변이도(RMSSD)",
    "chapter": "body",
    "state": "missing",
    "missing_reason": "band_not_worn",
