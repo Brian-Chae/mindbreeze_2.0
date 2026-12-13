@@ -2913,13 +2913,13 @@
     },
     "lf_hf": {
       "key": "lf_hf",
-      "title": "긴장과 휴식의 균형",
+      "title": "자율 신경 균형",
       "chapter": "body",
       "state": "ok",
       "missing_reason": null,
       "body": {
-        "eyebrow": "몸의 변화 / 긴장과 휴식의 균형",
-        "conclusion": "수업 뒤로 갈수록 리듬의 흐름이 비슷했어요.",
+        "eyebrow": "몸의 변화 / 자율 신경 균형",
+        "conclusion": "자율 신경 균형 흐름은 처음과 마지막이 비슷했어요.",
         "bridge": "처음 5분(3~7분)과 마지막 5분(49~53분)을 비교했어요.",
         "comparison_text": "처음과 마지막 5분의 중앙값으로 흐름 방향만 살펴봐요",
         "first": null,
@@ -2928,7 +2928,7 @@
         "change": {
           "kind": "flow",
           "direction": "stable",
-          "label": "긴장과 휴식의 균형",
+          "label": "자율 신경 균형",
           "unit": "방향",
           "decimals": 2,
           "before": 0.855,
@@ -3058,7 +3058,7 @@
           "group_band": null
         },
         "series_legend": "━ 나의 상대 흐름 · 세로축 숫자와 그룹 비교는 생략했어요",
-        "interpret": "심장 박동 사이 간격의 느린 변화와 빠른 변화를 나란히 본 흐름이에요. 이 선 하나만으로 긴장이나 휴식의 정도를 정할 수는 없어요. 호흡과 움직임, 실제 느낌을 함께 살펴봐요.",
+        "interpret": "심장 박동 간격의 느린 변화와 빠른 변화의 비율로 본 흐름이에요. 이 선 하나만으로 긴장이나 휴식의 정도를 정할 수는 없어요. 호흡과 움직임, 실제 느낌을 함께 살펴봐요.",
         "reading": "한 가지 흐름만으로 휴식 여부를 정하지 않고 다른 신호와 느낌을 함께 살펴봐요.",
         "group": null,
         "group_hidden_reason": null,

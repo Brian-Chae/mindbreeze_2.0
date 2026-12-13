@@ -244,7 +244,7 @@ def _lf_hf_metric(mine: Minutes, n: int, short: bool, hr_sentence: Optional[str]
               "footnote": W.FOOT_LF}
     comp = {"title": "다른 신호와 함께 읽어요", "body": W.companion_body(hr_sentence, relax_sentence)}
     if short:
-        sentence = "긴장과 휴식의 균형은 짧은 측정이라 흐름만 보여 드려요."
+        sentence = f"{W.TITLE[key]}은 짧은 측정이라 흐름만 보여 드려요."
         body = {**common, "conclusion": sentence, "bridge": None, "comparison_text": None, "first": None,
                 "last": None, "quiet": None, "change": None, "overall_mean": None, "decimals": None,
                 "companion": comp}

@@ -1,5 +1,7 @@
 import { hrvLabel } from './hrv-label';
 
+const LF_HF_TITLE = '자율 신경 균형';
+
 /**
  * SDD-328 T0 — 회원 개인 명상 리포트 v2(범용·실측 기반·쉬운 말) 데이터 계약 (FE 사본).
  * BE 정본: backend/app/schemas/member_report_v2.py. 골든 픽스처: ./__fixtures__/v2/*.json (BE tests/fixtures/member_report_v2 와 동일 바이트).
@@ -218,7 +220,8 @@ export function expectedBookPagesV2(report: MemberReportV2): BookPageMapV2 {
   ];
   const bodyOrder: [PageKeyV2, string][] = [
     ['journey', '몸의 변화 · 수업 여정'], ['motion', '몸이 움직인 정도'], ['quiet5', '가장 편안했던 5분'],
-    ['heart_rate', '1분 동안 뛴 횟수'], ['rmssd', report.metrics.rmssd?.title.trim() || hrvLabel('rmssd')], ['lf_hf', '긴장과 휴식의 균형'],
+    ['heart_rate', '1분 동안 뛴 횟수'], ['rmssd', report.metrics.rmssd?.title.trim() || hrvLabel('rmssd')],
+    ['lf_hf', report.metrics.lf_hf?.title.trim() || LF_HF_TITLE],
   ];
   const body = bodyOrder.filter(([k]) => pagePresent(report, k));
   const mind = MIND_ORDER.filter(([k]) => pagePresent(report, k));

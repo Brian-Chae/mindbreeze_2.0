@@ -402,3 +402,26 @@ def test_고정_분포의_범위_밖_집계와_상한_포함():
     assert dist["outside"] == {"my_below": 0, "my_above": 6, "group_below": 0, "group_above": 130}
     assert dist["my_bars"][-1] > 0 and sum(dist["my_bars"][:-1]) == 0
     assert dist["mean_group"] > 200
+
+
+@pytest.mark.parametrize(("after", "direction", "conclusion"), [
+    (2.0, "up", "수업 뒤로 갈수록 자율 신경 균형 흐름이 위로 올라갔어요."),
+    (0.5, "down", "수업 뒤로 갈수록 자율 신경 균형 흐름이 아래로 내려갔어요."),
+    (1.0, "stable", "자율 신경 균형 흐름은 처음과 마지막이 비슷했어요."),
+])
+def test_자율_신경_균형_결론은_방향만_표시한다(after, direction, conclusion):
+    n = 66
+    mine = person(n, 1)
+    mine["lf_hf"] = {i: 1.0 if i < n - 5 else after for i in range(n)}
+    report = assemble_member_report_v2(inputs(n=n, person_=mine))
+    metric = report["metrics"]["lf_hf"]["body"]
+    assert metric["change"]["direction"] == direction
+    assert report["metrics"]["lf_hf"]["title"] == "자율 신경 균형"
+    assert metric["eyebrow"] == "몸의 변화 / 자율 신경 균형"
+    assert metric["change"]["label"] == "자율 신경 균형"
+    assert "느린 변화와 빠른 변화의 비율" in metric["interpret"]
+    pages = expected_book_pages_v2(MemberReportV2.model_validate(report)).pages
+    assert next(page.title for page in pages if page.key == "lf_hf") == "자율 신경 균형"
+    assert metric["conclusion"] == conclusion
+    assert "LF/HF" in metric["footnote"]
+    assert conclusion in book.build_book_html_v2(report)

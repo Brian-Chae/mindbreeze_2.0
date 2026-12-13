@@ -60,7 +60,7 @@ export function UiV2ReportSheet({ reportId, onClose, onReportChange }: { reportI
       <div className="u2-handle" aria-hidden="true" />
       <div className="u2-toolbar">
         <button type="button" className="u2-icon-btn" onClick={onClose} aria-label="리포트 닫기">
-          <svg className="u2-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 5-7 7 7 7" /></svg>
+          <svg className="u2-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" /></svg>
         </button>
         <span className="u2-muted">리포트</span>
         <span style={{ width: 44 }} />
