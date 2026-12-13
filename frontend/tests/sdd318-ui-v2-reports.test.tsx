@@ -72,6 +72,10 @@ it('카드를 누르면 dialog 시트가 열리고 닫기 버튼으로 닫힌다
   const close = dialog!.querySelector<HTMLButtonElement>('button[aria-label="리포트 닫기"]')!;
   expect(close.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d')).toBe('m6 9 6 6 6-6');
   await act(async () => close.click());
+  expect(dialog!.hasAttribute('data-closing')).toBe(true);
+  const animationEnd = new Event('animationend', { bubbles: true });
+  Object.defineProperty(animationEnd, 'animationName', { value: 'u2-sheet-out' });
+  act(() => { dialog!.dispatchEvent(animationEnd); });
   expect(document.querySelector('dialog.u2-sheet-dialog')).toBeNull();
 });
 it('딥링크 ?report=ID 로 시트가 바로 열린다', async () => {

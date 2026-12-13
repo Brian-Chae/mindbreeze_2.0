@@ -135,7 +135,9 @@
 .ui-v2.u2-sheet-dialog{position:fixed;inset:0;margin:auto 0 0;width:100%;max-width:none;height:calc(100dvh - 24px);max-height:none;padding:0;border:0;border-radius:var(--u2-r-sheet) var(--u2-r-sheet) 0 0;background:var(--u2-canvas);overflow:hidden;box-shadow:0 -8px 35px #25103808;animation:u2-sheet-in 250ms ease-out}
 .ui-v2.u2-sheet-dialog[open]{display:flex;flex-direction:column}
 .ui-v2.u2-sheet-dialog::backdrop{background:#25212C66}
-.ui-v2 .u2-handle{width:36px;height:4px;background:#B9AEBF;border-radius:5px;margin:8px auto 0;flex:none}
+.ui-v2.u2-sheet-dialog .u2-toolbar{justify-content:center;touch-action:none}
+.ui-v2.u2-sheet-dialog[data-closing]{animation:u2-sheet-out 260ms ease-in both}
+.ui-v2.u2-sheet-dialog[data-closing]::backdrop{animation:u2-sheet-backdrop-out 260ms ease-in both}
 .ui-v2 .u2-sheet-scroll{flex:1;min-height:0;overflow-y:auto;padding:0 20px calc(40px + env(safe-area-inset-bottom,0px));max-width:640px;width:100%;margin:0 auto}
 .ui-v2 .u2-sheet{background:var(--u2-surface);border-radius:var(--u2-r-sheet) var(--u2-r-sheet) 0 0;padding:26px 24px;margin:0 -20px;box-shadow:0 -8px 35px #25103808;min-width:0}
 .ui-v2 .u2-subheading{font-size:12px;color:var(--u2-accent);letter-spacing:1px}
@@ -147,10 +149,12 @@
 .ui-v2 .u2-sheet .mr2-toolbar,.ui-v2 .u2-sheet .mr-toolbar{padding-inline:0}
 /* 모바일: 맨 위 고무줄·부모 스크롤 전파 차단(pull-to-dismiss와 충돌 방지) */
 @media(max-width:767px){.ui-v2 .u2-sheet-scroll{overscroll-behavior-y:contain}}
-@keyframes u2-sheet-in{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+@keyframes u2-sheet-in{from{transform:translateY(100%)}to{transform:none}}
+@keyframes u2-sheet-out{from{transform:var(--u2-sheet-close-from,none)}to{transform:translateY(100%)}}
+@keyframes u2-sheet-backdrop-out{from{opacity:1}to{opacity:0}}
 @media(prefers-reduced-motion:reduce){
   .ui-v2,.ui-v2 *,.ui-v2 *::before,.ui-v2 *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-  .ui-v2.u2-sheet-dialog{animation:none!important}
+  .ui-v2.u2-sheet-dialog,.ui-v2.u2-sheet-dialog::backdrop{animation:none!important}
 }
 
 /* ───────── 채팅·설정 D안 (addendum-2) ───────── */
