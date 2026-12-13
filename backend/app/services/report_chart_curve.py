@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+from itertools import groupby
 from pathlib import Path
 from typing import Sequence
 
@@ -35,18 +36,24 @@ def load_display_peak_weight() -> float:
 
 
 DISPLAY_PEAK_WEIGHT = load_display_peak_weight()
-FINE_NEIGHBOR_WEIGHT = min(0.5, max(0.0, float(
-    json.loads(_SETTINGS.read_text(encoding="utf-8")).get("fineNeighborWeight", 0.25)
-)))
+FINE_SMOOTHING_WINDOW_SECONDS = int(
+    json.loads(_SETTINGS.read_text(encoding="utf-8"))["fineSmoothingWindowSeconds"]
+)
 
 
-def smooth_fine_points(pts: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
-    """10초 개인선은 연속 구간에서 한 번만 인접점을 섞는다. 구간 양 끝과 값 범위를 보존한다."""
-    w = FINE_NEIGHBOR_WEIGHT
-    return [
-        (x, y + w * (pts[i - 1][1] + pts[i + 1][1] - 2 * y)) if 0 < i < len(pts) - 1 else (x, y)
-        for i, (x, y) in enumerate(pts)
-    ]
+def smooth_fine_series(values: Sequence[float | None], step_seconds: int) -> list[float | None]:
+    """표시 전용 중심 이동평균. 결측을 건너지 않고 양 끝에서 창을 대칭으로 줄인다."""
+    radius = FINE_SMOOTHING_WINDOW_SECONDS // (2 * step_seconds)
+    out: list[float | None] = []
+    for missing, group in groupby(values, key=lambda value: value is None):
+        if missing:
+            out.extend(group)
+            continue
+        run = [v for v in group if v is not None]
+        for i in range(len(run)):
+            r = min(radius, i, len(run) - 1 - i)
+            out.append(sum(run[i - r:i + r + 1]) / (2 * r + 1))
+    return out
 
 
 def relax_peaks(pts: Sequence[tuple[float, float]], weight: float | None = None) -> list[tuple[float, float]]:

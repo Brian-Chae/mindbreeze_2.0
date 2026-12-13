@@ -9,7 +9,7 @@ from html import escape
 from typing import Optional, Sequence
 
 from app.schemas.member_report_v2 import SETTLE_MINUTES, DistributionV2, SeriesV2
-from app.services.report_chart_curve import monotone_path, relax_peaks_for_minutes, smooth_fine_points
+from app.services.report_chart_curve import monotone_path, relax_peaks_for_minutes, smooth_fine_series
 
 COLOR_ME = "#24564F"
 COLOR_GROUP = "#817286"
@@ -84,8 +84,11 @@ def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
     chart_points = [x_start + (i + 0.5) * fine.step_seconds / 60 for i in range(len(fine.values))] if fine else minutes
     gb = fine.group_band if fine else series.group_band
     if gb is not None:
-        top = [None if (m is None or s is None) else (x(mn), y(m + s)) for mn, m, s in zip(chart_points, gb.mean, gb.sd)]
-        bot = [None if (m is None or s is None) else (x(mn), y(m - s)) for mn, m, s in zip(chart_points, gb.mean, gb.sd)]
+        mean = smooth_fine_series(gb.mean, fine.step_seconds) if fine else gb.mean
+        sd = smooth_fine_series(gb.sd, fine.step_seconds) if fine else gb.sd
+        fill, opacity = ("#bcb1c5", ".75") if fine else ("#CBC7D2", ".6")
+        top = [None if (m is None or s is None) else (x(mn), y(m + s)) for mn, m, s in zip(chart_points, mean, sd)]
+        bot = [None if (m is None or s is None) else (x(mn), y(m - s)) for mn, m, s in zip(chart_points, mean, sd)]
         i = 0
         while i < len(chart_points):
             if top[i] is None:
@@ -98,7 +101,7 @@ def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
             run_b = [p for p in bot[i:j] if p]
             if len(run_t) >= 2:
                 pts = [f"{_n(px)},{_n(py)}" for px, py in run_t] + [f"{_n(px)},{_n(py)}" for px, py in reversed(run_b)]
-                parts.append(f'<polygon fill="#CBC7D2" opacity=".6" points="{" ".join(pts)}"/>')
+                parts.append(f'<polygon fill="{fill}" opacity="{opacity}" points="{" ".join(pts)}"/>')
             i = j
     for k in range(4):
         gy = BASE - k * H / 3
@@ -106,15 +109,16 @@ def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
         if fine or (not use_norm and series.axis_min is not None and series.axis_max is not None):
             parts.append(_txt(40, gy + 4, f"{lo + k * rng / 3:.{decimals}f}", "end"))
     if gb is not None:
-        for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(chart_points, gb.mean)]):
+        color, dash, width = ("#67556f", "5 3", "2") if fine else (COLOR_GROUP, "5 4", "1.8")
+        for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(chart_points, mean)]):
             if len(run) >= 2:
-                parts.append(f'<path d="{_path(run)}" fill="none" stroke="{COLOR_GROUP}" stroke-dasharray="5 4" '
-                             f'stroke-linejoin="round" stroke-width="1.8"/>')
-    mine = fine.values if fine else (series.norm if use_norm else series.values)
+                parts.append(f'<path d="{_path(run)}" fill="none" stroke="{color}" stroke-dasharray="{dash}" '
+                             f'stroke-linejoin="round" stroke-width="{width}"/>')
+    mine = smooth_fine_series(fine.values, fine.step_seconds) if fine else (series.norm if use_norm else series.values)
     if mine is not None:
         for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(chart_points, mine)]):
             if len(run) >= 2:
-                relaxed = smooth_fine_points(run) if fine else relax_peaks_for_minutes(run, span_min)
+                relaxed = run if fine else relax_peaks_for_minutes(run, span_min)
                 parts.append(f'<path d="{_path(relaxed)}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" stroke-width="2.3"/>')
             else:
                 parts.append(f'<circle cx="{_n(run[0][0])}" cy="{_n(run[0][1])}" r="1.8" fill="{COLOR_ME}"/>')

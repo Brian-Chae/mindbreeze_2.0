@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import settings from '../../backend/app/services/report-curve-settings.json';
-import { REPORT_CURVE_STRENGTH, curveSegments, reportCurve, smoothBandPath, smoothPath, smoothRunsPath, type CurvePoint } from '../src/lib/report/smooth-curve';
+import { REPORT_CURVE_STRENGTH, curveSegments, reportCurve, smoothBandPath, smoothFineSeries, smoothPath, smoothRunsPath, type CurvePoint } from '../src/lib/report/smooth-curve';
 
 const bez = (a: number, b: number, c: number, d: number, t: number): number =>
   (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d;
@@ -259,4 +259,11 @@ describe('측정 길이별 스무딩 차등', () => {
       relaxPeaksForMinutes(pts, Number(m)).forEach((p, i) => expect(p.y).toBeCloseTo(want[i], 5));
     });
   });
+});
+
+it('세부 이동평균은 결측을 넘지 않고 원본과 양끝을 유지한다', () => {
+  const values = [0, 9, 0, 18, 0, null, 100, 1, 100, null, 7];
+  const before = [...values];
+  expect(smoothFineSeries(values, 10)).toEqual([0, 3, 5.4, 6, 0, null, 100, 67, 100, null, 7]);
+  expect(values).toEqual(before);
 });

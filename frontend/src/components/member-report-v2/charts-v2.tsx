@@ -1,7 +1,7 @@
 // SDD-328 F1 — v2 차트: 시간 그래프(안착 회색·평균±SD 띠·평균 점선) / 분포(막대+KDE+평균선)
 import type { DistributionV2, SeriesV2 } from '../../lib/member-report/types-v2';
 import { scaleLinear, type ChartBox } from '../member-report/format';
-import { smoothBandPath, smoothRunsPath } from '../../lib/report/smooth-curve';
+import { smoothBandPath, smoothFineSeries, smoothRunsPath } from '../../lib/report/smooth-curve';
 
 const WIDE: ChartBox = { w: 640, h: 220, l: 43, r: 10, t: 14, b: 28 };
 const NARROW: ChartBox = { w: 330, h: 220, l: 43, r: 10, t: 14, b: 28 };
@@ -18,7 +18,7 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
   const mins = series.minutes;
   const fine = series.series_fine;
   const useNorm = series.values === null;
-  const mine = fine?.values ?? (useNorm ? series.norm : series.values) ?? [];
+  const mine = fine ? smoothFineSeries(fine.values, fine.step_seconds) : ((useNorm ? series.norm : series.values) ?? []);
   const x0 = mins[0] ?? 1;
   const x1 = mins[mins.length - 1] ?? x0 + 1;
   const xAt = (m: number): number => scaleLinear(m, x0 - 0.5, x1 + 0.5, box.l, box.w - box.r);
@@ -29,13 +29,15 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
   const baseY = box.h - box.b;
   const clampY = (v: number): number => Math.min(baseY, Math.max(box.t, scaleLinear(v, d0, d1, baseY, box.t)));
   const band = fine ? (fine.group_band ?? null) : series.group_band;
-  const lo = band ? band.mean.map((m, i) => (m === null || band.sd[i] === null ? null : m - (band.sd[i] as number))) : [];
-  const hi = band ? band.mean.map((m, i) => (m === null || band.sd[i] === null ? null : m + (band.sd[i] as number))) : [];
+  const mean = band && fine ? smoothFineSeries(band.mean, fine.step_seconds) : (band?.mean ?? []);
+  const sd = band && fine ? smoothFineSeries(band.sd, fine.step_seconds) : (band?.sd ?? []);
+  const lo = mean.map((m, i) => (m === null || sd[i] === null ? null : m - (sd[i] as number)));
+  const hi = mean.map((m, i) => (m === null || sd[i] === null ? null : m + (sd[i] as number)));
   const ticks = useNorm ? [] : [d0, (d0 + d1) / 2, d1];
   const xTicks = mins.filter((m) => m === x0 || m % 10 === 0 || m === x1);
   const shadeEnd = xAt(x0 - 0.5 + settleMinutes);
   return (
-    <svg className="mr2-chart" viewBox={`0 0 ${box.w} ${box.h}`} role="img" aria-label={`${title} 시간 그래프`}>
+    <svg className={fine ? 'mr2-chart mr2-chart-fine' : 'mr2-chart'} viewBox={`0 0 ${box.w} ${box.h}`} role="img" aria-label={`${title} 시간 그래프`}>
       {series.settle_shade && (
         <rect className="mr2-settle" x={box.l} y={box.t} width={Math.max(shadeEnd - box.l, 0)} height={baseY - box.t} />
       )}
@@ -47,8 +49,8 @@ export function TimeChartV2({ series, title, narrow = false, settleMinutes }: Ti
       ))}
       {useNorm && <path className="mr2-grid" d={`M${box.l},${baseY}H${box.w - box.r}`} />}
       {band && <path className="mr2-band" d={smoothBandPath(xs, lo, hi, clampY)} />}
-      {band && <path className="mr2-gmean" d={smoothRunsPath(xs, band.mean, clampY)} />}
-      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, fine ? 'fine' : spanMinutes)} />
+      {band && <path className="mr2-gmean" d={smoothRunsPath(xs, mean, clampY)} />}
+      <path className="mr2-line" d={smoothRunsPath(xs, mine, clampY, undefined, fine ? false : spanMinutes)} />
       {fine && mine.map((v, i) => (
         v != null && mine[i - 1] == null && mine[i + 1] == null
           ? <circle key={i} className="mr2-point" cx={xs[i]} cy={clampY(v)} r={1.8} />
