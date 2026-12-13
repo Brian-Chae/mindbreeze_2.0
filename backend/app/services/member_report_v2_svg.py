@@ -9,7 +9,7 @@ from html import escape
 from typing import Optional, Sequence
 
 from app.schemas.member_report_v2 import SETTLE_MINUTES, DistributionV2, SeriesV2
-from app.services.report_chart_curve import monotone_path, relax_peaks_for_minutes
+from app.services.report_chart_curve import monotone_path, relax_peaks_for_minutes, smooth_fine_points
 
 COLOR_ME = "#24564F"
 COLOR_GROUP = "#817286"
@@ -54,20 +54,22 @@ def _path(pts: Sequence[tuple[float, float]]) -> str:
 
 def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
                        aria_label: str = "시간에 따른 나의 흐름") -> str:
-    """분 단위 시간 그래프. 값이 없는 분은 선을 끊고, 유효 인원 10명 미만인 분은 평균·띠를 그리지 않는다."""
+    """시간 그래프. 세부 창이 있으면 같은 시각으로 개인선과 그룹 띠를 맞춘다."""
     minutes = series.minutes
     n = len(minutes)
+    fine = series.series_fine
     first_m, last_m = (minutes[0], minutes[-1]) if minutes else (1, 1)
-    span = max(last_m - first_m, 1)
+    x_start = first_m - 0.5 if fine else first_m
+    span = max(last_m - first_m + int(fine is not None), 1)
     span_min = (last_m - first_m + 1) if minutes else 0  # 측정 분 범위 — 개인선 완화 강도 기준
     use_norm = series.values is None
-    lo = series.axis_min if (not use_norm and series.axis_min is not None) else 0.0
-    hi = series.axis_max if (not use_norm and series.axis_max is not None) else 1.0
+    lo = fine.axis_min if fine else (series.axis_min if not use_norm and series.axis_min is not None else 0.0)
+    hi = fine.axis_max if fine else (series.axis_max if not use_norm and series.axis_max is not None else 1.0)
     rng = (hi - lo) or 1.0
     # 분은 표기(1부터) 이므로 첫 분의 중심 = X0, 마지막 분 = X1.
 
     def x(m: float) -> float:
-        return X0 + (m - first_m) / span * (X1 - X0)
+        return X0 + (m - x_start) / span * (X1 - X0)
 
     def y(v: float) -> float:
         h = (v - lo) / rng if not use_norm else v
@@ -76,20 +78,21 @@ def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
     parts = [f'<svg aria-label="{escape(aria_label)}" role="img" viewBox="0 0 620 242" font-family="{FONT_FAMILY}" '
              f'xmlns="http://www.w3.org/2000/svg">']
     if series.settle_shade and n:
-        w = x(first_m + SETTLE_MINUTES) - X0
+        w = x(x_start + SETTLE_MINUTES) - X0
         parts.append(f'<rect fill="{COLOR_SETTLE}" x="{_n(X0)}" y="{_n(TOP)}" width="{_n(w)}" height="{_n(H)}" '
                      f'data-settle="true"/>')
-    gb = series.group_band
+    chart_points = [x_start + (i + 0.5) * fine.step_seconds / 60 for i in range(len(fine.values))] if fine else minutes
+    gb = fine.group_band if fine else series.group_band
     if gb is not None:
-        top = [None if (m is None or s is None) else (x(mn), y(m + s)) for mn, m, s in zip(minutes, gb.mean, gb.sd)]
-        bot = [None if (m is None or s is None) else (x(mn), y(m - s)) for mn, m, s in zip(minutes, gb.mean, gb.sd)]
+        top = [None if (m is None or s is None) else (x(mn), y(m + s)) for mn, m, s in zip(chart_points, gb.mean, gb.sd)]
+        bot = [None if (m is None or s is None) else (x(mn), y(m - s)) for mn, m, s in zip(chart_points, gb.mean, gb.sd)]
         i = 0
-        while i < n:
+        while i < len(chart_points):
             if top[i] is None:
                 i += 1
                 continue
             j = i
-            while j < n and top[j] is not None:
+            while j < len(chart_points) and top[j] is not None:
                 j += 1
             run_t = [p for p in top[i:j] if p]
             run_b = [p for p in bot[i:j] if p]
@@ -100,18 +103,19 @@ def time_series_svg_v2(series: SeriesV2, decimals: int, start_clock: str,
     for k in range(4):
         gy = BASE - k * H / 3
         parts.append(f'<line stroke="{COLOR_GRID}" stroke-width="0.7" x1="{_n(X0)}" x2="{_n(X1)}" y1="{_n(gy)}" y2="{_n(gy)}"/>')
-        if not use_norm and series.axis_min is not None and series.axis_max is not None:
+        if fine or (not use_norm and series.axis_min is not None and series.axis_max is not None):
             parts.append(_txt(40, gy + 4, f"{lo + k * rng / 3:.{decimals}f}", "end"))
     if gb is not None:
-        for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(minutes, gb.mean)]):
+        for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(chart_points, gb.mean)]):
             if len(run) >= 2:
                 parts.append(f'<path d="{_path(run)}" fill="none" stroke="{COLOR_GROUP}" stroke-dasharray="5 4" '
                              f'stroke-linejoin="round" stroke-width="1.8"/>')
-    mine = series.norm if use_norm else series.values
+    mine = fine.values if fine else (series.norm if use_norm else series.values)
     if mine is not None:
-        for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(minutes, mine)]):
+        for run in _runs([None if v is None else (x(m), y(v)) for m, v in zip(chart_points, mine)]):
             if len(run) >= 2:
-                parts.append(f'<path d="{_path(relax_peaks_for_minutes(run, span_min))}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" stroke-width="2.3"/>')
+                relaxed = smooth_fine_points(run) if fine else relax_peaks_for_minutes(run, span_min)
+                parts.append(f'<path d="{_path(relaxed)}" fill="none" stroke="{COLOR_ME}" stroke-linejoin="round" stroke-width="2.3"/>')
             else:
                 parts.append(f'<circle cx="{_n(run[0][0])}" cy="{_n(run[0][1])}" r="1.8" fill="{COLOR_ME}"/>')
     ticks = sorted({first_m, minutes[n // 4] if n else first_m, minutes[n // 2] if n else first_m,

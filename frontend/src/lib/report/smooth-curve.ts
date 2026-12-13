@@ -11,6 +11,7 @@ export const MAX_PEAK_WEIGHT = 0.45;
 
 /** 표시 전용 국소 극점 완화 가중치(회원 개인 분 단위 실선만, 10분 기준 1회) */
 export const DISPLAY_PEAK_WEIGHT: number = Math.min(MAX_PEAK_WEIGHT, Math.max(0, Number(settings.displayPeakWeight ?? 0)));
+const FINE_NEIGHBOR_WEIGHT = Math.min(0.5, Math.max(0, settings.fineNeighborWeight));
 
 interface DurationStep { minutes: number; peakWeight: number; passes: number }
 const durationCfg = (settings as { durationSmoothing?: { baseMinutes?: number; steps?: DurationStep[] } }).durationSmoothing ?? {};
@@ -113,6 +114,15 @@ export function relaxPeaksForMinutes(pts: CurvePoint[], minutes: number): CurveP
   return out === pts ? pts.map((p) => ({ ...p })) : out;
 }
 
+/** 세부 개인선은 연속 구간에서 한 번만 인접점을 섞는다. 구간 양 끝과 값 범위를 보존한다. */
+function smoothFinePoints(pts: CurvePoint[]): CurvePoint[] {
+  return pts.map((p, i) => ({
+    x: p.x,
+    y: i === 0 || i === pts.length - 1
+      ? p.y : p.y + FINE_NEIGHBOR_WEIGHT * (pts[i - 1].y + pts[i + 1].y - 2 * p.y),
+  }));
+}
+
 const f = (v: number): string => v.toFixed(1);
 
 /** 점열 → SVG path(M…C…). 1점이면 M 만, 0점이면 빈 문자열. x 는 오름차순이어야 한다 */
@@ -124,14 +134,23 @@ export function smoothPath(pts: CurvePoint[], strength: number = REPORT_CURVE_ST
 }
 
 /** 결측(null)에서 끊어 구간별 곡선으로 잇는다 — 결측은 연결하지 않는다.
- *  relax: true=기준(10분) 완화, 숫자=측정 분 범위(길이별 강도), false=완화 없음 */
+ *  relax: fine=세부점 보정, true=기준(10분) 완화, 숫자=측정 분 범위(길이별 강도), false=완화 없음 */
 export function smoothRunsPath(
   xs: number[], vals: Num[], y: (v: number) => number, strength: number = REPORT_CURVE_STRENGTH,
-  relax: boolean | number = false,
+  relax: boolean | number | 'fine' = false,
 ): string {
   const parts: string[] = [];
   let run: CurvePoint[] = [];
-  const flush = (): void => { if (run.length) parts.push(smoothPath(relax === false ? run : typeof relax === 'number' ? relaxPeaksForMinutes(run, relax) : relaxPeaks(run), strength)); run = []; };
+  const flush = (): void => {
+    if (run.length) {
+      let points = run;
+      if (relax === 'fine') points = smoothFinePoints(run);
+      else if (typeof relax === 'number') points = relaxPeaksForMinutes(run, relax);
+      else if (relax) points = relaxPeaks(run);
+      parts.push(smoothPath(points, strength));
+    }
+    run = [];
+  };
   vals.forEach((v, i) => {
     if (v === null || v === undefined || !Number.isFinite(v)) flush();
     else run.push({ x: xs[i], y: y(v) });

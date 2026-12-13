@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import MemberReportViewV2 from '../src/components/member-report-v2/MemberReportViewV2';
+import { TimeChartV2 } from '../src/components/member-report-v2/charts-v2';
 import MemberReportBookView from '../src/components/reports/MemberReportBookView';
 import { extractMemberReport, isMemberReportV2 } from '../src/lib/api/member-report';
 import type { MemberReportV2 } from '../src/lib/member-report/types-v2';
@@ -20,6 +21,37 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
+
+it('RMSSD 세부 시간은 분 눈금과 안착 배경을 유지하고 결측에서 선과 띠를 끊는다', () => {
+  const series = fx('bodycare').metrics.rmssd!.body!.series;
+  const length = series.minutes.length * 6;
+  const values = Array.from({ length }, (_, i) => i >= 12 && i !== 15 && i !== length - 2 ? Math.sin(i / 10) : null);
+  const group = {
+    mean: values, sd: values.map((v) => v === null ? null : 0.1),
+    n: values.map((v, i) => i === 15 ? 9 : v === null ? 0 : 10),
+  };
+  const render = () => act(() => root.render(<TimeChartV2 series={series} title="심박 변이도" settleMinutes={2} />));
+  const path = (selector: string) => container.querySelector(selector)!.getAttribute('d')!;
+  const xTicks = () => Array.from(container.querySelectorAll('svg text'))
+    .filter((t) => t.textContent?.endsWith('분')).map((t) => t.outerHTML);
+  render();
+  const coarse = path('.mr2-line');
+  const ticks = xTicks();
+  const shade = container.querySelector('.mr2-settle')!.outerHTML;
+  series.series_fine = { step_seconds: 10, values, axis_min: -2, axis_max: 2, group_band: group };
+  render();
+  expect(path('.mr2-line')).not.toBe(coarse);
+  for (const selector of ['.mr2-line', '.mr2-gmean', '.mr2-band']) {
+    expect(path(selector).match(/M/g)).toHaveLength(3);
+    expect(path(selector)).not.toContain('NaN');
+  }
+  expect(container.querySelectorAll('.mr2-point')).toHaveLength(1);
+  expect(xTicks()).toEqual(ticks);
+  expect(container.querySelector('.mr2-settle')!.outerHTML).toBe(shade);
+  delete series.series_fine;
+  render();
+  expect(path('.mr2-line')).toBe(coarse);
+});
 
 import { stripOfficialTerms } from './member-report-term-helper';
 const TERMS = ['RMSSD', 'SDNN', 'HRV', 'LF/HF', 'PRV', '심박수'];

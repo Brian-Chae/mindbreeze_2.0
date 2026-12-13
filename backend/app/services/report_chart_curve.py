@@ -35,6 +35,18 @@ def load_display_peak_weight() -> float:
 
 
 DISPLAY_PEAK_WEIGHT = load_display_peak_weight()
+FINE_NEIGHBOR_WEIGHT = min(0.5, max(0.0, float(
+    json.loads(_SETTINGS.read_text(encoding="utf-8")).get("fineNeighborWeight", 0.25)
+)))
+
+
+def smooth_fine_points(pts: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    """10초 개인선은 연속 구간에서 한 번만 인접점을 섞는다. 구간 양 끝과 값 범위를 보존한다."""
+    w = FINE_NEIGHBOR_WEIGHT
+    return [
+        (x, y + w * (pts[i - 1][1] + pts[i + 1][1] - 2 * y)) if 0 < i < len(pts) - 1 else (x, y)
+        for i, (x, y) in enumerate(pts)
+    ]
 
 
 def relax_peaks(pts: Sequence[tuple[float, float]], weight: float | None = None) -> list[tuple[float, float]]:
