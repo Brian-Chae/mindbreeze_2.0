@@ -63,9 +63,10 @@ describe('usePullToDismiss 훅', () => {
   const sheet = () => container.querySelector<HTMLElement>('[data-testid=sheet]')!;
   const drag = (y1: number, steps = 6) => { touch('touchstart', body(), 100, 100); for (let i = 1; i <= steps; i += 1) { vi.advanceTimersByTime(16); touch('touchmove', body(), 100, 100 + (y1 * i) / steps); } return touch('touchend', body(), 100, 100 + y1); };
 
-  it('맨 위에서 22% 넘게 끌고 놓으면 닫힌다', () => {
-    vi.advanceTimersByTime(1000); drag(300); vi.advanceTimersByTime(500);
+  it('맨 위에서 22% 넘게 끌고 놓으면 현재 위치를 유지하며 즉시 닫기를 요청한다', () => {
+    vi.advanceTimersByTime(1000); drag(300);
     expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(sheet().style.transform).toBe('translateY(300px)');
   });
   it('끄는 동안 시트가 손가락을 따라 내려간다', () => {
     vi.advanceTimersByTime(1000); touch('touchstart', body(), 100, 100); touch('touchmove', body(), 100, 160);

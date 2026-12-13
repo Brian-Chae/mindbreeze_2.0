@@ -91,15 +91,12 @@ export function usePullToDismiss({ sheetRef, scrollRef, onDismiss, enabled = tru
       const velocity = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
       const height = sheet.offsetHeight || window.innerHeight;
       const decision = resolveRelease({ dy: offset, velocity, height });
-      const instant = reduceMotion();
       if (decision === 'dismiss') {
-        if (instant) { sheet.style.transition = 'none'; dismissRef.current(); return; }
-        sheet.style.transition = `transform ${PULL_DISMISS.transitionMs}ms ease-out`;
-        sheet.style.transform = `translateY(${height}px)`;
-        timer = setTimeout(() => { timer = undefined; dismissRef.current(); }, PULL_DISMISS.transitionMs);
+        // 시트가 현재 transform을 읽어 공통 퇴장 애니메이션을 시작한다.
+        dismissRef.current();
         return;
       }
-      if (instant) { reset(); return; }
+      if (reduceMotion()) { reset(); return; }
       sheet.style.transition = `transform ${PULL_DISMISS.transitionMs}ms ease-out`;
       sheet.style.transform = 'translateY(0px)';
       timer = setTimeout(() => { timer = undefined; reset(); }, PULL_DISMISS.transitionMs);
