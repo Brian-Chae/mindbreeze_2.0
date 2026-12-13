@@ -1,0 +1,38 @@
+[
+  {
+    "audience": "member",
+    "width": 390,
+    "height": 844,
+    "graphs": 24,
+    "horizontal_overflow_px": 0,
+    "api_during_sample": 0,
+    "visible_identifier_matches": 0
+  },
+  {
+    "audience": "member",
+    "width": 768,
+    "height": 1024,
+    "graphs": 24,
+    "horizontal_overflow_px": 0,
+    "api_during_sample": 0,
+    "visible_identifier_matches": 0
+  },
+  {
+    "audience": "coach",
+    "width": 390,
+    "height": 844,
+    "graphs": 24,
+    "horizontal_overflow_px": 0,
+    "api_during_sample": 0,
+    "visible_identifier_matches": 0
+  },
+  {
+    "audience": "coach",
+    "width": 768,
+    "height": 1024,
+    "graphs": 24,
+    "horizontal_overflow_px": 0,
+    "api_during_sample": 0,
+    "visible_identifier_matches": 0
+  }
+]
