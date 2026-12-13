@@ -500,7 +500,7 @@ def expected_book_pages_v2(report: MemberReportV2) -> BookPageMap:
     pages: list[tuple[PageKey, str]] = [  # noqa: 아래 += 는 같은 타입
         ("cover", "표지"), ("toc", "목차"), ("summary", "요약 카드 · 지금 나의 변화"), ("opinion", "종합 의견"),
     ]
-    body: list[tuple[PageKey, str]] = [(key, (report.metrics[key].title.strip() or title) if key == "rmssd" else title)
+    body: list[tuple[PageKey, str]] = [(key, (report.metrics[key].title.strip() or title) if key in ("rmssd", "lf_hf") else title)
             for key, title in _BODY_ORDER if _page_present(report, key)]
     mind = [p for p in _MIND_ORDER if _page_present(report, p[0])]
     if report.group_story is not None:

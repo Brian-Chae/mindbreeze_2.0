@@ -14,7 +14,7 @@ from app.services.member_report_wording import assert_report_clean, find_violati
 
 TITLE = {
     "motion": "몸이 움직인 정도", "heart_rate": "1분 동안 뛴 횟수", "rmssd": HRV_NAME['rmssd'],
-    "lf_hf": "긴장과 휴식의 균형", "focus": "집중도", "relaxation": "이완도", "emotional_balance": "감정 균형도",
+    "lf_hf": "자율 신경 균형", "focus": "집중도", "relaxation": "이완도", "emotional_balance": "감정 균형도",
     "aperiodic": "뇌파 1/f 기울기",
 }
 CHAPTER = {"motion": "body", "heart_rate": "body", "rmssd": "body", "lf_hf": "body", "focus": "mind",
@@ -23,7 +23,7 @@ UNIT = {"motion": "가속도 크기", "heart_rate": "회/분", "rmssd": "ms", "l
         "relaxation": "지표", "emotional_balance": "지표", "aperiodic": "지표"}
 DECIMALS = {"motion": 3, "heart_rate": 1, "rmssd": 1, "lf_hf": 2, "focus": 1, "relaxation": 1,
             "emotional_balance": 1, "aperiodic": 1}
-_JOSA = {"motion": "가", "heart_rate": "가", "rmssd": " 지표가", "lf_hf": "가", "focus": "는", "relaxation": "는",
+_JOSA = {"motion": "가", "heart_rate": "가", "rmssd": " 지표가", "lf_hf": "이", "focus": "는", "relaxation": "는",
          "emotional_balance": "는", "aperiodic": "는"}
 _PAIR_NAME = {"heart_rate": "1분 동안 뛴 횟수", "relaxation": "이완도", "motion": "몸이 움직인 정도", "focus": "집중도"}
 _PAIR_UNIT = {"heart_rate": "회/분", "relaxation": "지표", "motion": "가속도 크기", "focus": "지표"}
@@ -40,7 +40,7 @@ EXPLAIN = {
     "heart_rate": "1분 동안 심장이 뛴 횟수예요. 호흡과 자세, 움직임에 따라 달라져요. 횟수가 줄었다면 몸이 차분해진 순간과 겹쳤는지 떠올려 보세요.",
     "rmssd": ("박동과 박동 사이 간격이 자연스럽게 달라지는 정도예요. 박동 사이 간격이 조금 더 다양해졌다면 몸이 쉬는 흐름과 "
               "함께 나타날 수 있어요. 변화 방향을 중심으로 읽어요."),
-    "lf_hf": ("심장 박동 사이 간격의 느린 변화와 빠른 변화를 나란히 본 흐름이에요. 이 선 하나만으로 긴장이나 휴식의 정도를 "
+    "lf_hf": ("심장 박동 간격의 느린 변화와 빠른 변화의 비율로 본 흐름이에요. 이 선 하나만으로 긴장이나 휴식의 정도를 "
               "정할 수는 없어요. 호흡과 움직임, 실제 느낌을 함께 살펴봐요."),
     "focus": "주의가 한곳에 머무는 모습을 뇌파에서 살펴보는 지표예요. 높아졌다는 사실이 집중 능력이나 수업 참여의 충실함을 뜻하지는 않아요.",
     "relaxation": "뇌파에서 편안히 쉬는 흐름을 살펴보는 지표예요. 수치의 변화와 실제 편안함이 항상 같지는 않아요. 그때의 경험과 나란히 읽어 주세요.",
@@ -92,8 +92,10 @@ def change_sentence(key: str, kind: str, direction: str, delta: Optional[float] 
     """지표 하나의 변화 한 문장(쉬운 말)."""
     name, josa = TITLE[key], _JOSA[key]
     if kind == "flow":
-        verb = {"down": "낮아졌어요.", "up": "높아졌어요.", "stable": "비슷했어요."}[direction]
-        return "수업 뒤로 갈수록 리듬의 흐름이 " + verb
+        if direction == "stable":
+            return f"{name} 흐름은 처음과 마지막이 비슷했어요."
+        verb = {"down": "아래로 내려갔어요.", "up": "위로 올라갔어요."}[direction]
+        return f"수업 뒤로 갈수록 {name} 흐름이 {verb}"
     if direction == "stable":
         topic = f"{name} 지표는" if key == "rmssd" else f"{name}는"
         return f"{topic} 처음과 마지막이 비슷했어요."

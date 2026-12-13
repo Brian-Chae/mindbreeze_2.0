@@ -6,6 +6,7 @@ import {
   type MetricKeyV2,
 } from '../src/lib/member-report/types-v2';
 import { stripOfficialTerms } from './member-report-term-helper';
+import legacyBodycare from '../src/lib/member-report/__fixtures__/v2/legacy-bodycare.json';
 import schema from '../src/lib/member-report/__fixtures__/v2/member-report-v2.schema.json';
 
 // 픽스처는 BE tests/fixtures/member_report_v2 와 동일 바이트(BE 계약 테스트가 보증)
@@ -64,6 +65,20 @@ describe('member_report.v2 계약 픽스처', () => {
       if (path[path.length - 1] === 'footnote') continue;
       for (const w of JARGON) expect(stripOfficialTerms(s), path.join('.')).not.toContain(w);
     }
+  });
+
+  it.each(names)('%s: 자율 신경 균형 제목과 결론이 일치하고 원어는 각주에 있다', (n) => {
+    const r = load(n);
+    const metric = r.metrics.lf_hf!;
+    expect(metric.title).toBe('자율 신경 균형');
+    expect(expectedBookPagesV2(r).pages.find(({ key }) => key === 'lf_hf')?.title).toBe(metric.title);
+    expect(metric.body?.conclusion).toBe('자율 신경 균형 흐름은 처음과 마지막이 비슷했어요.');
+    expect(metric.body?.footnote).toContain('원어: LF/HF');
+  });
+
+  it('이전 발행본의 지표 쪽 이름은 저장된 제목으로 표시한다', () => {
+    const pages = expectedBookPagesV2(legacyBodycare as MemberReportV2).pages;
+    expect(pages.find(({ key }) => key === 'lf_hf')?.title).toBe('긴장과 휴식의 균형');
   });
 
   it('쪽수 규칙: 몸돌봄 18쪽(편안한 5분 7쪽), 마음돌봄 1/f 없음 17쪽', () => {
