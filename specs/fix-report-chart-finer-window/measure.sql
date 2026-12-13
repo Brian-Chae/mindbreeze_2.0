@@ -98,7 +98,7 @@ WITH target_session AS (
     GROUP BY cohort, metric
 ), baseline AS (
     SELECT participant_id, cohort, metric, rel_sec / 60 AS bucket,
-           60 AS width, avg(value) FILTER (
+           60 AS width, 'mean' AS aggregation, avg(value) FILTER (
                WHERE usable AND value > '-Infinity'::float8 AND value < 'Infinity'::float8
            ) AS point
     FROM windows
@@ -106,9 +106,9 @@ WITH target_session AS (
     HAVING 2 * count(*) FILTER (WHERE CASE WHEN is_eeg THEN eeg_ok
         ELSE usable AND value > '-Infinity'::float8 AND value < 'Infinity'::float8 END) >= count(*)
 ), candidates AS (
-    SELECT participant_id, cohort, metric, rel_sec / width AS bucket, width,
+    SELECT participant_id, cohort, metric, rel_sec / width AS bucket, width, 'median' AS aggregation,
            percentile_cont(0.5) WITHIN GROUP (ORDER BY valid_value) AS point
-    FROM seconds CROSS JOIN (VALUES (10), (15), (30)) w(width)
+    FROM seconds CROSS JOIN (VALUES (10), (15), (30), (60)) w(width)
     GROUP BY participant_id, cohort, metric, width, rel_sec / width
     HAVING 2 * count(*) FILTER (WHERE CASE WHEN is_eeg THEN eeg_ok ELSE valid_value IS NOT NULL END)
         >= count(*)
@@ -117,17 +117,17 @@ WITH target_session AS (
 ), series_points AS (
     SELECT * FROM person_points
     UNION ALL
-    SELECT NULL::uuid, 'group_mean', metric, bucket, width, avg(point)
+    SELECT NULL::uuid, 'group_mean', metric, bucket, width, aggregation, avg(point)
     FROM person_points
     WHERE cohort = 'group' AND point IS NOT NULL
-    GROUP BY metric, width, bucket
+    GROUP BY metric, width, aggregation, bucket
     HAVING count(*) >= 10
 ), scales AS (
     SELECT participant_id, metric,
            percentile_cont(0.95) WITHIN GROUP (ORDER BY point)
                - percentile_cont(0.05) WITHIN GROUP (ORDER BY point) AS span
     FROM series_points
-    WHERE width = 60 AND bucket >= 2
+    WHERE width = 60 AND aggregation = 'mean' AND bucket >= 2
     GROUP BY participant_id, metric
 ), successive AS (
     SELECT p.*, span,
@@ -136,17 +136,22 @@ WITH target_session AS (
     FROM series_points p JOIN scales s
         ON p.participant_id IS NOT DISTINCT FROM s.participant_id AND p.metric = s.metric
     WHERE point IS NOT NULL AND bucket * width >= 120
-    WINDOW seq AS (PARTITION BY p.participant_id, p.metric, width ORDER BY bucket)
+    WINDOW seq AS (PARTITION BY p.participant_id, p.metric, width, aggregation ORDER BY bucket)
 ), marks AS (
-    SELECT cohort, metric, width, count(DISTINCT participant_id) AS individual_people,
+    SELECT cohort, metric, width, aggregation, count(DISTINCT participant_id) AS individual_people,
            count(*) AS points, count(jump) AS adjacent_pairs,
            count(jump) FILTER (WHERE jump = 0) AS flat_pairs,
            count(jump) FILTER (WHERE span > 0) AS scaled_pairs,
            count(jump) FILTER (WHERE span > 0 AND jump > span * 0.1) AS abrupt_pairs,
+           round(60.0 * count(jump) FILTER (WHERE span > 0 AND jump > span * 0.1)
+               / nullif(width * count(jump) FILTER (WHERE span > 0), 0), 4) AS abrupt_per_observed_minute,
            round((percentile_cont(0.9) WITHIN GROUP (ORDER BY jump / nullif(span, 0)))::numeric, 4)
-               AS normalized_jump_p90
+               AS normalized_jump_p90,
+           round((percentile_cont(0.9) WITHIN GROUP (ORDER BY jump / nullif(span, 0))
+               FILTER (WHERE jump > 0))::numeric, 4) AS normalized_nonzero_jump_p90,
+           round(max(jump / nullif(span, 0))::numeric, 4) AS normalized_jump_max
     FROM successive
-    GROUP BY cohort, metric, width
+    GROUP BY cohort, metric, width, aggregation
 )
 SELECT jsonb_build_object(
     'sessions', (SELECT count(*) FROM target_session),
@@ -154,6 +159,7 @@ SELECT jsonb_build_object(
     'participants', (SELECT count(*) FROM roster),
     'rows', (SELECT count(*) FROM source),
     'cadence', (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY metric, cohort), '[]'::jsonb) FROM cadence c),
-    'jumps', (SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY metric, cohort, width DESC), '[]'::jsonb) FROM marks m)
+    'jumps', (SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY metric, cohort, width DESC, aggregation), '[]'::jsonb)
+              FROM marks m)
 ) AS measurement;
 ROLLBACK;
