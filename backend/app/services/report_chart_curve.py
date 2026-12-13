@@ -36,14 +36,17 @@ def load_display_peak_weight() -> float:
 
 
 DISPLAY_PEAK_WEIGHT = load_display_peak_weight()
-FINE_SMOOTHING_WINDOW_SECONDS = int(
-    json.loads(_SETTINGS.read_text(encoding="utf-8"))["fineSmoothingWindowSeconds"]
-)
+_FINE_SETTINGS = json.loads(_SETTINGS.read_text(encoding="utf-8"))
+FINE_SMOOTHING_WINDOW_SECONDS = int(_FINE_SETTINGS["fineSmoothingWindowSeconds"])
+LEGACY_FINE_SMOOTHING_WINDOW_SECONDS = int(_FINE_SETTINGS["legacyFineSmoothingWindowSeconds"])
 
 
-def smooth_fine_series(values: Sequence[float | None], step_seconds: int) -> list[float | None]:
+def smooth_fine_series(
+    values: Sequence[float | None], step_seconds: int,
+    window_seconds: int = LEGACY_FINE_SMOOTHING_WINDOW_SECONDS,
+) -> list[float | None]:
     """표시 전용 중심 이동평균. 결측을 건너지 않고 양 끝에서 창을 대칭으로 줄인다."""
-    radius = FINE_SMOOTHING_WINDOW_SECONDS // (2 * step_seconds)
+    radius = window_seconds // (2 * step_seconds)
     out: list[float | None] = []
     for missing, group in groupby(values, key=lambda value: value is None):
         if missing:

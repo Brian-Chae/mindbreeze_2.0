@@ -19,7 +19,7 @@ TITLE = {
 }
 CHAPTER = {"motion": "body", "heart_rate": "body", "rmssd": "body", "lf_hf": "body", "focus": "mind",
            "relaxation": "mind", "emotional_balance": "mind", "aperiodic": "mind"}
-UNIT = {"motion": "가속도 크기", "heart_rate": "회/분", "rmssd": "%", "lf_hf": "방향", "focus": "지표",
+UNIT = {"motion": "가속도 크기", "heart_rate": "회/분", "rmssd": "ms", "lf_hf": "방향", "focus": "지표",
         "relaxation": "지표", "emotional_balance": "지표", "aperiodic": "지표"}
 DECIMALS = {"motion": 3, "heart_rate": 1, "rmssd": 1, "lf_hf": 2, "focus": 1, "relaxation": 1,
             "emotional_balance": 1, "aperiodic": 1}
@@ -55,12 +55,10 @@ SERIES_LEGEND_NO_GROUP = "━ 나 · 회색 배경: 첫 2분 · 기록이 없는
 SERIES_LEGEND_LF = "━ 나의 상대 흐름 · 세로축 숫자와 그룹 비교는 생략했어요"
 FOOT_GROUP = "그룹 평균선과 띠는 유효 인원 10명 이상인 분만 표시해요. 평균−표준편차가 0 아래로 내려가도 실제 음수 기록을 뜻하지는 않아요."
 FOOT_NO_GROUP = "같은 수업 참여자가 10명 미만인 분은 평균선과 띠를 그리지 않았어요."
-FOOT_RMSSD = ("원어: RMSSD(박동 간격 변화) · 이마 맥파에서 계산한 값으로 심전도와 같은 측정이 아니에요. "
-              "처음 5분을 0%로 둔 상대 변화만 표시해요.")
-FOOT_SDNN = "원어: SDNN(박동 간격 전체 변화) · 이마 맥파에서 계산한 값이에요. 처음 5분을 0%로 둔 상대 변화만 표시해요."
+PPG_REFERENCE = "이마 맥파 기반 측정값, 참고치"
+FOOT_RMSSD = f"원어: RMSSD(박동 간격 변화) · {PPG_REFERENCE}"
+FOOT_SDNN = f"원어: SDNN(박동 간격 전체 변화) · {PPG_REFERENCE}"
 FOOT_LF = "원어: LF/HF · 보정 전 값의 로그 변환 흐름이에요. 절대값과 그룹 비교는 표시하지 않아요."
-FOOT_REL_AXIS = ("세로축과 분포축은 회원님의 처음 5분을 0%로 둔 상대 변화예요. 모든 사람에게 같은 기준값을 적용했으며, "
-                 "다른 사람 자신의 시작 대비 변화율은 아니에요.")
 GROUP_TITLE = "통계로 보기 · 같은 수업의 기록과 함께"
 GROUP_LEGEND = "회색 띠는 전체 분포의 평균 ±1 표준편차 · 서로 얼마나 다른지를 보여줘요."
 SHORT_NOTE = "측정 시간이 짧아 처음과 마지막의 전후 비교는 담지 않았어요. 안착 이후 평균과 시간 흐름만 보여 드려요."
@@ -221,12 +219,14 @@ def quiet_item_hr(hr_median: float, delta: Optional[float]) -> dict:
     return {"title": TITLE["heart_rate"], "value_text": f"{hr_median:.1f} 회/분", "body": body, "footnote": None}
 
 
-def quiet_item_pct(key: str, pct: float) -> dict:
-    title = HRV_NAME[key]
-    body = ("처음 5분과 비교한 변화예요. 박동 사이 간격이 자연스럽게 달라지는 흐름을 살펴봐요." if key == "rmssd"
-            else "처음 5분과 비교한 변화예요. 수업 중 박동 간격이 전체적으로 얼마나 다양했는지 살펴봐요.")
-    word = "증가" if pct > 0 else "감소"
-    return {"title": title, "value_text": f"{abs(pct):.1f}% {word}", "body": body,
+def hrv_change(before: float, after: float) -> str:
+    return f"{before:.1f}ms → {after:.1f}ms ({round(after - before, 1):+.1f}ms)"
+
+
+def quiet_item_ms(key: str, value: float, before: Optional[float]) -> dict:
+    comparison = (f"처음 5분 → 이 구간 · {hrv_change(before, value)}"
+                  if before is not None else "처음 5분 기록이 없어 이 구간의 중앙값을 보여 드려요.")
+    return {"title": HRV_NAME[key], "value_text": f"{value:.1f}ms", "body": comparison,
             "footnote": FOOT_RMSSD if key == "rmssd" else FOOT_SDNN}
 
 
@@ -255,9 +255,7 @@ def method_body(first_label: Optional[str], last_label: Optional[str]) -> str:
             "제공된 유효 기록만 사용하며 빈 분은 보간하지 않아요.")
 
 
-METHOD_FOOTNOTE = (HRV_NAME['rmssd'] + "와 " + HRV_NAME['sdnn'] + "은 상대 변화만 표시했어요. LF/HF는 절대값·참고 범위·그룹 비교를 생략했어요. "
-                   "계산 근거는 각주에 남겼어요.")
-
+METHOD_FOOTNOTE = f"{HRV_NAME['rmssd']}·{HRV_NAME['sdnn']} · {PPG_REFERENCE} (ms)."
 
 def clean_check(report_dict: dict) -> None:
     """금지어·인과 단정·'불규칙' 검사(v1 규칙 재사용 + v2 추가)."""

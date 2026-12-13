@@ -98,4 +98,11 @@ describe('member_report.v2 계약 픽스처', () => {
     expect(Object.keys(defs.DistributionV2.properties!).sort()).toEqual(Object.keys(body.group!.distribution).sort());
     expect(Object.keys(defs.GroupBandV2.properties!).sort()).toEqual(Object.keys(body.series.group_band!).sort());
   });
+
+  it('추가된 축과 범위 밖 집계 필드를 기존 발행본에 요구하지 않는다', () => {
+    expect(schema.required).not.toContain('chart_scale_version');
+    expect(schema.$defs.SeriesV2.required).not.toContain('axis_ticks');
+    expect(schema.$defs.DistributionV2.required).not.toContain('outside');
+    expect(schema.$defs.GroupStoryChartV2.required).not.toContain('axis_ticks');
+  });
 });

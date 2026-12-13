@@ -1,7 +1,8 @@
 {
   "curveStrength": 1,
   "displayPeakWeight": 0.25,
-  "fineSmoothingWindowSeconds": 50,
+  "fineSmoothingWindowSeconds": 90,
+  "legacyFineSmoothingWindowSeconds": 50,
   "durationSmoothing": {
     "baseMinutes": 10,
     "steps": [

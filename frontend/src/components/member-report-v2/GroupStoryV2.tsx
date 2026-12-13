@@ -1,12 +1,20 @@
 // SDD-329 D — 본인 측정이 없는 회원의 그룹 기록 서사(집계만). 그래프 없으면(n<10) 서사만 보여 준다.
 import { smoothRunsPath } from '../../lib/report/smooth-curve';
 import type { GroupStoryChartV2, GroupStoryV2 as GroupStory } from '../../lib/member-report/types-v2';
+import { TimeChartV2 } from './charts-v2';
 
 const W = 620;
 const H = 180;
 const PAD = { l: 44, r: 12, t: 12, b: 24 };
 
 function GroupLine({ chart }: { chart: GroupStoryChartV2 }) {
+  if (chart.axis_ticks) {
+    return <TimeChartV2 title={chart.title} settleMinutes={0} groupOnly series={{
+      minutes: chart.minutes.map((minute) => minute + 1), values: chart.values, norm: null,
+      value_transform: 'linear', axis_unit: chart.unit_label, axis_min: chart.axis_min,
+      axis_max: chart.axis_max, axis_ticks: chart.axis_ticks, settle_shade: false, group_band: null,
+    }} />;
+  }
   const n = chart.minutes.length;
   const span = Math.max(chart.axis_max - chart.axis_min, 1e-9);
   const x = (i: number) => PAD.l + (n <= 1 ? 0 : (i / (n - 1)) * (W - PAD.l - PAD.r));

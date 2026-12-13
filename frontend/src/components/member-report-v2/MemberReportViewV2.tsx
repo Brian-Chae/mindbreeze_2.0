@@ -29,6 +29,7 @@ const arrowOf = (d: 'up' | 'down' | 'stable'): string => (d === 'up' ? '↑' : d
 
 export default function MemberReportViewV2({ report, shareSlot, headerActionSlot }: MemberReportViewV2Props) {
   const { meta, hero, opinion, journey, quiet5, next_steps: nextSteps, method } = report;
+  const chartScaleVersion = report.chart_scale_version;
   const worn = meta.band_status === 'worn';
   const bodySections = visible(report, BODY_ORDER);
   const mindSections = visible(report, MIND_ORDER);
@@ -110,7 +111,7 @@ export default function MemberReportViewV2({ report, shareSlot, headerActionSlot
             {opinionCharts.length > 0 && (
               <div className="mr2-dist-grid">
                 {opinionCharts.map((s) => (
-                  <div key={s.key}><h4>{s.title}</h4><TimeChartV2 series={s.body!.series} title={s.title} narrow settleMinutes={settle} /></div>
+                  <div key={s.key}><h4>{s.title}</h4><TimeChartV2 series={s.body!.series} title={s.title} narrow settleMinutes={settle} chartScaleVersion={chartScaleVersion} /></div>
                 ))}
               </div>
             )}
@@ -133,8 +134,8 @@ export default function MemberReportViewV2({ report, shareSlot, headerActionSlot
                   {journeyCharts.map((s) => (
                     <div key={s.key} className="mr2-plot">
                       <div className="mr2-plot-head"><b>{s.title}</b></div>
-                      <div className="mr2-wide"><TimeChartV2 series={s.body!.series} title={s.title} settleMinutes={settle} /></div>
-                      <div className="mr2-narrow"><TimeChartV2 series={s.body!.series} title={s.title} narrow settleMinutes={settle} /></div>
+                      <div className="mr2-wide"><TimeChartV2 series={s.body!.series} title={s.title} settleMinutes={settle} chartScaleVersion={chartScaleVersion} /></div>
+                      <div className="mr2-narrow"><TimeChartV2 series={s.body!.series} title={s.title} narrow settleMinutes={settle} chartScaleVersion={chartScaleVersion} /></div>
                     </div>
                   ))}
                   <p className="mr2-legend">{journey.legend_note}</p>
@@ -143,7 +144,7 @@ export default function MemberReportViewV2({ report, shareSlot, headerActionSlot
               )}
               {bodySections.map((s) => (
                 <div key={s.key} className="mr2-fragment">
-                  <MetricCardV2 section={s} settleMinutes={settle} />
+                  <MetricCardV2 section={s} settleMinutes={settle} chartScaleVersion={chartScaleVersion} />
                   {s.key === 'motion' && quiet5 && <QuietFiveV2 data={quiet5} />}
                 </div>
               ))}
@@ -154,7 +155,7 @@ export default function MemberReportViewV2({ report, shareSlot, headerActionSlot
           {worn && mindSections.length > 0 && (
             <section className="mr2-section" id="mr2-mind">
               <h2 className="mr2-chapter">마음의 변화</h2>
-              {mindSections.map((s) => <MetricCardV2 key={s.key} section={s} settleMinutes={settle} />)}
+              {mindSections.map((s) => <MetricCardV2 key={s.key} section={s} settleMinutes={settle} chartScaleVersion={chartScaleVersion} />)}
             </section>
           )}
 

@@ -8,7 +8,7 @@ import { hrvLabel } from './hrv-label';
  * 표기 규칙: 모든 "분"은 수업 시작 기준 1부터 시작하는 표기 분. 안착 제외 = 표기 1·2분.
  * 결측(0으로 채우지 않고 보간하지 않는다):
  * - 미착용 → meta.band_status === 'not_worn', 모든 지표 state='missing'(band_not_worn)
- * - 신호 부족·상대 변화 기준값 결측/0 이하 → state='missing', missing_reason='poor_signal'
+ * - 신호 부족 또는 전후 비교 구간 결측 → state='missing', missing_reason='poor_signal'
  * - 그룹 유효 인원 < MIN_GROUP_N → 그 분의 mean·sd = null (선·띠 끊김). 전체가 숨김이면 group=null + group_hidden_reason='min_n'
  * - 시계열 결측 분 → 배열 원소 null
  * - 10분 미만 측정(short_measure) → first_window·last_window·change 없음
@@ -31,6 +31,7 @@ export type MetricStateV2 = 'ok' | 'missing';
 export type MissingReasonV2 = 'band_not_worn' | 'poor_signal' | 'no_raw' | 'insufficient_window' | 'poor_fit';
 export type ToneV2 = 'calm' | 'neutral';
 export type ValueTransform = 'linear' | 'log1p' | 'pct_vs_first5';
+export type ChartScaleVersion = 'fixed_v1';
 export type ChangeKind = 'abs' | 'pct' | 'flow';
 export type WhenLabel = '수업 초반에' | '수업 중간에' | '수업이 끝나갈 무렵';
 export type PageKeyV2 =
@@ -87,7 +88,10 @@ export interface JourneyV2 {
   legend_note: string; interpret_title: string; interpret_body: string;
 }
 
-export interface QuietDeltas { heart_rate: number | null; rmssd_pct: number | null; sdnn_pct: number | null }
+export interface QuietDeltas {
+  heart_rate: number | null; rmssd_pct: number | null; sdnn_pct: number | null;
+  rmssd_ms?: number | null; sdnn_ms?: number | null;
+}
 export interface QuietItem { title: string; value_text: string; body: string; footnote: string | null }
 export interface Quiet5 {
   start_min: number; end_min: number; when_label: WhenLabel; eyebrow: string; title: string; note: string;
@@ -108,6 +112,7 @@ export interface SeriesV2 {
   norm: (number | null)[] | null; // 0~1 축 높이(lf_hf log1p)
   value_transform: ValueTransform;
   axis_min: number | null; axis_max: number | null; axis_unit: string;
+  axis_ticks?: number[] | null;
   settle_shade: boolean; // 첫 2분 회색 배경
   group_band: GroupBandV2 | null;
   series_fine?: FineSeriesV2 | null;
@@ -116,11 +121,18 @@ export interface ChangeV2 {
   kind: ChangeKind; direction: DirectionV2; label: string; unit: string; decimals: number;
   before: number | null; after: number | null; delta: number | null; pct: number | null;
 }
+export interface DistributionOutsideV2 {
+  my_below: number;
+  my_above: number;
+  group_below: number;
+  group_above: number;
+}
 export interface DistributionV2 {
   lo: number; hi: number; axis_ticks: number[]; mean_me: number; mean_group: number; sd_group: number;
   n_people: number; n_person_minutes: number; my_minutes: number;
   density: number[]; // 81점 KDE, 공통 최대값으로 0~1 정규화
   my_bars: number[]; // 24구간 히스토그램, density 와 같은 정규화
+  outside?: DistributionOutsideV2 | null;
 }
 export interface GroupBlockV2 {
   title: string; paragraphs: string[]; distribution: DistributionV2; legend: string; footnote: string | null;
@@ -159,6 +171,7 @@ export interface TocV2 { heading: string; chapter_title: string; chapter_subtitl
 export interface GroupStoryChartV2 {
   key: 'heart_rate' | 'relaxation' | 'focus'; title: string; unit_label: string;
   minutes: number[]; values: (number | null)[]; axis_min: number; axis_max: number;
+  axis_ticks?: number[] | null;
 }
 export interface GroupStoryV2 {
   label: string; title: string; paragraphs: string[]; n_people: number | null;
@@ -169,6 +182,7 @@ export interface GroupStoryV2 {
 
 export interface MemberReportV2 {
   schema_version: typeof MEMBER_REPORT_V2_SCHEMA_VERSION;
+  chart_scale_version?: ChartScaleVersion | null;
   meta: MemberMetaV2; cover: CoverV2; toc: TocV2; hero: HeroV2; opinion: OpinionV2;
   journey: JourneyV2 | null; // 미착용이면 null
   quiet5: Quiet5 | null; // 후보 없음·결측이면 null → 쪽 생략

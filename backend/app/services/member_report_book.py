@@ -21,6 +21,7 @@ from weasyprint import HTML
 
 from app.schemas.member_report import (
     BookPageMap,
+    GroupStoryChart,
     MemberReport,
     MetricBody,
     MetricKey,
@@ -357,7 +358,7 @@ def _metric(ctx: _Ctx, sec: MetricSection) -> str:
     )
 
 
-def _group_chart_svg(c) -> str:
+def _group_chart_svg(c: GroupStoryChart) -> str:
     """그룹 가운데 값 매분 선 그래프(개인 값 없음). 인원 부족 분(None)에서는 선을 끊는다."""
     w, h, x0, x1, y0, y1 = 620, 200, 48, 600, 20, 160
     vals = c.values
@@ -389,11 +390,11 @@ def _group_chart_svg(c) -> str:
             f'xmlns="http://www.w3.org/2000/svg">{axis}{lines}{ticks}</svg>')
 
 
-def _group_story(ctx: _Ctx) -> str:
+def _group_story(ctx: _Ctx, chart_renderer: Callable[[GroupStoryChart], str] = _group_chart_svg) -> str:
     g = ctx.report.group_story
     assert g is not None
     paras = "".join(f'<p class="narrative">{_e(t)}</p>' for t in g.paragraphs)
-    plots = "".join(f'<article class="plot"><h3>{_e(c.title)} ({_e(c.unit_label)})</h3>{_group_chart_svg(c)}</article>'
+    plots = "".join(f'<article class="plot"><h3>{_e(c.title)} ({_e(c.unit_label)})</h3>{chart_renderer(c)}</article>'
                     for c in g.charts)
     note = f'<p class="note">{_e(g.chart_note)}</p>' if g.chart_note else ""
     return (
