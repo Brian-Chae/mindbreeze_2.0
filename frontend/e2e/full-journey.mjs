@@ -202,7 +202,7 @@ await scenario('[로그인] 없는 계정 로그인 → 오류 안내(잠금 방
 
 // ════════════════════════════════════════════════════════════════════════
 // 5. 클래스 참여 (상담사 생성→오픈→시작 → 입장 → 종료)
-//   A) 비회원(게스트): 4자리 코드 → 개인정보 → 준비(리포트 반영 "반영해요" 선택) → 입장  → client 리포트 생성
+//   A) 웹 비회원 입장 차단과 초대 회원의 리포트 반영 선택을 독립적으로 검증한다.
 //   B) 초대 회원 편의 경로: /class/{id}/enter → 준비(기본값 = 리포트 제외) → 입장       → client 리포트 생성 안 됨(B2/B3 정책)
 // ════════════════════════════════════════════════════════════════════════
 const TITLE_B = `${TITLE}-제외`;
@@ -281,13 +281,14 @@ async function walkToLive(p, { includeReport }) {
 await purgeStaleClasses();
 
 await scenario('[클래스] (A) 코치 클래스 생성 → 오픈 → 시작 (4자리 코드 발급)', async () => {
-  const made = await createStartedClass(TITLE, []);
+  const cl = await client();
+  const made = await createStartedClass(TITLE, [cl.user.id]);
   classes.A.id = made.id;
   classes.A.classId = made.classId; classes.A.code = made.code;
   if (!/^\d{4}$/.test(String(made.code ?? ''))) throw new Error('입장 코드가 4자리 숫자가 아님');
 });
 
-await scenario('[클래스] (A) 비회원 입장: 4자리 코드 → 개인정보 → 준비(리포트 반영 선택) → 진행 화면', async (p) => {
+await scenario('[클래스] (A) 신규 웹 비회원: 4자리 코드 → 개인정보 → 앱 입장 요구', async (p) => {
   if (!classes.A.id) throw new Error('선행 클래스 생성 실패');
   await p.goto(`${BASE}/join`, { waitUntil: 'networkidle' });
   // ① 코드 확인(FM04)
@@ -305,9 +306,19 @@ await scenario('[클래스] (A) 비회원 입장: 4자리 코드 → 개인정�
   await p.fill('#fm-email', GUEST_EMAIL);
   await p.fill('#fm-email2', GUEST_EMAIL);
   await checkRecordingConsent(p);
-  await p.getByRole('button', { name: '입장하기', exact: true }).click();
-  // ③ /class/{id}/enter 로 이동 → 준비 → 입장
-  await p.waitForURL((u) => u.pathname === `/class/${classes.A.id}/enter`, { timeout: 15000 });
+  const [response] = await Promise.all([
+    p.waitForResponse(r => r.request().method() === 'POST' && r.url() === `${API}/sessions/enter`),
+    p.getByRole('button', { name: '입장하기', exact: true }).click(),
+  ]);
+  if (response.status() !== 403 || (await response.json()).detail?.code !== 'USE_APP_TEMP_ENTRY') {
+    throw new Error(`웹 비회원 입장 정책 불일치 (${response.status()})`);
+  }
+});
+
+await scenario('[클래스] (A) 초대 회원 → 리포트 반영 선택 → 진행 화면', async (p) => {
+  if (!classes.A.id) throw new Error('선행 클래스 생성 실패');
+  await uiLogin(p, 'client', HOME.client);
+  await p.goto(`${BASE}/class/${classes.A.id}/enter`, { waitUntil: 'networkidle' });
   const seen = await walkToLive(p, { includeReport: true });
   console.log(`      /class/{id}/enter 단계 순서: ${seen.join(' → ')} → 진행 화면`);
   const iNotice = seen.findIndex((x) => x.includes('동의를 확인해 주세요'));
