@@ -27,6 +27,9 @@ export default function ReportGuideSample() {
   const report = extractMemberReport({ member_report: dev ? remote : sample });
   if (!report || !isMemberReportV2(report)) return <p>샘플을 표시할 수 없어요.</p>;
 
+  const metrics = { ...report.metrics };
+  delete metrics.aperiodic;
+
   return <>
     {(measured || dev) && (
       <section className="mx-auto max-w-3xl px-4 py-5 text-sm leading-6" aria-label="몸돌봄 샘플 요약">
@@ -35,6 +38,6 @@ export default function ReportGuideSample() {
         <p>그래프와 수치는 실제 리포트에서 가져왔으며, 설명은 시연용으로 새로 작성했습니다.</p>
       </section>
     )}
-    <MemberReportViewV2 report={report} />
+    <MemberReportViewV2 report={{ ...report, metrics }} />
   </>;
 }
