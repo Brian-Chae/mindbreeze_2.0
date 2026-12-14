@@ -1,9 +1,12 @@
 """SDD-327 T12 — 회원 본인 리포트 공유 메일 (보내기·이력)."""
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as DBSession
 
 from app.api.deps import get_current_user
+from app.config import settings
 from app.core.database import get_db
 from app.models.record import Report
 from app.models.session import SessionParticipant
@@ -16,6 +19,29 @@ from app.schemas.report_share import (
 from app.services import report_share_service as svc
 
 router = APIRouter(prefix="/me/reports", tags=["me-reports"])
+SAMPLE_DIR = Path.home() / ".mindbreeze-samples"
+PRODUCTION_SAMPLE_DIR = Path("/var/lib/mindbreeze/samples")
+
+
+@router.get("/samples/bodycare", include_in_schema=False)
+def bodycare_sample(current_user: dict = Depends(get_current_user)) -> Response:
+    """동의된 비식별 샘플 한 건만 제공한다. 실제 리포트·공유·발송과 분리한다."""
+    try:
+        if settings.environment == "production":
+            if current_user.get("role") not in ("client", "counselor"):
+                raise HTTPException(404)
+            directory = PRODUCTION_SAMPLE_DIR
+        elif settings.environment == "development":
+            allowed = (SAMPLE_DIR / "accounts").read_text(encoding="utf-8").splitlines()
+            if current_user["id"] not in allowed:
+                raise HTTPException(404)
+            directory = SAMPLE_DIR
+        else:
+            raise HTTPException(404)
+        content = (directory / "bodycare.json").read_bytes()
+    except OSError:
+        raise HTTPException(404) from None
+    return Response(content, media_type="application/json", headers={"Cache-Control": "private, no-store"})
 
 
 class MemberShareRequest(ReportShareRequest):

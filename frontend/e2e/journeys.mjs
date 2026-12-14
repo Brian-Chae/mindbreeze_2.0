@@ -1,5 +1,7 @@
 import { createClassFixture } from './class-fixture.mjs';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
 // SDD-205 역할별 여정 (약 29개). 실행: E2E_PASSWORD=... node e2e/journeys.mjs
 import { scenario, uiLogin, go, bodyText, expectText, apiLogin, apiLoginFull, finish, BASE, API, EMAIL, HOME } from './lib.mjs';
 
@@ -109,7 +111,23 @@ await cou('클래스 생성 → 목록 노출 → 미진행 클래스 숨김', a
 await cou('리포트: 목록·샘플 리포트 열기', async (p) => {
   // SDD-253: 샘플 리포트 진입은 데스크톱 '더 보기' 메뉴로 이동했다(직접 경로는 그대로).
   await expectText(p, '/reports', '더 보기');
-  await expectText(p, '/reports/sample', '샘플 리포트', '호흡수');
+  const endpoint = `${API}/me/reports/samples/bodycare`;
+  const [response] = await Promise.all([
+    p.waitForResponse(r => r.url() === endpoint && r.request().method() === 'GET'),
+    expectText(p, '/reports/sample', '샘플 리포트', '시연 계정으로 로그인했는지 확인해 주세요'),
+  ]);
+  assert.equal(response.status(), 404, '일반 코치의 실측 샘플 접근은 차단되어야 함');
+});
+await cou('리포트: 합성 몸돌봄 샘플 화면과 지표 확인', async (p) => {
+  const fixture = new URL('../src/lib/member-report/__fixtures__/v2/bodycare.json', import.meta.url);
+  const json = JSON.parse(await readFile(fixture, 'utf8'));
+  await p.route(`${API}/me/reports/samples/bodycare`, route => route.fulfill({ json }));
+  await expectText(p, '/reports/sample', '샘플 리포트');
+  const report = p.locator('[data-testid="member-report-v2"]');
+  await report.waitFor({ state: 'visible' });
+  const keys = await report.locator('[data-metric]').evaluateAll(nodes => nodes.map(n => n.dataset.metric));
+  assert.deepEqual(keys.sort(), ['emotional_balance', 'focus', 'heart_rate', 'lf_hf', 'motion', 'relaxation', 'rmssd']);
+  assert.doesNotMatch(await report.innerText(), /1\/f/);
 });
 await cou('설정: 코드·카드 제목 중복 없음', async (p) => {
   await expectText(p, '/settings', '내 계정');
