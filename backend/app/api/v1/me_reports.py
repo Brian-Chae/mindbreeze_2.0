@@ -20,18 +20,25 @@ from app.services import report_share_service as svc
 
 router = APIRouter(prefix="/me/reports", tags=["me-reports"])
 SAMPLE_DIR = Path.home() / ".mindbreeze-samples"
+PRODUCTION_SAMPLE_DIR = Path("/var/lib/mindbreeze/samples")
 
 
 @router.get("/samples/bodycare", include_in_schema=False)
 def bodycare_sample(current_user: dict = Depends(get_current_user)) -> Response:
-    """비공개 dev 시연 파일만 읽는다. 일반 리포트·공유·발송 경로와 분리한다."""
-    if settings.environment != "development":
-        raise HTTPException(404)
+    """동의된 비식별 샘플 한 건만 제공한다. 실제 리포트·공유·발송과 분리한다."""
     try:
-        allowed = (SAMPLE_DIR / "accounts").read_text(encoding="utf-8").splitlines()
-        if current_user["id"] not in allowed:
+        if settings.environment == "production":
+            if current_user.get("role") not in ("client", "counselor"):
+                raise HTTPException(404)
+            directory = PRODUCTION_SAMPLE_DIR
+        elif settings.environment == "development":
+            allowed = (SAMPLE_DIR / "accounts").read_text(encoding="utf-8").splitlines()
+            if current_user["id"] not in allowed:
+                raise HTTPException(404)
+            directory = SAMPLE_DIR
+        else:
             raise HTTPException(404)
-        content = (SAMPLE_DIR / "bodycare.json").read_bytes()
+        content = (directory / "bodycare.json").read_bytes()
     except OSError:
         raise HTTPException(404) from None
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, no-store"})
