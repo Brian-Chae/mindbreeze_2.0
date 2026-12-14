@@ -7,7 +7,7 @@ import bodycare from '../src/lib/member-report/__fixtures__/v2/bodycare.json';
 
 vi.mock('../src/components/member-report-v2/MemberReportViewV2', () => ({ default: vi.fn(() => null) }));
 
-it.skipIf(['local-sample', 'dev'].includes(import.meta.env.MODE))('샘플은 뇌파 1/f 기울기만 빼고 나머지 지표와 그룹 비교를 유지한다', () => {
+it.skipIf(['local-sample', 'dev', 'prod', 'production'].includes(import.meta.env.MODE))('샘플은 뇌파 1/f 기울기만 빼고 나머지 지표와 그룹 비교를 유지한다', () => {
   renderToStaticMarkup(<ReportGuideSample />);
 
   const report = vi.mocked(MemberReportViewV2).mock.calls[0]?.[0].report;
@@ -48,6 +48,6 @@ it.runIf(import.meta.env.MODE === 'local-sample')('로컬 실측 샘플은 결�
   expect(report?.metrics.rmssd?.body?.series.value_transform).toBe('pct_vs_first5');
 });
 
-it.runIf(import.meta.env.MODE === 'dev')('dev에서는 응답 전에 가상 샘플을 표시하지 않는다', () => {
+it.runIf(['dev', 'prod', 'production'].includes(import.meta.env.MODE))('서버 응답 전에 가상 샘플을 표시하지 않는다', () => {
   expect(renderToStaticMarkup(<ReportGuideSample />)).toContain('실측 샘플을 여는 중');
 });

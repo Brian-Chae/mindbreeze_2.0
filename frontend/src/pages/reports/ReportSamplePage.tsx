@@ -5,6 +5,7 @@ import AppShell from '../../components/layout/AppShell';
 import '../../components/reports/narrative-sections.css';
 
 const GuideSample = lazy(() => import('../../components/reports/report-guide-sample'));
+const sampleLabel = ['local-sample', 'dev', 'prod', 'production'].includes(import.meta.env.MODE) ? '실측 기록' : '가상 기록';
 
 export function SampleReportContent() {
   return <Suspense fallback={<p role="status">샘플을 여는 중…</p>}><GuideSample /></Suspense>;
@@ -28,7 +29,7 @@ export function ReportSampleModal({ onClose }: { onClose: () => void }) {
   return createPortal(
     <dialog ref={dialogRef} className="report-sample-modal" aria-labelledby="sample-report-title" onCancel={onClose}>
       <div className="report-sample-toolbar">
-        <h2 id="sample-report-title"><span className="rounded-full bg-purple-100 px-2 py-1 text-sm text-purple-800">샘플</span> 회원 리포트 · {['local-sample', 'dev'].includes(import.meta.env.MODE) ? '실측 기록' : '가상 기록'}</h2>
+        <h2 id="sample-report-title"><span className="rounded-full bg-purple-100 px-2 py-1 text-sm text-purple-800">샘플</span> 회원 리포트 · {sampleLabel}</h2>
         <button type="button" onClick={onClose} autoFocus aria-label="샘플 리포트 닫기">닫기 <span aria-hidden="true">×</span></button>
       </div>
       <div className="report-sample-scroll"><SampleReportContent /></div>
@@ -57,7 +58,7 @@ export default function ReportSamplePage() {
             샘플 리포트
           </span>
           <span className="text-[12px] mobile:text-mb-caption text-[#6F6F6F]">
-            몸돌봄 · {['local-sample', 'dev'].includes(import.meta.env.MODE) ? '실측 기록' : '가상 기록'}
+            몸돌봄 · {sampleLabel}
           </span>
         </div>
 
