@@ -514,7 +514,7 @@ export function MemberClassContainer({
     nativeBlocked: nd?.bluetoothOff === true,
     onTurnedOn: () => {
       lostSinceRef.current = Date.now();
-      void (nativeOwnsBand ? getNativeMeasurement().reconnectBand(Capacitor.getPlatform()) : band.wakeBand());
+      if (!nativeOwnsBand) void band.wakeBand();
     },
   }) === true;
   const wakeHint = pickBandNotice({

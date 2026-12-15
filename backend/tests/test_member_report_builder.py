@@ -390,3 +390,18 @@ def test_10월27일_이전_알고리즘버전_없는_HRV는_리포트에서_결�
     assert len(tagged["rmssd"]) == 10
     new = b._to_person_minutes(rows(t_new, None), int(t_new.timestamp()), None)
     assert len(new["rmssd"]) == 10
+
+
+@pytest.mark.parametrize("minutes", [6, 20])
+def test_v1_움직임_40초_후_중단_안내(db, minutes):
+    from app.models.eeg_feature import EEGFeatureWindow as W
+
+    world = build_class_world(db, members=1, duration_min=minutes)
+    pt = world["participants"][0]
+    _fill(db, world, pt, minutes)
+    for row in db.query(W).filter(W.participant_id == pt.id):
+        row.motion = 0.0 if row.window_index < 40 else None
+    db.flush()
+    out = builder.build_member_report(db, world["session"].id, pt.id)
+    assert out["stable5"] is None
+    assert "움직임 미측정 구간이 있어요." in out["journey"]["footer_note"]

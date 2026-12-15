@@ -188,6 +188,21 @@ describe('HostLiveContainer — 뷰 모델 조립', () => {
   });
 });
 
+it('R3 참여자 경고는 회원별 한 건만 표시하고 복귀 시 해제한다', async () => {
+  const props = baseProps();
+  const partial = { seq: 3, missing: ['acc'], attempts: 2, reason: 'partial' } satisfies NonNullable<SessionLiveMetric['sensor_health']>;
+  const health = new Map([['host', partial], ['p1', partial]]);
+  await render(<HostLiveContainer {...props} sensorHealth={health} />);
+  const warnings = () => all('[role="status"]').filter(el => text(el).includes('움직임 측정이 중단'));
+  expect(warnings()).toHaveLength(1);
+  expect(text(warnings()[0])).toContain('서연');
+  const first = warnings()[0];
+  await render(<HostLiveContainer {...props} sensorHealth={new Map(health)} />);
+  expect(warnings()[0]).toBe(first);
+  await render(<HostLiveContainer {...props} sensorHealth={new Map([['p1', { seq: 4, reason: 'recovered', attempts: 0, missing: [] }]])} />);
+  expect(warnings()).toHaveLength(0);
+});
+
 describe('네트워크 배너(C16) — 소켓 끊김·복구', () => {
   it('소켓이 끊기면 재연결 배너, 값 흐림, "데이터 수신 일시 중단" → 복구되면 사라진다', async () => {
     await render(<HostLiveContainer {...baseProps({ live: { socketConnected: false, metricsPollFailing: false, onRetry: vi.fn() } })} />);

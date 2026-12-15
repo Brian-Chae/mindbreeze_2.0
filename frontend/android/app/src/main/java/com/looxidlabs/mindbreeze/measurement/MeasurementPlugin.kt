@@ -83,7 +83,8 @@ class MeasurementPlugin : Plugin() {
         return try {
             val adapter = (context.getSystemService(android.content.Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
             if (adapter != null && !adapter.isEnabled) "bluetooth_off" else null
-        } catch (_: Exception) { null }
+        } catch (_: SecurityException) { "bluetooth_permission_denied" }
+          catch (_: Exception) { null }
     }
 
     private fun startEmit() { if (!emitting) { emitting = true; ui.postDelayed(emitTask, 1000) } }
@@ -178,8 +179,10 @@ class MeasurementPlugin : Plugin() {
     fun reconnectBand(call: PluginCall) {
         val band = MeasurementManager.activeBand
         if (MeasurementManager.engine == null || band == null) { call.reject("not_active", "not_active"); return }
-        band.reconnectNow()
-        call.resolve(JSObject().put("accepted", true).put("band_state", "reconnecting"))
+        band.reconnectNow { accepted ->
+            val state = if (MeasurementManager.state == MeasurementState.CAPTURING) "connected" else "reconnecting"
+            call.resolve(JSObject().put("accepted", accepted).put("band_state", state))
+        }
     }
 
     /** SDD-293: 보류 해제(클래스 시작 없이 대기실을 떠남). 수집 중이면 무시하고 정지는 stopMeasurement 가 한다. */

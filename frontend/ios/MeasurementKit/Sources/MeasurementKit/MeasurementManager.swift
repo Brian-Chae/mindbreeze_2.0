@@ -30,6 +30,7 @@ public protocol LiveControlling: AnyObject {
     func dispatch(command: [String: Any])
     func setOwner(streamId: String, generation: UInt64)
     func clearOwner()
+    func reportSensorHealth(_ health: [String: Any], streamId: String, generation: UInt64)
     func setVisibility(_ v: Visibility)
     func attach(outbox: MetricOutbox)
     func pump()
@@ -114,6 +115,7 @@ public final class MeasurementManager: BandLinkDelegate {
     private var bleStages = BleStageLog()
     private var streamWaiters: [(Result<(String, UInt64), ManagerError>) -> Void] = []
     private var batteryPct: Int?
+    private var lastValidSensor: BandSensor?
     // T07b: capture lease 갱신·서버 시계 anchor·live:device
     private var leaseExpiresAtMs: UInt64?
     private var renewCommandId: String?
@@ -302,6 +304,7 @@ public final class MeasurementManager: BandLinkDelegate {
     @discardableResult
     private func seal(reason: String, closeStream: Bool) -> Bool {
         stopStreamTimers()
+        live?.clearOwner()
         band.disconnect()
         var started = false
         if let e = engine, let s = streamId, !e.isSealed {
@@ -424,7 +427,8 @@ public final class MeasurementManager: BandLinkDelegate {
     public func recoverOnLaunch() -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard state == .idle, ownership.nativeEnabled, let a = loadActive(),
-              let sid = a["sessionId"] as? String, let st = a["state"] as? String, st != "CLOSED", st != "SEALING",
+              let sid = a["sessionId"] as? String, let st = a["state"] as? String,
+              st == ManagerState.capturing.rawValue || st == ManagerState.reconnecting.rawValue,
               let stream = a["streamId"] as? String, let gen = (a["ownerGeneration"] as? String).flatMap({ UInt64($0) }),
               let pid = a["participantId"] as? String else { return false }
         if let why = Self.recoveryVeto(sessionDir: sessionDir(sid), nowMs: nowMs()) {
@@ -497,6 +501,7 @@ public final class MeasurementManager: BandLinkDelegate {
             let status = p["status"] as? String
             if let own = streamId {
                 if let pid = pid, let mine = participantId, pid != mine { emit(event: "liveStateUpdated", payload: e); return }   // 다른 참가자
+                if let g = gen, g > (ownerGeneration ?? 0), status == "active" { fence(); return }
                 if sid == own {
                     switch status {
                     case "superseded": fence(); return
@@ -504,7 +509,7 @@ public final class MeasurementManager: BandLinkDelegate {
                     case "ended": autoSeal(reason: "session_ended"); return
                     default: break                                   // active / closed(내가 닫음)
                     }
-                } else if let g = gen, g > (ownerGeneration ?? 0), status == "active" { fence(); return }   // 더 새 owner 세대
+                }
             } else if state == .arming, status == "active", let pid = pid, Self.isUUID(pid), let g = gen,
                       (e["audience"] as? String) == "member:\(pid)" {
                 // 보조 경로: capture.start ACK 가 유실·만료됐을 때. 본인 member audience 의 payload.participant_id 만 신뢰한다.
@@ -746,6 +751,7 @@ public final class MeasurementManager: BandLinkDelegate {
     private func deviceRejected(_ code: String) {
         lock.lock(); defer { lock.unlock() }
         deviceReportingStopped = true            // stream_not_active(superseded 등)·stream_not_found: 이 stream 으로는 더 보고하지 않는다
+        if code == "stream_not_active" || code == "stream_not_found" { live?.clearOwner() }
     }
 
     /// SDD-270: 밴드 끊김·앱 종료 시각을 창 시간축(µs)으로 남긴다 — raw segment 경계로 만든 구멍의 사유를 가린다.
@@ -756,13 +762,42 @@ public final class MeasurementManager: BandLinkDelegate {
 
     // MARK: BandLinkDelegate
 
+    public var bandRecoverySession: String? {
+        lock.lock(); defer { lock.unlock() }
+        return state == .arming || collecting ? sessionId : nil
+    }
+
+    public var bandRecoveryScope: String? {
+        lock.lock(); defer { lock.unlock() }
+        guard collecting, !deviceReportingStopped, let session = sessionId, let participant = participantId,
+              let stream = streamId, let owner = ownerGeneration else { return nil }
+        return "\(session)/\(participant)/\(stream)/\(owner)"
+    }
+
+    public func bandLink(didUpdate health: SensorHealth, scope: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard scope == bandRecoveryScope, let stream = streamId, let owner = ownerGeneration else { return }
+        live?.reportSensorHealth(health.wire, streamId: stream, generation: owner)
+    }
+
+    public func bandLinkHasValidSample(_ sensor: BandSensor) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return collecting && lastValidSensor == sensor
+    }
+
     public func bandLink(didReceive sensor: BandSensor, data: Data, monotonicUs: UInt64) {
         lock.lock(); defer { lock.unlock() }
+        lastValidSensor = nil
         guard state == .capturing || state == .reconnecting, let e = engine, let a = anchor else { return }
         if sensor == .eeg, bleStages.note(BleStage.firstPacket) { emitMeasurementUpdated() }   // SDD-347 N4
         if needsRecoveryMark { noteLinkDrop("process_terminated", monoUs: monotonicUs); e.markResumeAfterRecovery(firstMonotonicUs: monotonicUs); needsRecoveryMark = false }
         if let start = openBleGapStart { bleGaps.append((UUID().uuidString.lowercased(), start, e.lastCommittedRawSequence)); openBleGapStart = nil }
-        do { try e.ingest(sensor: sensor, bytes: data, arrivalMonotonicUs: monotonicUs, wallMs: a.wallMs, anchorMonotonicUs: a.monoUs) }
+        let key = sensor == .eeg ? "eeg" : sensor == .ppg ? "ppg" : "acc"
+        let previousSamples = e.counters.samples[key, default: 0]
+        do {
+            try e.ingest(sensor: sensor, bytes: data, arrivalMonotonicUs: monotonicUs, wallMs: a.wallMs, anchorMonotonicUs: a.monoUs)
+            if e.counters.samples[key, default: 0] > previousSamples { lastValidSensor = sensor }
+        }
         catch MeasurementEngine.EngineError.storageFull {
             blockedReason = "storage_full"; state = .blocked; band.disconnect(); persistActive(); emitMeasurementUpdated()
         } catch { /* 코어 오류는 raw 가 이미 journal 에 있어 재생으로 복구 가능 — 다음 패킷에서 계속 */ }

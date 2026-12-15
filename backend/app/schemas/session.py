@@ -531,6 +531,21 @@ ParticipantLogState = Literal["READY", "STARTED", "COMPLETED"]
 SignalQualityState = Literal["valid", "degraded", "invalid", "unknown"]
 
 
+class SensorHealth(BaseModel, extra="forbid", strict=True):
+    seq: int = Field(ge=1, le=2**53 - 1)
+    missing: list[Literal["eeg", "ppg", "acc"]] = Field(max_length=3)
+    reason: Literal["partial", "offline", "recovered"]
+    attempts: int = Field(ge=0, le=2)
+
+    @model_validator(mode="after")
+    def check_missing(self):
+        count = len(self.missing)
+        expected = ("recovered", "partial", "partial", "offline")[count]
+        if len(set(self.missing)) != count or self.reason != expected:
+            raise ValueError("누락 센서 목록과 사유가 일치해야 합니다")
+        return self
+
+
 class SessionLiveMetric(BaseModel):
     """호스트 모니터링 테이블의 참가자 1행.
 
@@ -572,6 +587,7 @@ class SessionLiveMetric(BaseModel):
     measure_not_started_since: datetime | None = None
     # SDD-336: 측정 미시작 원인(app_update_required|consent_declined|app_not_in_class|not_started). 해당 없으면 None.
     measure_issue_reason: str | None = None
+    sensor_health: SensorHealth | None = None
 
 
 class SessionLiveMetricsSummary(BaseModel):

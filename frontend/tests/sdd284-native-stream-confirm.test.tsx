@@ -50,7 +50,7 @@ describe('SDD-284 순수 판정', () => {
   });
   it('isStreamUnhealthy: BLOCKED/CLOSED/IDLE/streamId null 이상, 읽기 실패·종료 처리 중은 보류', () => {
     for (const state of ['BLOCKED', 'CLOSED', 'IDLE']) expect(isStreamUnhealthy({ state: state as 'IDLE', streamId: 's' })).toBe(true);
-    expect(isStreamUnhealthy({ state: 'CAPTURING', streamId: null })).toBe(true);
+    expect(isStreamUnhealthy({ state: 'CAPTURING', streamId: null })).toBe(false);
     expect(isStreamUnhealthy({ state: 'CAPTURING', streamId: 's' })).toBe(false);
     expect(isStreamUnhealthy({ state: 'SEALING', streamId: 's' })).toBe(false);
     expect(isStreamUnhealthy(null)).toBe(false);
@@ -99,16 +99,15 @@ describe('useNativeMeasurementV2 — 스트림 확정 감시', () => {
     expect(cur().manualRetryNeeded).toBe(false);
   });
 
-  it('running 중 10초 건강 점검: streamId 가 사라지면 재시작 경로', async () => {
+  it('running 중 10초 건강 점검: 수집 중 streamId 누락은 네이티브에 맡긴다', async () => {
     h.snap = confirmed;
     await act(async () => { root.render(<Probe {...opts} />); });
     await flush(); await advance(2000);
     expect(cur().status).toBe('running');
     h.snap = { state: 'CAPTURING', streamId: null };
     await advance(NATIVE_HEALTH_MS + 100);
-    expect(h.calls).toContain('stop');
-    expect(cur().status).toBe('starting');
-    expect(cur().code).toBe('native_stream_lost');
+    expect(h.calls).toEqual(['start']);
+    expect(cur().status).toBe('running');
   });
 
   it('확정 실패 3회면 stop 후 자동 재시작을 멈추고 수동 재시도를 기다린다(웹 하강 없음)', async () => {

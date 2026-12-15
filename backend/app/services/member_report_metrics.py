@@ -151,6 +151,13 @@ def person_minutes_from_windows(
     return out
 
 
+def motion_measurement_note(note: str, minutes: Minutes, first: int, last: int) -> str:
+    """리포트 범위 안에서 움직임 분값이 빠졌을 때만 안내한다."""
+    if any(not _is_num(minutes.get(m)) for m in range(first, last + 1)):
+        return f"{note} 움직임 미측정 구간이 있어요."
+    return note
+
+
 def valid_minutes(minutes: Minutes, first: int, last: int) -> int:
     """분석 범위(first..last) 안의 유효 분 수."""
     return sum(1 for m, v in minutes.items() if first <= m <= last and _is_num(v))
@@ -305,7 +312,7 @@ def pick_stable_window(
 ) -> Optional[StableWindow]:
     """명상 구간(전반 시작~마지막 분)에서 평균 움직임 최소인 연속 5분을 고른다(동률이면 이른 쪽).
 
-    5분 중 움직임·심박이 모두 있는 분이 STABLE_MIN_COVERAGE 미만인 창은 후보에서 제외.
+    움직임이 빠진 분이 있거나 심박과 겹치는 분이 STABLE_MIN_COVERAGE 미만이면 제외.
     후보가 없으면 None → 7쪽 생략.
     """
     first = segments[0].start_min if first is None else first
@@ -316,7 +323,9 @@ def pick_stable_window(
     best: Optional[tuple[float, int]] = None
     for s in range(begin, last - STABLE_WINDOW_MIN + 2):
         mins = range(s, s + STABLE_WINDOW_MIN)
-        covered = [m for m in mins if _is_num(motion.get(m)) and _is_num(hr.get(m))]
+        if any(not _is_num(motion.get(m)) for m in mins):
+            continue
+        covered = [m for m in mins if _is_num(hr.get(m))]
         if len(covered) < STABLE_MIN_COVERAGE:
             continue
         mean_motion = sum(motion[m] for m in covered) / len(covered)

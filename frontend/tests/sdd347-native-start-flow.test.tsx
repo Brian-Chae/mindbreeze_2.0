@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  start: vi.fn(), stop: vi.fn(), deviceId: '' as string, eeg: '0',
+  start: vi.fn(), stop: vi.fn(), deviceId: '' as string, eeg: '0', disconnected: false,
 }));
 vi.mock('../src/lib/native/app-lifecycle', () => ({ subscribeAppResume: () => () => undefined, subscribeAppPause: () => () => undefined, RESUME_ORDER: { ble: 30 } }));
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => 'ios' } }));
@@ -20,7 +20,7 @@ vi.mock('../src/lib/native-measurement', () => ({
   isNativeMeasurementAvailable: () => true, buildNativeModelPayload: () => null,
   getNativeMeasurement: () => ({
     getSnapshot: async () => ({
-      state: 'CAPTURING', streamId: 'abcdef12-0000-4000-8000-000000000000',
+      state: h.disconnected ? 'RECONNECTING' : 'CAPTURING', streamId: h.disconnected ? null : 'abcdef12-0000-4000-8000-000000000000',
       collection: { band_state: 'connected', counters: { packets: { eeg: h.eeg, ppg: '0', acc: '0' } } },
     }),
     attach: async () => undefined, detach: async () => undefined, onMeasurement: () => () => undefined, onUploadProgress: () => () => undefined,
@@ -40,7 +40,7 @@ let root: Root;
 const tick = async (ms: number) => { for (let t = 0; t < ms; t += 1000) await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
 
 describe('SDD-347 시작 흐름', () => {
-  beforeEach(() => { vi.useFakeTimers(); h.deviceId = ''; h.eeg = '0'; h.start.mockClear(); h.stop.mockClear(); last = null; root = createRoot(document.createElement('div')); });
+  beforeEach(() => { vi.useFakeTimers(); h.deviceId = ''; h.disconnected = false; h.eeg = '0'; h.start.mockClear(); h.stop.mockClear(); last = null; root = createRoot(document.createElement('div')); });
   afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); });
 
   it('start-before-band: iOS 에서 ID·연결이 없으면 시간이 지나도 start 0회', async () => {
@@ -58,25 +58,23 @@ describe('SDD-347 시작 흐름', () => {
     expect(last?.status).toBe('running');
   });
 
-  it('첫 패킷 없음: 15초 뒤 stop 으로 정리하고 새로 시작, 3회째 수동 재시도 대기(웹 하강 없음)(native_no_first_packet)', async () => {
-    h.deviceId = 'DEV-1'; h.eeg = '0';
+  it('R3 실제 단절 중에는 스트림 ID가 비어도 확정 감시가 측정을 재시작하지 않는다', async () => {
+    h.deviceId = 'DEV-1'; h.disconnected = true;
     await act(async () => { root.render(<Probe {...opts(true)} />); });
-    await tick(16_000);
-    expect(h.stop).toHaveBeenCalled();           // 완전 정리
-    await tick(10_000);                           // 재시작 백오프 3s
-    expect(h.start.mock.calls.length).toBeGreaterThanOrEqual(2);
-    await tick(120_000);                          // 반복 실패 → 수동 재시도 대기
-    expect(last?.diagnostics.code).toBe('native_no_first_packet');
-    expect(last?.manualRetryNeeded).toBe(true);
-    expect(last?.path).toBe('native');
-    const startsAtHalt = h.start.mock.calls.length;
     await tick(60_000);
-    expect(h.start.mock.calls.length).toBe(startsAtHalt); // 자동으로 계속 재시작하지 않음
-    h.eeg = '25';                                          // 사용자가 밴드를 다시 켠 상황
-    await act(async () => { last?.manualRetry(); });
+    expect(h.stop).not.toHaveBeenCalled();
+    h.disconnected = false; h.eeg = '1';
     await tick(5_000);
-    expect(h.start.mock.calls.length).toBe(startsAtHalt + 1);
-    expect(last?.manualRetryNeeded).toBe(false);
+    expect(last?.status).toBe('running');
+    expect(h.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('R3 무수신 90분에도 JS가 측정을 정지하거나 다시 시작하지 않는다', async () => {
+    h.deviceId = 'DEV-1';
+    await act(async () => { root.render(<Probe {...opts(true)} />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(90 * 60_000); });
+    expect(h.stop).not.toHaveBeenCalled();
+    expect(h.start).toHaveBeenCalledTimes(1);
     expect(last?.status).toBe('running');
   });
 });

@@ -47,6 +47,7 @@ import { useHostUi } from './useHostUi';
 import { lowerEntryHand } from '../../../../lib/api/class-flow';
 import { HostSignalToast } from './HostSignalToast';
 import { HostSignalToastPolicy, type SignalToast } from './host-signal-toast';
+import { sensorWarning } from './sensor-warning';
 import './host-player.css';
 
 export interface ContainerRecorder {
@@ -87,6 +88,7 @@ export interface HostLiveContainerProps {
   hostParticipantId: string | null;
   /** 폴링·소켓·밴드 병합이 끝난 라이브 지표 행(호스트 본인 행 포함) */
   rows: readonly SessionLiveMetric[];
+  sensorHealth?: ReadonlyMap<string, SessionLiveMetric['sensor_health']>;
   extras: Readonly<Record<string, HostMetricExtra>>;
   /** 함께한 시간(초) */
   elapsedSec: number;
@@ -426,6 +428,10 @@ export function HostLiveContainer(props: HostLiveContainerProps) {
   };
 
   const errorBanners: HostErrorBannerModel[] = [
+    ...participants.flatMap(({ id, name }) => {
+      const warning = sensorWarning(props.sensorHealth?.get(id));
+      return warning ? [{ key: `sensor-${id}`, message: `${name} · ${warning}`, action: null }] : [];
+    }),
     ...(status.error ? [{
       key: 'error',
       message: status.error,

@@ -119,6 +119,30 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(p.last!.payload["owner_generation"] as? String, "3")
         XCTAssertEqual(p.last!.payload["stream_id"] as? String, "00000014-0000-4000-8000-000000000014")
     }
+    func testPresenceRetainsHealthOnlyForReportingOwner() {
+        driveToReady(); ackLast("{\"ok\":true,\"state\":\"READY\"}")
+        live.setOwner(streamId: sid, generation: 1)
+        func health() -> [String: Any]? {
+            sch.advance(5)
+            return sentEvents().last { $0.name == "live:presence" }?.payload["sensor_health"] as? [String: Any]
+        }
+        XCTAssertNil(health())
+        let outage: [String: Any] = ["seq": 1, "missing": ["acc"], "reason": "partial", "attempts": 2]
+        live.reportSensorHealth(outage, streamId: sid, generation: 1)
+        XCTAssertEqual(health()?["missing"] as? [String], ["acc"])
+        XCTAssertEqual(health()?["seq"] as? Int, 1)
+        let recovered: [String: Any] = ["seq": 2, "missing": [String](), "reason": "recovered", "attempts": 0]
+        live.reportSensorHealth(recovered, streamId: sid, generation: 1)
+        live.reportSensorHealth(outage, streamId: sid, generation: 1)
+        XCTAssertEqual(health()?["reason"] as? String, "recovered")
+        live.setOwner(streamId: sid, generation: 2)
+        live.reportSensorHealth(outage, streamId: sid, generation: 1)
+        XCTAssertNil(health())
+        live.clearOwner()
+        live.reportSensorHealth(outage, streamId: sid, generation: 2)
+        XCTAssertNil(health())
+    }
+
     func testAuthExpiredEventRefreshesTokenAndReauths() throws {
         driveToReady(); ackLast("{\"ok\":true,\"state\":\"READY\"}")
         t.serverSend("42/session-live,[\"live:auth_expired\",{\"refresh\":true}]")
@@ -146,10 +170,23 @@ final class LiveSessionTests: XCTestCase {
     }
     func testReconnectRejoinsWithNewRequestAndResync() throws {
         driveToReady(); ackLast("{\"ok\":true,\"state\":\"READY\"}")
+        live.setOwner(streamId: sid, generation: 1)
+        live.reportSensorHealth(["seq": 1, "missing": ["acc"], "reason": "partial", "attempts": 2], streamId: sid, generation: 1)
         t.serverDrop(); sch.advance(0.6)
+        live.reportSensorHealth(["seq": 2, "missing": [String](), "reason": "recovered", "attempts": 0], streamId: sid, generation: 1)
         t.serverOpen(); t.serverSend("40/session-live,{}")
         XCTAssertEqual(sentEvents().suffix(1).first?.name, "live:hello")
         XCTAssertEqual(live.state, .resyncing)
+        ackLast("{\"ok\":true}")
+        ackLast("{\"ok\":true,\"snapshot_id\":\"restored\",\"epoch\":\"1\"}")
+        t.serverSend("42/session-live,[\"live:sync_complete\",{\"snapshot_id\":\"restored\"}]")
+        ackLast("{\"ok\":true,\"state\":\"READY\"}")
+        sch.advance(5)
+        let frames = sentEvents().filter { $0.name == "live:presence" }
+        XCTAssertEqual((frames.last?.payload["sensor_health"] as? [String: Any])?["seq"] as? Int, 2)
+        t.serverSend("42/session-live,[\"live:terminal\",{}]")
+        sch.advance(15)
+        XCTAssertEqual(sentEvents().filter { $0.name == "live:presence" }.count, frames.count)
     }
     func testResyncRequiredTriggersNewJoin() throws {
         driveToReady(); ackLast("{\"ok\":true,\"state\":\"READY\"}")

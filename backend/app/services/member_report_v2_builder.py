@@ -30,7 +30,7 @@ from app.schemas.member_report_v2 import (
 )
 from app.services import member_report_v2_core as core
 from app.services import member_report_v2_wording as W
-from app.services.member_report_metrics import Minutes, PersonMinutes
+from app.services.member_report_metrics import Minutes, PersonMinutes, motion_measurement_note
 
 logger = logging.getLogger(__name__)
 
@@ -383,6 +383,9 @@ def assemble_member_report_v2(inp: ReportInputs) -> dict:
         "note": (W.SETTLE_NOTE if worn and not short else (W.SETTLE_NOTE.split(" 수업 전후")[0] + " " + W.SHORT_NOTE)
                  if short else None),
     }
+
+    if worn:
+        hero["note"] = motion_measurement_note(hero["note"], person.get("motion", {}), SETTLE_MINUTES, n - 1)
 
     # 종합 의견
     cross = (core.calm_cross_minutes(person.get("heart_rate", {}), person.get("relaxation", {}), n)

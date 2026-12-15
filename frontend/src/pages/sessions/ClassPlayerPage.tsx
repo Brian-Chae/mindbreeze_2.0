@@ -290,6 +290,9 @@ export default function ClassPlayerPage() {
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+  const [sensorHealth, setSensorHealth] = useState<ReadonlyMap<string, SessionLiveMetric['sensor_health']>>(new Map());
+  const pollSequence = useRef(0);
+  const appliedPoll = useRef(0);
   const [metrics, setMetrics] = useState<SessionLiveMetric[]>([]);
   /** SDD-208: 라이브 지표 폴링이 실패 중인가 — 새 진행 화면이 "연결이 끊겼어요" 판정에 쓴다 */
   const [metricsPollFailing, setMetricsPollFailing] = useState(false);
@@ -697,6 +700,7 @@ export default function ClassPlayerPage() {
 
   useEffect(() => {
     // 같은 페이지 인스턴스의 회차 전환에서 이전 EEG·체크인 캐시는 재사용하지 않는다.
+    setSensorHealth(new Map());
     setMetrics([]);
     setMetricsPollFailing(false);
     setError(null);
@@ -743,13 +747,21 @@ export default function ClassPlayerPage() {
 
   const refreshMetrics = useCallback(async (): Promise<void> => {
     if (!id) return;
+    const sequence = ++pollSequence.current;
     try {
       const res = await getSessionLiveMetrics(id);
       if (!isCurrentRoute(id)) return;
-      setMetrics(scoreServerRows(res.metrics ?? res.participants ?? []));
+      if (sequence < appliedPoll.current) return;
+      appliedPoll.current = sequence;
+      const rows = res.metrics ?? res.participants ?? [];
+      setSensorHealth(new Map(rows.map(row => [row.participant_id, row.sensor_health])));
+      setMetrics(scoreServerRows(rows));
       setMetricsPollFailing(false);
     } catch {
       if (!isCurrentRoute(id)) return;
+      if (sequence < appliedPoll.current) return;
+      appliedPoll.current = sequence;
+      setSensorHealth(new Map());
       setMetricsPollFailing(true);
       // FE-PERF-002: sessionRef 에서 최신 세션을 읽어 setMetrics 를 직접 호출한다.
       const current = sessionRef.current;
@@ -771,7 +783,8 @@ export default function ClassPlayerPage() {
   // SDD-021: 폴링은 항상 유지(안전망) — WS 실시간은 트리거로 즉시 갱신
   useEffect(() => {
     if (!id || !session) return undefined;
-    if (v2Flag) {
+    if (participation.revoked) return undefined;
+    if (v2Flag && !(isHost && session.status === 'in_progress')) {
       if (!v2Ready) void refreshMetrics(); // v2 지표는 LiveState 가 출처 — READY 에서는 REST 지표 폴링 0
       return undefined;
     }
@@ -781,7 +794,7 @@ export default function ClassPlayerPage() {
     }, LIVE_METRICS_POLL_MS);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- session 은 폴링마다 새 객체로 setSession 되므로 deps 에 넣으면 effect 가 매 폴링 재실행된다. session?.status 로 상태 변화만 감지한다.
-  }, [id, session?.status, refreshMetrics, v2Flag, v2Ready]);
+  }, [id, session?.status, refreshMetrics, v2Flag, v2Ready, isHost, participation.revoked]);
 
   /**
    * SDD-246 T06: 전이(open/start/end/cancel)는 v2 READY 에서 live:command 로 보낸다.
@@ -1472,6 +1485,7 @@ export default function ClassPlayerPage() {
           hostUserId={currentUserId}
           hostParticipantId={hostParticipantId}
           rows={displayMetrics}
+          sensorHealth={sensorHealth}
           extras={hostExtras}
           elapsedSec={classElapsedSec}
           checkins={sessionCheckins}

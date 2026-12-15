@@ -160,6 +160,10 @@ public enum ManagerBootstrapPolicy {
 public enum BandLinkState: String { case idle, scanning, connecting, discovering, subscribed, reconnecting, blocked }
 
 public protocol BandLinkDelegate: AnyObject {
+    var bandRecoveryScope: String? { get }
+    var bandRecoverySession: String? { get }
+    func bandLink(didUpdate health: SensorHealth, scope: String)
+    func bandLinkHasValidSample(_ sensor: BandSensor) -> Bool
     func bandLink(didReceive sensor: BandSensor, data: Data, monotonicUs: UInt64)
     func bandLink(didChange state: BandLinkState, reason: String?)
     func bandLink(didReadBattery pct: Int)
@@ -167,7 +171,32 @@ public protocol BandLinkDelegate: AnyObject {
     /// SDD-347 N4: BLE 단계 도달(BleStage 이름)
     func bandLink(didReach stage: String)
 }
-public extension BandLinkDelegate { func bandLink(didReach stage: String) {} }
+public extension BandLinkDelegate {
+    var bandRecoveryScope: String? { nil }
+    var bandRecoverySession: String? { nil }
+    func bandLink(didUpdate health: SensorHealth, scope: String) {}
+    func bandLinkHasValidSample(_ sensor: BandSensor) -> Bool { false }
+    func bandLink(didReach stage: String) {}
+}
+
+/// 재연결 때 같은 CBPeripheral을 재사용해도 이전 delegate로 전달된 이벤트를 격리한다.
+private final class PeripheralCallbacks: NSObject, CBPeripheralDelegate {
+    weak var link: BandLink?
+    init(_ link: BandLink) { self.link = link }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        link?.peripheral(p, didDiscoverServices: error)
+    }
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        link?.peripheral(p, didDiscoverCharacteristicsFor: service, error: error)
+    }
+    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        link?.peripheral(p, didUpdateNotificationStateFor: c, error: error)
+    }
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        link?.peripheral(p, didUpdateValueFor: c, error: error)
+    }
+}
 
 /// CoreBluetooth 전용 serial queue + restoration identifier. 모든 delegate 콜백은 `queue` 위에서 호출된다.
 /// BLE notify 콜백은 시각 기록 후 곧바로 delegate 로 넘기고, journal/DSP 는 delegate(Manager)가 같은 queue 에서 짧게 처리한다.
@@ -180,8 +209,10 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     public private(set) var restoredByOS = false
 
     private var central: CBCentralManager!
+    private var callbacks: PeripheralCallbacks?
     private var peripheral: CBPeripheral?
     private var expected: UUID?
+    private var acceptsRestoration = true
     private var wantConnected = false
     private var backoff = ReconnectBackoff()
     private var scheduler: Scheduler
@@ -190,6 +221,17 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     // SDD-347 N2: 연결 뒤 서비스 발견·notify 구독이 멈추지 않게 하는 제한(JS 와 같은 값: GATT 작업 5초, 발견은 여유 10초)
     public static let discoverTimeout: TimeInterval = 10
     public static let notifyTimeout: TimeInterval = 5
+    private var recovery = SensorRecovery()
+    private var recoveryTimer: Cancellable?
+    private var recoveryScope: String?
+    private struct Incident: Equatable {
+        let session: String
+        let participant: String
+        let band: UUID
+    }
+    private var incident: Incident?
+    private var callbackEpoch = UUID()
+    private var initialNotify: CBCharacteristic?
     private var stageTimeout: Cancellable?
     private lazy var scanRecheck = ScanRecheck(scheduler: scheduler)
     // SDD-293: 보류 모드 — 연결·서비스/특성 발견까지만 하고 notify 구독은 하지 않는다(connect 가 오면 재연결 없이 구독).
@@ -206,11 +248,87 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
         Self.log.info("BandBLE 생성 id=\(UInt(bitPattern: ObjectIdentifier(self).hashValue) % 100000, privacy: .public) restoreId=\(Self.restoreIdentifier, privacy: .public)")
     }
 
-    private func set(_ s: BandLinkState, _ reason: String? = nil) { state = s; delegate?.bandLink(didChange: s, reason: reason) }
+    private func set(_ s: BandLinkState, _ reason: String? = nil) {
+        if s != .subscribed {
+            callbackEpoch = UUID()
+            initialNotify = nil
+            recovery.stop()
+            recoveryTimer?.cancel()
+            recoveryTimer = nil
+        }
+        if s != .subscribed && s != .discovering {
+            callbacks?.link = nil
+            callbacks = nil
+        }
+        state = s
+        delegate?.bandLink(didChange: s, reason: reason)
+    }
+
+    private func installCallbacks(_ p: CBPeripheral) {
+        callbacks?.link = nil
+        let fresh = PeripheralCallbacks(self)
+        callbacks = fresh
+        p.delegate = fresh
+    }
+
+    private func current(_ p: CBPeripheral) -> Bool {
+        wantConnected && peripheral === p && expected == p.identifier
+    }
+
+    private func watch(_ p: CBPeripheral, generation: UInt64) {
+        let epoch = callbackEpoch
+        recoveryTimer = scheduler.schedule(after: 1) { [weak self, weak p] in
+            guard let self, let p, self.current(p), !self.holding, self.state == .subscribed,
+                  self.callbackEpoch == epoch, self.recovery.generation == generation else { return }
+            guard let scope = self.delegate?.bandRecoveryScope else {
+                self.watch(p, generation: generation)
+                return
+            }
+            if scope != self.recoveryScope {
+                self.adoptScope(scope)
+                self.watch(p, generation: self.recovery.start(at: self.nowSec()))
+                return
+            }
+            let now = self.nowSec()
+            let due = self.recovery.due(at: now, generation: generation)
+            for sensor in due where self.delegate?.bandRecoveryScope == scope {
+                guard let c = self.discoveredChars(p).first(where: { BandUUIDs.sensor(for: $0.uuid) == sensor }) else { continue }
+                p.setNotifyValue(true, for: c)
+            }
+            self.publishHealth(scope)
+            if self.recovery.shouldReconnect(at: now), self.delegate?.bandRecoveryScope == scope {
+                self.central.cancelPeripheralConnection(p)
+                self.scheduleRetry("sensor_offline")
+                return
+            }
+            self.watch(p, generation: generation)
+        }
+    }
+
+    private func publishHealth(_ scope: String) {
+        if let health = recovery.health {
+            delegate?.bandLink(didUpdate: health, scope: scope)
+        }
+    }
+
+    private func adoptScope(_ scope: String) {
+        let fields = scope.split(separator: "/")
+        guard fields.count == 4, let band = expected else { return }
+        let next = Incident(session: String(fields[0]), participant: String(fields[1]), band: band)
+        recovery = SensorRecovery(reconnects: incident == next ? recovery.reconnects : 0)
+        incident = next
+        recoveryScope = scope
+    }
+
+    private var resumingIncident: Bool {
+        guard let incident else { return false }
+        return recovery.reconnects > 0 && incident.band == expected && incident.session == delegate?.bandRecoverySession
+    }
 
     /// 보류 연결: JS 가 쥔 링크를 먼저 집어 연결·발견까지 마친다. 이후 JS 가 자기 연결을 놓아도 시스템 링크는 유지된다.
     public func hold(expectedPeripheral: UUID?) {
         queue.async { [self] in
+            acceptsRestoration = false
             if holding && holdReady { onHoldReady?(); return }
             expected = expectedPeripheral ?? expected; wantConnected = true; holding = true; holdReady = false; backoff.reset()
             attempt()
@@ -219,6 +337,10 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
 
     public func connect(expectedPeripheral: UUID?) {
         queue.async { [self] in
+            acceptsRestoration = false
+            if wantConnected, !holding, expectedPeripheral == expected,
+               ([.subscribed, .discovering, .connecting, .scanning, .reconnecting].contains(state)
+                || (state == .blocked && recoveryScope != nil)) { return }
             if let p = peripheral {
                 switch HoldReuse.decide(holding: holding, holdReady: holdReady, peripheralConnected: p.state == .connected, expected: expectedPeripheral, held: p.identifier) {
                 case .reuse:
@@ -231,16 +353,19 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
             }
             holding = false; holdReady = false
             expected = expectedPeripheral; wantConnected = true; backoff.reset()
-            attempt()
+            if resumingIncident { retryCurrentOwner() } else { attempt() }
         }
     }
     public func disconnect() {
         queue.async { [self] in
             holding = false; holdReady = false
-            wantConnected = false; retry?.cancel(); retry = nil; scanRecheck.cancel(); stageTimeout?.cancel(); stageTimeout = nil
+            acceptsRestoration = false
+            wantConnected = false; retryAttemptTimeout?.cancel(); retryAttemptTimeout = nil; retry?.cancel(); retry = nil; scanRecheck.cancel(); stageTimeout?.cancel(); stageTimeout = nil
             if central.isScanning { central.stopScan() }
             // peripheral 이 nil 이거나 인계/복원으로 반영되지 않았어도 연결된 밴드를 찾아 끊는다(SDD-298).
-            let connected = central.state == .poweredOn ? central.retrieveConnectedPeripherals(withServices: [BandUUIDs.eegService]) : []
+            let connected = central.state == .poweredOn
+                ? central.retrieveConnectedPeripherals(withServices: [BandUUIDs.eegService]).filter { $0.identifier == expected }
+                : []
             let ids = BandReleasePlan.targets(current: peripheral?.identifier, connected: connected.map { $0.identifier })
             var cancelled = 0
             for id in ids {
@@ -250,6 +375,7 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
             }
             Self.log.info("밴드 해제 요청 targets=\(ids.count, privacy: .public) cancelled=\(cancelled, privacy: .public) hadPeripheral=\(self.peripheral != nil, privacy: .public)")
             peripheral = nil
+            recoveryScope = nil
             set(.idle)
         }
     }
@@ -273,13 +399,24 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
            let p = known ?? connected.first(where: { $0.identifier == pick }) {
             scanRecheck.cancel()
             if central.isScanning { central.stopScan() }
-            peripheral = p; p.delegate = self
+            peripheral = p
             set(.connecting)
             central.connect(p, options: nil)       // 타임아웃 없는 pending connect — 빠른 창 동안은 아래 10초 제한으로 끊고 다시 시도한다
             armAttemptTimeout(p)
         } else {
             set(.scanning); delegate?.bandLink(didReach: BleStage.scan)
             central.scanForPeripherals(withServices: [BandUUIDs.eegService], options: nil)
+            if let scope = recoveryScope {
+                let generation = recovery.generation
+                retryAttemptTimeout?.cancel()
+                retryAttemptTimeout = scheduler.schedule(after: ReconnectBackoff.attemptTimeout) { [weak self] in
+                    guard let self, self.wantConnected, self.state == .scanning,
+                          self.recovery.generation == generation, self.delegate?.bandRecoveryScope == scope else { return }
+                    self.central.stopScan()
+                    self.scheduleRetry("scan_timeout")
+                }
+                return
+            }
             // 연결된 밴드는 광고하지 않아 스캔에 안 보인다 — 스캔이 계속되는 동안 5초마다 연결 목록을 다시 확인한다
             scanRecheck.start { [weak self] in
                 guard let self, self.wantConnected, self.state == .scanning else { return }
@@ -290,6 +427,7 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
 
     private func scheduleRetry(_ reason: String) {
         guard wantConnected else { return }
+        guard central.state == .poweredOn else { return }
         scanRecheck.cancel(); stageTimeout?.cancel(); stageTimeout = nil
         holdReady = false
         set(.reconnecting, reason)
@@ -298,7 +436,31 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
         if !backoff.windowOpen { backoff.startWindow(now: now) }
         backoff.noteFailure()
         retryAttemptTimeout?.cancel(); retryAttemptTimeout = nil
-        retry = scheduler.schedule(after: backoff.next(now: now)) { [weak self] in self?.attempt() }
+        let generation = recovery.generation
+        let scope = delegate?.bandRecoveryScope
+        let epoch = callbackEpoch
+        retry = scheduler.schedule(after: backoff.next(now: now)) { [weak self] in
+            guard let self, self.recovery.generation == generation, self.state == .reconnecting,
+                  self.callbackEpoch == epoch, self.delegate?.bandRecoveryScope == scope else { return }
+            self.retryCurrentOwner()
+        }
+    }
+
+    private func retryCurrentOwner() {
+        guard wantConnected, central.state == .poweredOn else { return }
+        if let scope = delegate?.bandRecoveryScope, !holding {
+            if recoveryScope != scope {
+                adoptScope(scope)
+            }
+            let allowed = recovery.reserveReconnect()
+            publishHealth(scope)
+            guard allowed else { set(.blocked, "sensor_inspection"); return }
+        } else if recoveryScope != nil && !holding {
+            return
+        } else if resumingIncident && !holding {
+            guard recovery.reserveReconnect() else { set(.blocked, "sensor_inspection"); return }
+        }
+        attempt()
     }
 
     private func nowSec() -> TimeInterval { scheduler.nowSeconds }
@@ -306,7 +468,9 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     /// SDD-331: '다시 연결'/'깨웠어요' — 빠른 재시도 창을 다시 열고 지금 바로 새로 연결한다(수집 중 재연결 버튼용).
     public func restartFastWindow() {
         queue.async { [self] in
-            guard wantConnected else { return }
+            guard wantConnected, !resumingIncident, state != .subscribed, state != .discovering,
+                  state != .connecting, state != .scanning, recoveryScope == nil,
+                  delegate?.bandRecoveryScope == nil else { return }
             retry?.cancel(); retry = nil
             retryAttemptTimeout?.cancel(); retryAttemptTimeout = nil
             if let p = peripheral { central.cancelPeripheralConnection(p) }
@@ -319,8 +483,9 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     private func armAttemptTimeout(_ p: CBPeripheral) {
         retryAttemptTimeout?.cancel()
         guard backoff.isFast(now: nowSec()) else { retryAttemptTimeout = nil; return }
+        let generation = recovery.generation
         retryAttemptTimeout = scheduler.schedule(after: ReconnectBackoff.attemptTimeout) { [weak self] in
-            guard let self, self.wantConnected, self.state == .connecting else { return }
+            guard let self, self.current(p), self.recovery.generation == generation, self.state == .connecting else { return }
             self.central.cancelPeripheralConnection(p)
             self.scheduleRetry("attempt_timeout")
         }
@@ -331,14 +496,21 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     public func centralManagerDidUpdateState(_ c: CBCentralManager) {
         Self.log.info("central state=\(c.state.rawValue, privacy: .public) id=\(UInt(bitPattern: ObjectIdentifier(self).hashValue) % 100000, privacy: .public)")
         switch c.state {
-        case .poweredOn: if wantConnected { attempt() }
+        case .poweredOn:
+            if wantConnected, [.idle, .blocked, .reconnecting].contains(state) {
+                retry?.cancel()
+                retryCurrentOwner()
+            }
         case .unauthorized, .unsupported: set(.blocked, "bluetooth_\(c.state == .unauthorized ? "unauthorized" : "unsupported")")
+        case .resetting: if wantConnected { set(.reconnecting, "bluetooth_resetting") }
         case .poweredOff: if wantConnected { set(.reconnecting, "bluetooth_off") }
         default: break
         }
     }
 
     public func centralManager(_ c: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard acceptsRestoration else { return }
+        acceptsRestoration = false
         restoredByOS = true
         let ps = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? []
         let snapshot = ps.map { p in
@@ -349,39 +521,58 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
         let plan = RestorationPlan.make(restored: snapshot, expectedPeripheral: expected)
         guard let p = ps.first(where: { $0.identifier == expected }) else { return }
         wantConnected = true
-        peripheral = p; p.delegate = self
+        peripheral = p
         switch plan.action {
         case .adopt:
+            installCallbacks(p)
             set(.discovering)
-            if (p.services ?? []).isEmpty { p.discoverServices(BandUUIDs.services) }
-            else { subscribe(p) }
+            let cached = discoveredChars(p).map { $0.uuid }
+            if BandUUIDs.notifyChars.allSatisfy(cached.contains) {
+                subscribe(p)
+            } else {
+                p.discoverServices(BandUUIDs.services)
+                armStageTimeout(p, after: Self.discoverTimeout, stage: BleStage.discoverTimeout, reason: "discover_timeout")
+            }
         case .reconnect: set(.connecting); c.connect(p, options: nil)
         case .none: break
         }
     }
 
     public func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
-        guard let id = expected, p.identifier == id else { return }   // SDD-347 N3: ID 없는 발견은 무시
-        scanRecheck.cancel(); c.stopScan(); peripheral = p; p.delegate = self; set(.connecting); c.connect(p, options: nil)
+        guard wantConnected, state == .scanning, let id = expected, p.identifier == id else { return }   // SDD-347 N3: ID 없는 발견은 무시
+        scanRecheck.cancel(); c.stopScan(); peripheral = p; set(.connecting); c.connect(p, options: nil)
         armAttemptTimeout(p)
     }
     public func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        guard current(p), state == .connecting else { return }
         retryAttemptTimeout?.cancel(); retryAttemptTimeout = nil
+        installCallbacks(p)
         backoff.reset(); expected = p.identifier; delegate?.bandLink(didSelect: p.identifier)
         delegate?.bandLink(didReach: BleStage.connected)
         set(.discovering); p.discoverServices(BandUUIDs.services)
         armStageTimeout(p, after: Self.discoverTimeout, stage: BleStage.discoverTimeout, reason: "discover_timeout")
     }
-    public func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { scheduleRetry("connect_failed") }
-    public func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) { scheduleRetry("ble_disconnect") }
+    public func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { if current(p), state == .connecting { scheduleRetry("connect_failed") } }
+    public func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        if current(p), p.state == .disconnected, [.connecting, .subscribed, .discovering].contains(state) {
+            scheduleRetry("ble_disconnect")
+        }
+    }
 
     // MARK: CBPeripheralDelegate
 
     public func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard current(p), state == .discovering else { return }
         guard error == nil else { failStage(p, stage: BleStage.discoverFailed, reason: "discover_failed"); return }
         for s in p.services ?? [] { p.discoverCharacteristics(nil, for: s) }
     }
     public func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        guard current(p), p.services?.contains(where: { $0 === s }) == true else { return }
+        if state == .subscribed, s.uuid == BandUUIDs.batteryService, error == nil,
+           let battery = s.characteristics?.first(where: { $0.uuid == BandUUIDs.batteryChar }) {
+            p.readValue(for: battery)
+        }
+        guard state == .discovering else { return }
         // SDD-347 N2: 이전엔 오류면 return 만 해서 재시도 없이 멈췄다 → 연결을 끊고 재시도 경로로 보낸다.
         guard error == nil else { failStage(p, stage: BleStage.discoverFailed, reason: "discover_failed"); return }
         subscribe(p)
@@ -399,9 +590,10 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     /// 연결 뒤 단계(발견·구독)가 제한 시간 안에 끝나지 않으면 실패로 본다. 같은 단계 안에서만 유효(상태가 바뀌었으면 무시).
     private func armStageTimeout(_ p: CBPeripheral, after: TimeInterval, stage: String, reason: String) {
         stageTimeout?.cancel()
+        let generation = recovery.generation
         let expectedState = state
         stageTimeout = scheduler.schedule(after: after) { [weak self] in
-            guard let self, self.wantConnected, self.state == expectedState, self.state != .subscribed else { return }
+            guard let self, self.current(p), self.recovery.generation == generation, self.state == expectedState, self.state != .subscribed else { return }
             self.failStage(p, stage: stage, reason: reason)
         }
     }
@@ -415,35 +607,59 @@ public final class BandLink: NSObject, CBCentralManagerDelegate, CBPeripheralDel
             }
             return
         }
-        for c in chars where BandUUIDs.notifyChars.contains(c.uuid) && !c.isNotifying { p.setNotifyValue(true, for: c) }
         for c in chars where c.uuid == BandUUIDs.batteryChar { p.readValue(for: c) }
         // SDD-347 N2: 발견만으로 '구독됨' 이라고 선언하지 않는다. 세 notify 가 실제로 켜질 때까지 기다리고 제한 시간을 둔다.
         if case .waitingDiscovery = NotifyProgress.evaluate(discovered: chars.map { $0.uuid }, notifying: chars.filter { $0.isNotifying }.map { $0.uuid }) { return }
         delegate?.bandLink(didReach: BleStage.discovered)
+        guard initialNotify == nil else { return }
         stageTimeout?.cancel(); stageTimeout = nil
         completeSubscribeIfReady(p)
     }
     private func completeSubscribeIfReady(_ p: CBPeripheral) {
+        guard initialNotify == nil else { return }
         let chars = discoveredChars(p)
         switch NotifyProgress.evaluate(discovered: chars.map { $0.uuid }, notifying: chars.filter { $0.isNotifying }.map { $0.uuid }) {
         case .ready:
             stageTimeout?.cancel(); stageTimeout = nil
-            if state != .subscribed { delegate?.bandLink(didReach: BleStage.notifyOK); set(.subscribed) }
-        case .waitingNotify:
+            if state != .subscribed {
+                delegate?.bandLink(didReach: BleStage.notifyOK)
+                set(.subscribed)
+                let generation = recovery.start(at: nowSec())
+                watch(p, generation: generation)
+            }
+        case .waitingNotify(let missing):
+            if let characteristic = chars.first(where: { missing.contains($0.uuid) }) {
+                initialNotify = characteristic
+                p.setNotifyValue(true, for: characteristic)
+            }
             if stageTimeout == nil { armStageTimeout(p, after: Self.notifyTimeout, stage: BleStage.notifyTimeout, reason: "notify_timeout") }
         case .waitingDiscovery: break
         }
     }
     /// SDD-347 N2: notify 구독 결과. 오류면 즉시 실패 처리(이전엔 미구현이라 조용히 묻혔다).
     public func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
-        guard BandUUIDs.notifyChars.contains(c.uuid), !holding else { return }
+        guard current(p), !holding, let sensor = BandUUIDs.sensor(for: c.uuid),
+              discoveredChars(p).contains(where: { $0 === c }) else { return }
+        if state == .subscribed {
+            recovery.writeCompleted(sensor)
+            return
+        }
+        guard state == .discovering, initialNotify === c else { return }
+        initialNotify = nil
         if error != nil { failStage(p, stage: BleStage.notifyFailed, reason: "notify_failed"); return }
         completeSubscribeIfReady(p)
     }
     public func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         let t = MonotonicClock.nowUs()                       // 가장 먼저 도착 시각 기록
-        guard error == nil, let d = c.value else { return }
+        guard current(p), !holding, state == .discovering || state == .subscribed,
+              error == nil, let d = c.value, !d.isEmpty,
+              discoveredChars(p).contains(where: { $0 === c }) else { return }
         if c.uuid == BandUUIDs.batteryChar, let b = d.first { delegate?.bandLink(didReadBattery: Int(b)); return }
-        if let s = BandUUIDs.sensor(for: c.uuid) { delegate?.bandLink(didReceive: s, data: d, monotonicUs: t) }
+        if let s = BandUUIDs.sensor(for: c.uuid) {
+            let arrival = nowSec()
+            delegate?.bandLink(didReceive: s, data: d, monotonicUs: t)
+            recovery.receive(s, at: arrival, generation: recovery.generation,
+                             valid: delegate?.bandLinkHasValidSample(s) == true)
+        }
     }
 }

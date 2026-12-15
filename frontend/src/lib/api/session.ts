@@ -154,7 +154,15 @@ export interface ReportEmailResponse {
 export type DeviceStatus = 'ok' | 'lead_off' | 'disconnected' | 'unsupported' | 'unknown';
 export type UploadStatus = 'idle' | 'streaming' | 'delayed' | 'failed' | 'completed' | null;
 
+export interface SensorHealth {
+  seq: number;
+  missing: ('eeg' | 'ppg' | 'acc')[];
+  reason: 'partial' | 'offline' | 'recovered';
+  attempts: number;
+}
+
 export interface SessionLiveMetric extends Partial<ParticipationRow> {
+  sensor_health?: SensorHealth | null;
   participant_id: string;
   user_id?: string | null;
   display_name: string;

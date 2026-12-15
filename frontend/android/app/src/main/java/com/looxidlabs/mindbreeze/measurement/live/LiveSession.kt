@@ -1,6 +1,7 @@
 package com.looxidlabs.mindbreeze.measurement.live
 
 import org.json.JSONArray
+import com.looxidlabs.mindbreeze.measurement.SensorHealth
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
@@ -67,6 +68,9 @@ class LiveSession(
     @Volatile var onStreamEnded: ((String, String?) -> Unit)? = null
     /** capture.start 로 stream 이 확정돼 귀속 전 창이 귀속됐다 → FeatureUploader 를 바로 한 번 돌린다. */
     @Volatile var onStreamBound: (() -> Unit)? = null
+    @Volatile internal var sensorHealthProvider: (() -> SensorHealth?)? = null
+    private var discardedSensorSeq = 0L
+    private var sensorOwner: Pair<String, String>? = null
 
     /** 브리지로 전달할 서버 이벤트·명령 ACK(최종). 브리지 쪽이 소비한다. */
     val events = LinkedBlockingQueue<JSONObject>()
@@ -125,6 +129,7 @@ class LiveSession(
     }
 
     fun stop() {
+        sensorHealthProvider = null
         cancelAll()
         transport.disconnect()
         setState(LiveState.IDLE)
@@ -417,18 +422,24 @@ class LiveSession(
 
     /** capture.start/renew ACK result 채택(T05b). 형식이 틀리면(u64 문자열 아님) 채택하지 않는다. */
     private fun adoptCaptureResult(kind: String, r: JSONObject) {
+        if (terminalLike() || streamEnded != null) return
         val sid = r.optString("stream_id").ifEmpty { return }
         if (r.has("generation") && parseU64Strict(r.opt("generation")) == null) return
         val gen = parseU64Strict(r.opt("owner_generation") ?: r.opt("generation")) ?: return
+        ownerGeneration?.let { current ->
+            if (java.lang.Long.compareUnsigned(java.lang.Long.parseUnsignedLong(gen), java.lang.Long.parseUnsignedLong(current)) < 0) return
+        }
         if (kind == "capture.renew" && sid != streamId) return
         if (kind == "capture.start") {
             val pid = r.optString("participant_id").ifEmpty { return }
-            val cur = ownerGeneration
-            if (streamId != null && streamId != sid && cur != null &&
-                java.lang.Long.compareUnsigned(java.lang.Long.parseUnsignedLong(gen), java.lang.Long.parseUnsignedLong(cur)) < 0) return
             if (streamId != sid) { anchorId = UUID.randomUUID().toString(); clockUncertaintyMs = 300_000.0; lastDeviceSeq = 0; deviceStoppedFor = null; stopClockRetry(); clockSynced = false; clockRetryIndex = 0 }
             streamId = sid; participantId = pid; streamEnded = null
         }
+        val owner = sid to gen
+        if (sensorOwner != null && sensorOwner != owner) {
+            discardedSensorSeq = sensorHealthProvider?.invoke()?.seq ?: 0L
+        }
+        sensorOwner = owner
         ownerGeneration = gen
         r.optJSONObject("lease")?.let { l -> if (l.has("expires_at_ms")) leaseExpiresAtMs = l.optLong("expires_at_ms") }
         if (kind == "capture.start") currentTag()?.let { outbox.bindUntagged(it); onStreamBound?.invoke() } // stream 이 생기기 전에 쌓인 창을 귀속 → REST 가 보낼 수 있다
@@ -480,6 +491,13 @@ class LiveSession(
         val m = JSONObject().put("protocol_version", 2).put("schema_version", 1).put("session_id", cfg.sessionId)
             .put("instance_id", cfg.instanceId).put("lease_generation", connGen.toString()).put("visibility", visibility)
         streamId?.let { m.put("stream_id", it) }; ownerGeneration?.let { m.put("owner_generation", it) }
+        if (state == LiveState.READY && streamEnded == null && streamId != null &&
+            ownerGeneration != null && sensorOwner == (streamId to ownerGeneration)) {
+            sensorHealthProvider?.invoke()?.takeIf { it.seq > discardedSensorSeq }?.let { h ->
+                m.put("sensor_health", JSONObject().put("seq", h.seq).put("reason", h.reason)
+                    .put("attempts", h.attempts).put("missing", JSONArray(h.missing.map { it.name.lowercase() })))
+            }
+        }
         transport.emit("live:presence", m, null)
     }
 

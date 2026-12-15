@@ -69,6 +69,7 @@ from app.services.member_report_metrics import (
     compute_change,
     is_valid_person,
     valid_minutes,
+    motion_measurement_note,
     pick_stable_window,
     person_minutes_from_windows,
     segment_values,
@@ -815,7 +816,9 @@ def build_member_report(
                               else "이 구간의 움직임 오염 표시는 없었어요. ")
                            + "움직임 기준을 통과해도 맥박 검출 정확도와 신호의 안정성이 모두 보장되지는 않아요.")
         if win is not None else "이번 수업에서는 안정된 5분을 고를 만큼 움직임·심박 신호가 충분하지 않았어요.",
-        footer_note="심박·이완도·움직임은 서비스 1분 지표예요. 이완도에는 임상 표준 척도를 적용하지 않아요.")
+        footer_note=motion_measurement_note(
+            "심박·이완도·움직임은 서비스 1분 지표예요. 이완도에는 임상 표준 척도를 적용하지 않아요.",
+            person.get("motion", {}), first, last))
     parts = _empty_wording_parts(meta, _hero(meta, pairs, stable), journey, stable, metrics, band_status)
     return _finish(_apply_wording(_dump(parts)))
 
@@ -841,7 +844,9 @@ def _build_short_report(db, roster: _Roster, person: PersonMinutes, segments: li
              "오르내렸는지 보여 줘요.",
         chart_keys=[k for k in ("motion", "heart_rate", "relaxation") if k in ok_keys],  # type: ignore[misc]
         stable_basis_note="측정 시간이 짧아 안정된 5분은 고르지 않았어요.",
-        footer_note="심박·이완도·움직임은 서비스 1분 지표예요. 이완도에는 임상 표준 척도를 적용하지 않아요.")
+        footer_note=motion_measurement_note(
+            "심박·이완도·움직임은 서비스 1분 지표예요. 이완도에는 임상 표준 척도를 적용하지 않아요.",
+            person.get("motion", {}), first, first + span - 1))
     parts = _empty_wording_parts(meta, _hero(meta, [], None), journey, None, metrics, "worn")
     return _finish(_apply_wording(_dump(parts)))
 

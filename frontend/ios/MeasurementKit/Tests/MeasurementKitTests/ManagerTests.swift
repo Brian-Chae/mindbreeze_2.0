@@ -23,6 +23,8 @@ final class FakeLive: LiveControlling {
     func dispatch(command: [String: Any]) { dispatched.append(command) }
     func setOwner(streamId: String, generation: UInt64) { owner = (streamId, generation) }
     func clearOwner() { owner = nil }
+    var sensorHealth: [[String: Any]] = []
+    func reportSensorHealth(_ health: [String: Any], streamId: String, generation: UInt64) { sensorHealth.append(health) }
     func setVisibility(_ v: Visibility) { vis = v }
     var outbox: MetricOutbox?
     func attach(outbox: MetricOutbox) { self.outbox = outbox }
@@ -68,6 +70,29 @@ final class ManagerTests: XCTestCase {
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: dir) }
     func start(_ r: String? = nil) throws -> [String: Any] { try m.startSubscribed(sessionId: sid, credentialHandle: handle, configHash: cfgHash, requestId: r ?? req) }
+
+    func testBandRecoveryScopeRequiresActiveCaptureAndConsent() throws {
+        own.nativeEnabled = true
+        XCTAssertNil(m.bandRecoveryScope)
+        _ = try start()
+        XCTAssertNil(m.bandRecoveryScope)
+        live.ackCaptureStart()
+        let scope = try XCTUnwrap(m.bandRecoveryScope)
+        XCTAssertEqual(scope, "\(sid)/\(FakeLive.pid)/\(FakeLive.stream)/3")
+        let issue = SensorHealth(seq: 1, missing: ["acc"], reason: "partial", attempts: 2)
+        m.bandLink(didUpdate: issue, scope: scope + "/previous")
+        XCTAssertTrue(live.sensorHealth.isEmpty)
+        m.bandLink(didUpdate: issue, scope: scope)
+        XCTAssertEqual(live.sensorHealth.count, 1)
+        m.liveStateChanged(.revoked)
+        XCTAssertNil(m.bandRecoveryScope)
+        XCTAssertNil(live.owner)
+        m.bandLink(didUpdate: issue, scope: scope)
+        XCTAssertEqual(live.sensorHealth.count, 1)
+        let restarted = MeasurementManager(root: dir, band: band, ownership: own, makeLive: { _ in FakeLive() },
+                                           makeEngine: { d, ctx, _ in try MeasurementEngine(dir: d, configJSON: CoreBridgeTests.cfg, context: ctx, journalSync: .none) })
+        XCTAssertFalse(restarted.recoverOnLaunch())
+    }
 
     func testFeatureFlagOffRejectsStartAndTouchesNoBle() {
         XCTAssertThrowsError(try start()) { XCTAssertEqual($0 as? ManagerError, .nativeDisabled) }
@@ -152,6 +177,32 @@ final class ManagerTests: XCTestCase {
         live.onEvent?(["domain": "device", "kind": "device.changed", "payload": ["stream_id": "00000099-0000-4000-8000-000000000099", "generation": "4", "status": "active"]])
         XCTAssertEqual(m.state, .blocked); XCTAssertEqual(m.blockedReason, "owner_fenced")
         XCTAssertEqual(band.disconnects, 1)
+    }
+    func testSameStreamNewOwnerCannotPublishPreviousGenerationHealth() throws {
+        own.nativeEnabled = true; _ = try start()
+        live.ackCaptureStart()
+        live.onEvent?(["domain": "device", "payload": ["stream_id": FakeLive.stream, "generation": "4", "status": "active"]])
+        XCTAssertNil(live.owner)
+        XCTAssertNil(m.bandRecoveryScope)
+    }
+    func testInactiveStreamRejectionClearsPresenceOwner() throws {
+        own.nativeEnabled = true; _ = try start()
+        live.ackCaptureStart()
+        live.onDeviceRejected?("stream_not_active")
+        XCTAssertNil(live.owner)
+        XCTAssertNil(m.bandRecoveryScope)
+    }
+    func testBandRecoveryRequiresParsedSamplesFromCurrentPacket() throws {
+        own.nativeEnabled = true; _ = try start()
+        live.ackCaptureStart()
+        let packet = try XCTUnwrap(EngineTests.packets.first { $0.sensor == .eeg })
+        m.bandLink(didReceive: .eeg, data: packet.bytes, monotonicUs: packet.arrivalUs)
+        XCTAssertTrue(m.bandLinkHasValidSample(.eeg))
+        XCTAssertFalse(m.bandLinkHasValidSample(.ppg))
+        m.bandLink(didReceive: .eeg, data: packet.bytes, monotonicUs: packet.arrivalUs + 1)
+        XCTAssertFalse(m.bandLinkHasValidSample(.eeg))
+        m.bandLink(didReceive: .eeg, data: Data([0]), monotonicUs: packet.arrivalUs + 2)
+        XCTAssertFalse(m.bandLinkHasValidSample(.eeg))
     }
     func testBridgeEventsHaveMonotonicSeqAndGeneration() throws {
         own.nativeEnabled = true; _ = try start()

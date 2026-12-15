@@ -60,6 +60,15 @@ vi.mock('../src/lib/api/class-flow-host', () => ({
 }));
 vi.mock('../src/hooks/useMediaCheck', () => ({ useMediaCheck: () => h.media }));
 vi.mock('../src/lib/socket', () => ({ getActiveSessionLiveSocket: () => h.rawSocket }));
+vi.mock('../src/lib/session-live/use-live-v2', async () => {
+  const { isLiveProtocolV2Enabled } = await import('../src/lib/feature-flags');
+  return {
+    useLiveV2: () => {
+      const active = isLiveProtocolV2Enabled();
+      return { ready: active, active, client: null, state: null, nowMs: Date.now() };
+    },
+  };
+});
 vi.mock('../src/hooks/useAudioRecorder', () => ({ useAudioRecorder: () => h.recorder }));
 vi.mock('../src/hooks/useVideoRecorder', () => ({ useVideoRecorder: () => h.videoRecorder }));
 vi.mock('../src/hooks/useBand', () => ({
@@ -133,6 +142,8 @@ const q = (sel: string): HTMLElement | null => document.querySelector<HTMLElemen
 const fire = (fn: () => unknown) => act(async () => { fn(); await vi.advanceTimersByTimeAsync(10); });
 
 beforeEach(() => {
+  // 기존 소켓 시나리오는 빌드 환경과 무관하게 v1에서 실행한다.
+  vi.stubEnv('VITE_LIVE_PROTOCOL_V2', 'false');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   vi.setSystemTime(new Date('2026-10-16T05:00:00Z'));
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -159,6 +170,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.unstubAllEnvs();
   container.remove();
   vi.useRealTimers();
 });
@@ -203,6 +215,18 @@ describe('진행 중 호스트: 새 컨테이너로 교체', () => {
     expect(lastProps().speaking.busyId).toBe('a');
     await act(async () => { resolve({ participant_id: 'a', speaking: true, raise_hand: false }); await vi.advanceTimersByTimeAsync(10); });
     expect(lastProps().speaking.busyId).toBeNull();
+  });
+
+  it.each(['true', 'false'])('R3 v2=%s 늦게 도착한 이전 폴링이 복귀한 회원 경고를 되살리지 않는다', async (enabled) => {
+    vi.stubEnv('VITE_LIVE_PROTOCOL_V2', enabled);
+    await renderPage();
+    let finish!: (payload: unknown) => void;
+    h.getSessionLiveMetrics.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const recovered = { seq: 2, missing: [], reason: 'recovered', attempts: 0 };
+    h.getSessionLiveMetrics.mockResolvedValue({ metrics: [metric('a', { sensor_health: recovered })] });
+    await act(async () => { await vi.advanceTimersByTimeAsync(8200); });
+    await act(async () => { finish({ metrics: [metric('a', { sensor_health: { seq: 1, reason: 'partial', missing: ['acc'], attempts: 2 } })] }); });
+    expect(lastProps().sensorHealth.get('a')).toEqual(recovered);
   });
 
   it('지표 폴링이 실패하면 metricsPollFailing=true, 다시 성공하면 false', async () => {
