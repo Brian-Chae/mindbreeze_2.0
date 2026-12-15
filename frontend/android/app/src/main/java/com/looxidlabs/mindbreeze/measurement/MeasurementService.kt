@@ -111,6 +111,7 @@ class MeasurementService : Service() {
             gatt = if (held != null) { rt.bandState = "connected"; held.also { it.attach(rt.engine, onBand) } }
                    else BandGattClient(applicationContext, rt.engine, cfg.bandAddress, onBand).also { it.start() }
             MeasurementManager.activeBand = gatt
+            rt.live.sensorHealthProvider = gatt?.let { band -> band::sensorHealth }
         }
         rt.live.visibility = "locked"
         rt.onCaptureEnded = { status, cutoff ->

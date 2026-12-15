@@ -45,6 +45,13 @@ impl WebTimeline {
         WebTimeline { sensor, expected, clock: None, last_sample: None, actual_interval: expected, last_acc: 0.0, quantize }
     }
 
+    /// ACC 단절 뒤 첫 패킷은 이전 샘플에서 보간하지 않고 기존 장치 시계에 맞춘다.
+    pub(crate) fn interrupt_acc(&mut self) {
+        self.last_acc = 0.0;
+        self.last_sample = None;
+        self.actual_interval = self.expected;
+    }
+
     /// 장치 시각(ms) → 웹 타임라인 시각(ms). `now_ms` = Date.now().
     fn normalize(&mut self, dev: f64, now: f64) -> f64 {
         if self.clock.is_none() {

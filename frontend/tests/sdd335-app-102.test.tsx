@@ -40,7 +40,7 @@ describe('V2 복귀 재시작 판정', () => {
   it('failed 는 항상 재시작', () => expect(shouldRestartOnResume('failed', null)).toBe(true));
   it('running + 멈춘 엔진', () => {
     for (const s of ['BLOCKED', 'CLOSED', 'IDLE']) expect(shouldRestartOnResume('running', snap(s, 'x'))).toBe(true);
-    expect(shouldRestartOnResume('running', snap('CAPTURING', null))).toBe(true);
+    expect(shouldRestartOnResume('running', snap('CAPTURING', null))).toBe(false);
   });
   it('running + 정상·종료 처리·판단 보류', () => {
     expect(shouldRestartOnResume('running', snap('CAPTURING', 'x'))).toBe(false);

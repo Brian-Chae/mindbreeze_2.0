@@ -2404,6 +2404,15 @@ def register_v2_handlers(sio, ns):
                                                     "auth_rev": conn.auth_revision, "lease_generation": lease_gen,
                                                     "visibility": data["visibility"]})
             live._wrap(live.r.expire, key, 15)
+            if "sensor_health" in data:
+                from app.services import sensor_health
+
+                try:
+                    with _open_db() as db:
+                        sensor_health.store(db, live, conn, data)
+                except Exception:
+                    # 부가 상태 오류가 이미 갱신된 presence lease를 무효화하면 안 된다.
+                    logger.warning("[live-v2] 센서 상태 갱신 실패")
         try:
             await asyncio.to_thread(write)
         except LiveRedisUnavailable:

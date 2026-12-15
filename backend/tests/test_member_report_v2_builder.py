@@ -216,14 +216,16 @@ def test_v2_모듈은_AI를_부르지_않는다():
 
 def test_v1_모듈은_수정되지_않았다():
     approved = {
-        # 리포트 용어 변경에서 승인한 세 파일.
-        "backend/app/services/member_report_builder.py": "893488a033b9e8b4bad99ca1c5c887ff6e4c26d3",
+        # SDD-350: v1 리포트에도 움직임 미측정 안내를 표시한다.
+        "backend/app/services/member_report_builder.py": "680bad2f92bf7ee6c15c3687065240eab487df61",
+        # 리포트 용어 변경 승인분.
         "backend/app/services/member_report_wording.py": "8c5be9cd07c4bdc55491a2932ad06349ef33a15a",
         "backend/app/schemas/member_report.py": "dadd71505d036a00db8fb8a265835f46ba628cac",
         # 그래프 스무딩 PR #380 승인분 + 측정 길이별 강도(fix-report-smooth-by-duration: relax_peaks_for_minutes 호출만 교체)
         "backend/app/services/member_report_svg.py": "4c5f264cdee81db83bcfda45b00f826eca9b7cc4",
-        # 나머지는 SDD-329(b1415cf6)의 blob 해시. 얕은 체크아웃에서도 검사한다.
-        "backend/app/services/member_report_metrics.py": "93ea0b67734c77fd0cc7eaf27a8117588cd2098c",
+        # SDD-350: 움직임 결측 안내 및 고요 구간 후보 제외.
+        "backend/app/services/member_report_metrics.py": "be827a65cea38024c976ef7677c68d7fa66446ff",
+        # 나머지는 SDD-329(b1415cf6)의 blob 해시.
         "backend/app/services/member_report_narrative.py": "897bf69d9cc636f8dd22471a9eb7b31b3548dc37",
         "backend/app/services/member_report_group.py": "592937dfe8afc66d765f04e8d9ffabbed24c2ee9",
         "backend/app/services/member_report_aperiodic.py": "5d15d41f9579f30c97ed93dce9b8269ff9599f8d",
@@ -425,3 +427,21 @@ def test_자율_신경_균형_결론은_방향만_표시한다(after, direction,
     assert metric["conclusion"] == conclusion
     assert "LF/HF" in metric["footnote"]
     assert conclusion in book.build_book_html_v2(report)
+
+
+def test_움직임이_첫_분에만_있으면_미측정_안내와_고요_구간_생략():
+    p = person(60, 1)
+    p["motion"] = {0: 0.0}
+    report = assemble_member_report_v2(inputs(person_=p, group=0))
+    assert report["quiet5"] is None
+    assert report["metrics"]["motion"]["state"] == "missing"
+    assert "움직임 미측정 구간이 있어요." in report["hero"]["note"]
+
+
+def test_움직임이_내내_0이면_미측정_안내_없이_고요_구간_선택():
+    p = person(60, 1)
+    p["motion"] = dict.fromkeys(range(60), 0.0)
+    report = assemble_member_report_v2(inputs(person_=p, group=0))
+    assert report["quiet5"] is not None
+    assert report["metrics"]["motion"]["body"]["series"]["values"][2:] == [0.0] * 58
+    assert "미측정" not in report["hero"]["note"]

@@ -456,6 +456,7 @@ pub struct Core {
     cfg: CoreConfig,
     tuning: Tuning,
     s: CoreState,
+    acc_hist: VecDeque<(u64, Option<f64>)>,
 }
 
 fn chain(prev: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
@@ -516,7 +517,7 @@ impl Core {
             guard_stats: GuardStats::default(),
             wear: WearState::default(),
         };
-        Ok(Core { cfg, tuning, s })
+        Ok(Core { cfg, tuning, s, acc_hist: VecDeque::new() })
     }
 
     /// 윈도 유효성 가드 진단 카운터(총 윈도 수·사유별 무효 수).
@@ -537,7 +538,7 @@ impl Core {
 
     pub fn checkpoint(&self) -> Vec<u8> {
         let snap = Snapshot { fingerprint: self.cfg.fingerprint(), state: self.s.clone() };
-        let body = postcard::to_allocvec(&snap).expect("checkpoint 직렬화");
+        let body = postcard::to_allocvec(&(snap, &self.acc_hist)).expect("checkpoint 직렬화");
         let mut out = Vec::with_capacity(body.len() + 40);
         out.extend_from_slice(b"MBC1");
         out.extend_from_slice(&body);
@@ -560,11 +561,19 @@ impl Core {
         if d[..] != tail[..] {
             return Err("checkpoint 무결성 해시 불일치".into());
         }
-        let snap: Snapshot = postcard::from_bytes(&body[4..]).map_err(|e| format!("checkpoint 역직렬화 실패: {e}"))?;
+        let (snap, extra): (Snapshot, _) = postcard::take_from_bytes(&body[4..]).map_err(|e| format!("checkpoint 역직렬화 실패: {e}"))?;
         if snap.fingerprint != cfg.fingerprint() {
             return Err("checkpoint 가 다른 config(알고리즘/모델/profile 버전)로 만들어짐".into());
         }
-        Ok(Core { cfg, tuning, s: snap.state })
+        // 기존 MBC1에는 이력이 없다. 링에서 마지막 분석 경계를 복원한다.
+        let acc_hist = if extra.is_empty() {
+            let offset = if tuning.cadence == Cadence::SampleClock { (snap.state.totals[2] % 30) as usize } else { 0 };
+            let sample = snap.state.acc.iter().rev().nth(offset).filter(|_| tuning.cadence != Cadence::LegacyPacket || snap.state.acc.len() >= 30);
+            sample.zip(snap.state.hrv.motion()).map(|(p, m)| (ts_us(p.ts), Some(m))).into_iter().collect()
+        } else {
+            postcard::from_bytes(extra).map_err(|e| format!("checkpoint ACC 이력 오류: {e}"))?
+        };
+        Ok(Core { cfg, tuning, s: snap.state, acc_hist })
     }
 
     // ---- 패킷 투입 ----
@@ -630,6 +639,10 @@ impl Core {
             }
             self.s.segments_seen = self.s.segments_seen.max(adm.segment + 1);
         }
+        let acc_gap = sensor == Sensor::Acc && u64::from(adm.gap_samples) * 1_000_000 >= STALE_US * u64::from(sensor.rate_hz());
+        if acc_gap {
+            self.s.timelines[i].interrupt_acc();
+        }
         let times = self.s.timelines[i].sample_times(adm.ext_tick, n, now_ms);
         out.sample_times = times.clone();
         // 규칙 4: 장치 tick 기준 누락이 GAP_SAMPLES_LIMIT 초과면 링을 비우고 재충전한다(재충전 중 EEG 무효).
@@ -685,13 +698,20 @@ impl Core {
                 }
             }
             Parsed::Acc(p) => {
+                let start_us = ts_us(times[0]);
+                let interrupted = self.s.acc.back().is_some_and(|p| start_us.saturating_sub(ts_us(p.ts)) > STALE_US);
+                if interrupted || acc_gap || adm.flags.segment_reset {
+                    self.s.acc.clear();
+                    self.s.hrv.set_motion(None);
+                    self.record_motion(start_us, None);
+                }
                 for (k, s) in p.samples.iter().enumerate() {
                     self.s.acc.push_back(AccPoint { ts: times[k], x: s.x, y: s.y, z: s.z });
                     if self.s.acc.len() > ACC_RING {
                         self.s.acc.pop_front();
                     }
                     self.s.totals[2] += 1;
-                    if !legacy && self.s.totals[2] % 30 == 0 {
+                    if !legacy && self.s.totals[2] % 30 == 0 && self.s.acc.len() >= 30 {
                         self.run_acc(times[k].floor(), &mut out);
                     }
                 }
@@ -792,7 +812,7 @@ impl Core {
         if !self.s.wear.worn {
             // 미착용: 분석하지 않고 not_worn 이력만 남긴다(emission 없음 — 웹 TS 처리기도 낼 값이 없다).
             let end_us = ts_us(last_ts);
-            self.s.ppg_hist.push_back(LatestPpg { end_us, observed_ms: last_ts.max(0.0).floor() as u64, hrv: self.s.hrv.snapshot(), resp_reason: Some("not_worn".into()), not_worn: true, no_pulse: false });
+            self.s.ppg_hist.push_back(LatestPpg { end_us, observed_ms: last_ts.max(0.0).floor() as u64, hrv: self.hrv_at(last_ts), resp_reason: Some("not_worn".into()), not_worn: true, no_pulse: false });
             if self.s.ppg_hist.len() > 8 {
                 self.s.ppg_hist.pop_front();
             }
@@ -802,7 +822,7 @@ impl Core {
         let win: Vec<PpgPoint> = self.s.ppg.iter().copied().collect();
         let res = ppg::analyze(&win, self.tuning.filter);
         self.s.hrv.process_ppg(res.heart_rate_raw, &res.rr, &res.rr_end_ts, now_ms);
-        let hrv = self.s.hrv.snapshot();
+        let hrv = self.hrv_at(last_ts);
         let reason = self.s.hrv.resp_null_reason().map(|s| s.to_string());
         let end_us = ts_us(last_ts);
         // 맥박 품질 게이트: 링이 가득 찬 뒤에만 판단. 탈락 시 지표만 null — 창·emission·프레임 송신은 그대로.
@@ -823,13 +843,34 @@ impl Core {
         }));
     }
 
+    fn hrv_at(&self, last_ts: f64) -> HrvSnapshot {
+        let mut hrv = self.s.hrv.snapshot();
+        hrv.motion = self.motion_at(ts_us(last_ts)).ok();
+        hrv
+    }
+
     fn run_acc(&mut self, now_ms: f64, out: &mut PushOutput) {
         let win: Vec<AccPoint> = self.s.acc.iter().copied().collect();
         let Some(res) = acc::analyze(&win) else { return };
-        if let Some(m) = res.motion {
-            self.s.hrv.set_motion(Some(m));
-        }
+        self.s.hrv.set_motion(res.motion);
+        self.record_motion(ts_us(win.last().unwrap().ts), res.motion);
         out.emissions.push(Emission::Acc(AccEmission { now_ms, end_sample_index: self.s.totals[2], result: res }));
+    }
+
+    fn record_motion(&mut self, end_us: u64, motion: Option<f64>) {
+        self.acc_hist.push_back((end_us, motion));
+        // LegacyPacket은 샘플마다 분석할 수 있다. 최근 8초 분량을 보관한다.
+        if self.acc_hist.len() > 8 * 30 {
+            self.acc_hist.pop_front();
+        }
+    }
+
+    fn motion_at(&self, end_us: u64) -> Result<f64, (&'static str, &'static str)> {
+        match self.acc_hist.iter().rev().find(|(t, _)| *t <= end_us) {
+            Some((t, Some(value))) if end_us - t <= STALE_US => Ok(*value),
+            Some(_) => Err(("gap", "no_recent_acc")),
+            None => Err(("warming_up", "no_acc_data")),
+        }
     }
 
     /// 시간 경과만으로 만드는 프레임: 3초 이상 새 패킷이 없으면 gap 프레임 1회.
@@ -987,7 +1028,7 @@ impl Core {
         let hf_power = mk(22, "power_raw", gate.and_then(|_| ppg_fresh.unwrap().hrv.hf_power.ok_or(("warming_up", "insufficient_rr_window"))));
         let lf_hf_ratio = mk(23, "index_raw", gate.and_then(|_| ppg_fresh.unwrap().hrv.lf_hf_ratio.ok_or(("warming_up", "insufficient_rr_window"))));
         // motion: ACC 강도/100(0~1) 최신값(PPG 와 무관). 아직 ACC 없음 → warming_up.
-        let motion = mk(24, "ratio_0_1", self.s.hrv.motion().ok_or(("warming_up", "no_acc_data")));
+        let motion = mk(24, "ratio_0_1", self.motion_at(end_us));
         let resp = mk(
             7,
             "breaths_per_min",
@@ -1068,5 +1109,28 @@ fn ts_us(ts_ms: f64) -> u64 {
         (ts_ms * 1000.0).floor() as u64
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod acc_checkpoint_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_checkpoint_requires_a_complete_legacy_packet_window() {
+        let cfg = CoreConfig::default();
+        let tuning = Tuning { cadence: Cadence::LegacyPacket, ..Tuning::default() };
+        let mut core = Core::with_tuning(cfg.clone(), tuning).unwrap();
+        core.s.hrv.set_motion(Some(0.75));
+        for i in 1..=30 {
+            core.s.acc.push_back(AccPoint { ts: i as f64 * 33.333, x: 0.0, y: 0.0, z: 1.0 });
+            let snap = Snapshot { fingerprint: cfg.fingerprint(), state: core.s.clone() };
+            let mut bytes = b"MBC1".to_vec();
+            bytes.extend(postcard::to_allocvec(&snap).unwrap());
+            bytes.extend(Sha256::digest(&bytes));
+            let restored = Core::restore_with_tuning(cfg.clone(), tuning, &bytes).unwrap();
+            let expected = if i == 30 { Some(0.75) } else { None };
+            assert_eq!(restored.motion_at(1_000_000).ok(), expected);
+        }
     }
 }

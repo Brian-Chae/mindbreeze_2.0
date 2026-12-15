@@ -228,3 +228,32 @@ describe('결측·짧은 측정', () => {
     expect(container.querySelector('article[data-metric="aperiodic"]')).toBeNull();
   });
 });
+
+it('움직임이 처음 40초만 수신된 리포트는 미측정 안내를 표시하고 고요 구간을 생략한다', () => {
+  const report = fx('bodycare');
+  const motion = report.metrics.motion!;
+  report.metrics.motion = { ...motion, state: 'missing', missing_reason: 'poor_signal', body: null };
+  report.hero.pairs = report.hero.pairs.filter((pair) => pair.key !== 'motion');
+  report.hero.note = '움직임 미측정 구간이 있어요.';
+  report.hero.quiet_highlight = null;
+  report.quiet5 = null;
+  act(() => root.render(<MemberReportViewV2 report={report} />));
+  expect(container.querySelector('#mr2-summary')?.textContent).toContain('움직임 미측정 구간이 있어요.');
+  expect(container.querySelector('#mr2-motion')).toBeNull();
+  expect(container.querySelector('#mr2-quiet5')).toBeNull();
+  expect(container.querySelector('#mr2-heart_rate')).not.toBeNull();
+});
+
+it('움직임 0은 표시하고 누락 후 재수신한 점까지 선을 잇지 않는다', () => {
+  const series = {
+    ...fx('bodycare').metrics.motion!.body!.series,
+    minutes: [1, 2, 3, 4, 5, 6],
+    values: [0, null, null, null, 0.03, 0.02],
+    group_band: null,
+  };
+  act(() => root.render(<TimeChartV2 series={series} title="몸의 움직임" settleMinutes={2} chartScaleVersion="fixed_v1" />));
+  const line = container.querySelector('.mr2-line')!.getAttribute('d')!;
+  expect(line.match(/M/g)).toHaveLength(2);
+  expect(container.querySelectorAll('.mr2-point')).toHaveLength(1);
+  expect(container.querySelector('.mr2-point')!.getAttribute('cy')).toBe('192');
+});

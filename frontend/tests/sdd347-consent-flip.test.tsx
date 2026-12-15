@@ -7,7 +7,7 @@ import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), eeg: '0', blocked: false }));
+const h = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), eeg: '0', blocked: false, arming: false }));
 vi.mock('../src/lib/native/app-lifecycle', () => ({ subscribeAppResume: () => () => undefined, subscribeAppPause: () => () => undefined, RESUME_ORDER: { ble: 30 } }));
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => 'ios' } }));
 vi.mock('../src/lib/session-live/live-flag', () => ({ isLiveProtocolV2Enabled: () => true }));
@@ -20,7 +20,7 @@ vi.mock('../src/lib/eeg/bluetoothService', () => ({
 vi.mock('../src/lib/native-measurement', () => ({
   isNativeMeasurementAvailable: () => true, buildNativeModelPayload: () => null,
   getNativeMeasurement: () => ({
-    getSnapshot: async () => h.blocked
+    getSnapshot: async () => h.arming ? { state: 'ARMING', streamId: null } : h.blocked
       ? { state: 'BLOCKED', streamId: null, blocked_reason: 'consent_missing', collection: { band_state: 'disconnected', counters: { packets: { eeg: '0', ppg: '0', acc: '0' } } } }
       : { state: 'CAPTURING', streamId: 'abcdef12-0000-4000-8000-000000000000', collection: { band_state: 'connected', counters: { packets: { eeg: h.eeg, ppg: '0', acc: '0' } } } },
     attach: async () => undefined, detach: async () => undefined, onMeasurement: () => () => undefined, onUploadProgress: () => () => undefined,
@@ -39,7 +39,7 @@ let root: Root;
 const tick = async (ms: number) => { for (let t = 0; t < ms; t += 1000) await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
 
 describe('SDD-347 FIX 동의 변경 ↔ 네이티브 측정·수동 재시도 배너', () => {
-  beforeEach(() => { vi.useFakeTimers(); h.eeg = '0'; h.blocked = false; h.start.mockClear(); h.stop.mockClear(); last = null; root = createRoot(document.createElement('div')); });
+  beforeEach(() => { vi.useFakeTimers(); h.eeg = '0'; h.blocked = false; h.arming = false; h.start.mockClear(); h.stop.mockClear(); last = null; root = createRoot(document.createElement('div')); });
   afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); });
 
   it('A. 동의 꺼짐+밴드 연결: 시작 0회·배너 없음, 동의하면 곧바로 시작해 running', async () => {
@@ -55,6 +55,7 @@ describe('SDD-347 FIX 동의 변경 ↔ 네이티브 측정·수동 재시도 �
   });
 
   it('B. 한도 도달 후 동의 철회: 수동 재시도 배너가 사라지고 자동 재시작도 없다', async () => {
+    h.arming = true;
     await act(async () => { root.render(<Probe {...opts(true)} />); });
     await tick(200_000);
     expect(last?.manualRetryNeeded).toBe(true);

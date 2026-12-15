@@ -106,3 +106,42 @@ def test_미측정_그룹_PDF_고정축과_구형_폴백():
     assert [item.text for item in xml.findall(".//svg:text[@text-anchor='end']", NS)] == [
         "0", "25", "50", "75", "100",
     ]
+
+
+def test_40초만_움직임을_수신한_회원의_PDF_안내():
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from pypdf import PdfReader
+
+    from app.services.member_report_book import render_book_pdf
+    from app.services.member_report_metrics import person_minutes_from_windows
+    from app.services.member_report_v2_builder import ReportInputs, assemble_member_report_v2
+
+    windows = (
+        SimpleNamespace(rel_sec=sec, motion=0.0 if sec < 40 else None, heart_rate=70.0, focus_index=65.0)
+        for sec in range(20 * 60)
+    )
+    person = person_minutes_from_windows(windows)
+    assert person["motion"] == {0: 0.0}
+    report = assemble_member_report_v2(ReportInputs(
+        program="명상", program_label="명상 1회", member_code="B1-1", session_date="2026-12-15",
+        start_clock="09:00", issued_on="2026-12-15", person=person, others=[],
+    ))
+    assert report["quiet5"] is None
+    pdf = PdfReader(BytesIO(render_book_pdf({"member_report": report})))
+    text = " ".join(" ".join(page.extract_text() for page in pdf.pages).split())
+    assert "움직임 미측정" in text
+
+
+def test_움직임_미측정_전후_정상_0은_PDF에서_분리된_점():
+    series = SeriesV2(
+        minutes=[1, 2, 3, 4, 5], values=[0.0, None, None, None, 0.0],
+        axis_min=0, axis_max=0.5, axis_unit="가속도 크기",
+    )
+    chart = ET.fromstring(time_series_svg_v2(series, 3, "09:00"))
+    assert chart.findall("svg:path", NS) == []
+    dots = chart.findall("svg:circle", NS)
+    assert [(dot.attrib["cx"], dot.attrib["cy"]) for dot in dots] == [
+        ("46.00", "200.00"), ("586.00", "200.00"),
+    ]

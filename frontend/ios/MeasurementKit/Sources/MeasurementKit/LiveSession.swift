@@ -59,6 +59,8 @@ public final class LiveSession {
     private var eventBuffer: [[String: Any]] = []
     private var visibility: Visibility = .foreground
     private var owner: (stream: String, generation: UInt64)?
+    private var sensorHealth: [String: Any]?
+    private let ownerLock = NSLock()
     private var presenceTimer: Cancellable?, heartbeatTimer: Cancellable?
     private var refreshing = false
     private var refreshRetry = 0
@@ -81,12 +83,26 @@ public final class LiveSession {
     public func attach(outbox: MetricOutbox) { self.outbox = outbox }
     /// 진단용: 연결된 outbox 의 현재 카운트(pending/acked/rejected). acked 는 REST 응답으로만 늘어난다.
     public var outboxCounts: MetricOutbox.Counts? { outbox?.counts() }
-    public func setOwner(streamId: String, generation: UInt64) { owner = (streamId, generation) }
-    public func clearOwner() { owner = nil }
+    public func setOwner(streamId: String, generation: UInt64) {
+        ownerLock.lock(); defer { ownerLock.unlock() }
+        if owner?.stream != streamId || owner?.generation != generation { sensorHealth = nil }
+        owner = (streamId, generation)
+    }
+    public func clearOwner() {
+        ownerLock.lock(); defer { ownerLock.unlock() }
+        sensorHealth = nil
+        owner = nil
+    }
+    public func reportSensorHealth(_ health: [String: Any], streamId: String, generation: UInt64) {
+        ownerLock.lock(); defer { ownerLock.unlock() }
+        guard owner?.stream == streamId, owner?.generation == generation,
+              let seq = health["seq"] as? Int, seq > (sensorHealth?["seq"] as? Int ?? 0) else { return }
+        sensorHealth = health
+    }
     public func setVisibility(_ v: Visibility) { visibility = v }
 
     public func start() { state = .connecting; client.connect() }
-    public func stop() { stopTimers(); client.close(); if state != .revoked && state != .terminal { state = .idle } }
+    public func stop() { stopTimers(); clearOwner(); client.close(); if state != .revoked && state != .terminal { state = .idle } }
 
     // MARK: wiring
 
@@ -298,17 +314,23 @@ public final class LiveSession {
     private func sendPresence() {
         var p = base()
         p["session_id"] = sessionId; p["instance_id"] = instanceId; p["lease_generation"] = String(connectionGeneration); p["visibility"] = visibility.rawValue
-        if let o = owner { p["stream_id"] = o.stream; p["owner_generation"] = String(o.generation) }
+        ownerLock.lock()
+        if let o = owner {
+            p["stream_id"] = o.stream
+            p["owner_generation"] = String(o.generation)
+            p["sensor_health"] = sensorHealth
+        }
         client.emit("live:presence", p, ackTimeout: 2, ack: nil)
+        ownerLock.unlock()
     }
 
     private func stopTimers() { presenceTimer?.cancel(); presenceTimer = nil; heartbeatTimer?.cancel(); heartbeatTimer = nil }
 
     // MARK: 권한·종료
 
-    private func handleRevoked() { stopTimers(); state = .revoked; client.close() }
+    private func handleRevoked() { stopTimers(); clearOwner(); state = .revoked; client.close() }
     /// 업무 종료: presence/heartbeat 는 멈춘다. capture.close 는 허용한다(feature 저장은 소켓이 아니라 REST 가 계속한다).
-    private func handleTerminal() { stopTimers(); state = .terminal }
+    private func handleTerminal() { stopTimers(); clearOwner(); state = .terminal }
 
     // MARK: 토큰
 

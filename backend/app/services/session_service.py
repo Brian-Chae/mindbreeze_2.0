@@ -3220,6 +3220,9 @@ def get_live_metrics(session_id: str, host_id: str, db: DBSession) -> dict:
     now_ts = _now()
     with_data = _participants_with_measure_data(db, s.id, [p.id for p in active], set(stats))
     cause_ctx = None  # SDD-336: 원인 판정은 후보(측정 미시작·거절 표시)가 있을 때만 배치 조회
+    from app.services import sensor_health
+
+    health = sensor_health.load(db, s, [p.id for p in active])
 
     metrics = []
     contact_fail = 0
@@ -3320,6 +3323,7 @@ def get_live_metrics(session_id: str, host_id: str, db: DBSession) -> dict:
                 "measure_not_started_since": mns_since,
                 # SDD-336: 원인 라벨(없으면 None — 구 클라이언트는 무시)
                 "measure_issue_reason": issue_reason,
+                "sensor_health": health.get(p.id),
             }
         )
 

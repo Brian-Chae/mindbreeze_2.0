@@ -284,3 +284,19 @@ def test_구간_값이_없으면_변화량_None():
     minutes = {m: 70.0 for m in range(40, 60)}  # prep 구간(2~12) 값 없음
     assert compute_change("heart_rate", minutes, DEFAULT_SEGMENTS, 2, 63) is None
 
+
+
+def test_움직임_40초만_수신한_긴_세션은_정상_0만_남긴다():
+    ws = _wins(0, 40, motion=0.0, heart_rate=70.0)
+    ws += _wins(40, 3600, motion=None, heart_rate=70.0)
+    person = person_minutes_from_windows(ws)
+    assert len(person["heart_rate"]) == 60
+    assert person["motion"] == {0: 0.0}
+    assert build_series("motion", person["motion"], 0, 59).values == [0.0] + [None] * 59
+    assert pick_stable_window(person) is None
+
+
+def test_고요_후보_중간에_움직임_결측_분이_있으면_제외():
+    person = {"motion": {m: 0.0 for m in (33, 34, 36, 37)},
+              "heart_rate": {m: 70.0 for m in range(33, 38)}}
+    assert pick_stable_window(person) is None

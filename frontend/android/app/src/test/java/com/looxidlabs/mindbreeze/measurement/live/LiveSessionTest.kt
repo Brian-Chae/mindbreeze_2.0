@@ -127,6 +127,28 @@ class LiveSessionTest {
         assertNull("participant_id 는 snapshot 이 아니라 capture.start ACK 로", e.live.participantId)
     }
 
+    @Test fun presenceRepeatsHealthOnlyForTheBoundOwner() {
+        val e = env()
+        val health = com.looxidlabs.mindbreeze.measurement.SensorHealth(1,
+            listOf(com.looxidlabs.mindbreeze.measurement.Sensor.ACC), "partial", 2)
+        e.live.sensorHealthProvider = { health }
+        toReady(e)
+        e.advanceAlive(5000)
+        assertFalse(e.t.sentOf("live:presence").last().has("sensor_health"))
+        capture(e)
+        e.advanceAlive(10000)
+        for (message in e.t.sentOf("live:presence").takeLast(2)) {
+            val payload = message.getJSONObject("sensor_health")
+            assertEquals(1, payload.getLong("seq"))
+            assertEquals("acc", payload.getJSONArray("missing").getString(0))
+            assertEquals("partial", payload.getString("reason"))
+            assertEquals(2, payload.getInt("attempts"))
+        }
+        capture(e, "4")
+        e.advanceAlive(5000)
+        assertFalse(e.t.sentOf("live:presence").last().has("sensor_health"))
+    }
+
     @Test fun helloCarriesVersionsAndCapabilities() {
         val e = env(); e.live.start(); e.t.open()
         val h = e.t.sentOf("live:hello").single()
